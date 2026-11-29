@@ -1028,23 +1028,105 @@ body.touch #admin-footer-btn { touch-action: manipulation; }
 #admin-alert-banner {
   display: none;
   position: fixed;
-  top: 22px;
+  top: 50%;
   left: 50%;
-  transform: translateX(-50%);
-  z-index: 75;
-  max-width: min(92vw, 660px);
-  padding: 10px 20px;
-  background: rgba(34, 8, 8, 0.95);
-  border: 1px solid #ff4a4a;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.88), 0 0 22px rgba(255, 74, 74, 0.35);
+  transform: translate(-50%, -50%);
+  z-index: 80;
+  width: min(88vw, 680px);
+  padding: 18px 26px;
+  background: rgba(16, 6, 8, 0.93);
+  border: 1px solid rgba(255, 74, 74, 0.85);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.92), 0 0 36px rgba(255, 74, 74, 0.35);
   color: #ffe3e3;
-  font-family: var(--font-title);
-  font-size: 16px;
-  letter-spacing: 2px;
   text-align: center;
   pointer-events: none;
 }
 #admin-alert-banner.show { display: block; animation: afkPulse 0.85s ease-in-out infinite alternate; }
+.adm-ann-kicker {
+  font-family: var(--font-title);
+  font-size: 13px;
+  letter-spacing: 3.5px;
+  color: #ff6b6b;
+  margin-bottom: 6px;
+}
+.adm-ann-text {
+  font-family: var(--font-title);
+  font-size: clamp(20px, 2.8vw, 30px);
+  letter-spacing: 2px;
+  line-height: 1.25;
+  color: #fff4e8;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+  word-break: break-word;
+}
+
+.adm-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid rgba(232, 226, 212, 0.14);
+  padding-bottom: 8px;
+}
+.adm-subtab {
+  font-family: var(--font-title);
+  font-size: 13px;
+  letter-spacing: 2px;
+  padding: 6px 12px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(232, 226, 212, 0.16);
+  color: var(--ink-dim);
+  transition: all 0.12s;
+}
+.adm-subtab:hover { color: var(--ink); border-color: rgba(232, 226, 212, 0.4); }
+.adm-subtab.active {
+  color: #fff;
+  border-color: var(--red);
+  background: rgba(209, 26, 26, 0.22);
+}
+
+.adm-ban-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.adm-ban-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid rgba(209, 26, 26, 0.3);
+  background: rgba(30, 8, 8, 0.36);
+}
+.adm-ban-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 200px;
+  flex: 1;
+}
+.adm-ban-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.adm-ban-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 1px;
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 92, 92, 0.5);
+  color: #ffc2c2;
+  background: rgba(209, 26, 26, 0.18);
+}
+.adm-ban-meta {
+  font-size: 11px;
+  color: var(--ink-dim);
+  letter-spacing: 0.3px;
+  word-break: break-word;
+}
 
 .adm-global-mute.on {
   border-color: rgba(255, 74, 74, 0.72) !important;
@@ -1159,6 +1241,70 @@ body.touch #admin-footer-btn { touch-action: manipulation; }
 .adm-mini-btn.primary { border-color: rgba(80, 200, 120, 0.48); color: #b7f5ca; background: rgba(40, 140, 80, 0.15); }
 .adm-mini-btn.primary:hover:not(:disabled) { border-color: #5ee68a; background: rgba(40, 140, 80, 0.3); color: #fff; }
 .adm-mini-btn.active { border-color: #38aaff; color: #9be0ff; background: rgba(56, 170, 255, 0.2); }
+
+.adm-log-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.adm-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 410px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.adm-log-row {
+  padding: 7px 10px;
+  border: 1px solid rgba(232, 226, 212, 0.14);
+  background: rgba(0, 0, 0, 0.36);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.adm-log-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+}
+.adm-log-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #9be0ff;
+}
+.adm-log-cat {
+  font-family: var(--font-title);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  padding: 1px 6px;
+  border: 1px solid rgba(232, 226, 212, 0.28);
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+}
+.adm-log-cat.cat-moderation { border-color: rgba(255, 92, 92, 0.55); color: #ffb5b5; background: rgba(209, 26, 26, 0.18); }
+.adm-log-cat.cat-voice { border-color: rgba(255, 190, 72, 0.55); color: #ffe0a3; background: rgba(200, 130, 20, 0.18); }
+.adm-log-cat.cat-squad { border-color: rgba(80, 200, 120, 0.52); color: #b7f5ca; background: rgba(40, 140, 80, 0.16); }
+.adm-log-cat.cat-world { border-color: rgba(56, 170, 255, 0.55); color: #9be0ff; background: rgba(56, 170, 255, 0.16); }
+.adm-log-cat.cat-local { border-color: rgba(200, 200, 200, 0.35); color: var(--ink-dim); background: rgba(255, 255, 255, 0.05); }
+.adm-log-action {
+  font-weight: bold;
+  letter-spacing: 0.8px;
+  color: #fff;
+}
+.adm-log-actor {
+  color: var(--ink-dim);
+  margin-left: auto;
+  font-size: 11px;
+}
+.adm-log-detail {
+  font-size: 12px;
+  color: var(--ink);
+  word-break: break-word;
+}
 
 /* ---------- Town Survey Map (v2.7.1) ---------- */
 #map-hud-badge {

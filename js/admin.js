@@ -57,7 +57,12 @@
     tpY: 0,
     tpZ: 0,
     broadcastText: '',
+    announceDuration: 5500,
+    mpSubTab: 'squad',
+    manualBanInput: '',
+    manualBanReason: '',
     quickRoomCode: '',
+    logFilter: 'ALL',
     // multiplayer admin controls
     adminJoinHidden: true,
     sessions: [],
@@ -1022,6 +1027,15 @@
         H.triggerDeath(arg || 'siren');
         return;
     }
+    if (statusMsg && H && H.addLocalAdminLog) {
+      H.addLocalAdminLog({
+        category: 'LOCAL',
+        action: String(act || 'ACTION').toUpperCase(),
+        actor: (LO.Net && LO.Net.localName) ? LO.Net.localName : 'Admin',
+        target: arg !== undefined && arg !== null ? String(arg) : 'Local',
+        detail: statusMsg,
+      });
+    }
     renderBody();
     refreshLiveUI();
     syncDebugVisuals();
@@ -1036,6 +1050,16 @@
       admin.showFps = !!LO.settings.showFps;
     }
     if (key === 'dbgSiren' || key === 'dbgEvidence' || key === 'dbgHideSpots' || key === 'dbgHazards' || key === 'dbgPlayers') syncDebugVisuals();
+    if (H && H.addLocalAdminLog) {
+      const valNow = key === 'showFps' ? !!(LO.settings && LO.settings.showFps) : !!admin[key];
+      H.addLocalAdminLog({
+        category: 'LOCAL',
+        action: 'TOGGLE',
+        actor: (LO.Net && LO.Net.localName) ? LO.Net.localName : 'Admin',
+        target: String(key),
+        detail: `Set ${key} -> ${valNow ? 'ON' : 'OFF'}`,
+      });
+    }
     renderBody();
     refreshLiveUI();
   }
@@ -1088,7 +1112,7 @@
     }
 
     const H = host();
-    if (!inRun() && admin.activeTab !== 'multiplayer') {
+    if (!inRun() && admin.activeTab !== 'multiplayer' && admin.activeTab !== 'logs') {
       const banner = document.createElement('div');
       banner.className = 'adm-banner';
       const txt = document.createElement('span');
@@ -1496,6 +1520,158 @@
         body.appendChild(curBanner);
       }
 
+      const bannedList = (H && H.getBanList) ? H.getBanList() : ((Net && Net.getBanList) ? Net.getBanList() : []);
+      const bannedCnt = bannedList.length || (H && H.getBannedCount ? H.getBannedCount() : 0);
+
+      // ---- Sub-tabs inside MULTIPLAYER section ----
+      const subBar = document.createElement('div');
+      subBar.className = 'adm-subtabs';
+      const mkSubTab = (id, label) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'adm-subtab' + (admin.mpSubTab === id ? ' active' : '');
+        b.textContent = label;
+        b.onclick = () => {
+          LO.audio && LO.audio.click(true);
+          admin.mpSubTab = id;
+          if (id === 'bans' && inCoop && H && H.sendAdminCommand) {
+            H.sendAdminCommand('request_bans', 'all', null);
+          }
+          renderBody();
+        };
+        return b;
+      };
+      subBar.append(
+        mkSubTab('squad', 'SQUAD & CONTROLS'),
+        mkSubTab('bans', `BANS (${bannedCnt})`)
+      );
+      body.appendChild(subBar);
+
+      if (admin.mpSubTab === 'bans') {
+        const banCard = document.createElement('div');
+        banCard.className = 'adm-card';
+        const bHead = document.createElement('div');
+        bHead.className = 'adm-sess-head';
+        const bTitle = document.createElement('div');
+        bTitle.className = 'adm-card-title';
+        bTitle.style.marginBottom = '0';
+        bTitle.style.borderBottom = 'none';
+        bTitle.style.paddingBottom = '0';
+        bTitle.textContent = `BANNED IP / SESSION IDS (${bannedCnt})`;
+
+        const bCtrls = document.createElement('div');
+        bCtrls.style.display = 'flex';
+        bCtrls.style.gap = '6px';
+        const unbanAllBtn = document.createElement('button');
+        unbanAllBtn.type = 'button';
+        unbanAllBtn.className = 'adm-btn danger';
+        unbanAllBtn.textContent = `Unban All (${bannedCnt})`;
+        unbanAllBtn.disabled = !inCoop || bannedCnt === 0;
+        unbanAllBtn.onclick = () => {
+          LO.audio && LO.audio.click(true);
+          runCmd('unban_all', 'all', null, 'Cleared all room bans.');
+        };
+        bCtrls.appendChild(unbanAllBtn);
+        bHead.append(bTitle, bCtrls);
+        banCard.appendChild(bHead);
+
+        // Manual IP / Session ID ban bar
+        const mRow = document.createElement('div');
+        mRow.className = 'adm-input-row';
+        mRow.style.marginBottom = '10px';
+        const mIdInp = document.createElement('input');
+        mIdInp.type = 'text';
+        mIdInp.maxLength = 64;
+        mIdInp.className = 'adm-input';
+        mIdInp.placeholder = 'Ban IP or Session ID (e.g. 203.0.113.5 or SES-...)';
+        mIdInp.value = admin.manualBanInput || '';
+        mIdInp.oninput = () => { admin.manualBanInput = mIdInp.value; };
+        const mReasonInp = document.createElement('input');
+        mReasonInp.type = 'text';
+        mReasonInp.maxLength = 80;
+        mReasonInp.className = 'adm-input';
+        mReasonInp.placeholder = 'Reason (optional)';
+        mReasonInp.value = admin.manualBanReason || '';
+        mReasonInp.oninput = () => { admin.manualBanReason = mReasonInp.value; };
+        const mBanBtn = document.createElement('button');
+        mBanBtn.type = 'button';
+        mBanBtn.className = 'adm-btn danger';
+        mBanBtn.textContent = 'Add Ban';
+        mBanBtn.disabled = !inCoop;
+        mBanBtn.onclick = () => {
+          LO.audio && LO.audio.click(true);
+          const target = String(mIdInp.value || '').trim();
+          if (!target) { setStatus('Enter an IP or Session ID to ban.'); return; }
+          const reason = String(mReasonInp.value || '').trim() || 'Banned by Admin.';
+          admin.manualBanInput = '';
+          admin.manualBanReason = '';
+          mIdInp.value = '';
+          mReasonInp.value = '';
+          runCmd('ban_manual', 'all', { target, reason }, `Added ban for ${target}.`);
+        };
+        mRow.append(mIdInp, mReasonInp, mBanBtn);
+        banCard.appendChild(mRow);
+
+        const bList = document.createElement('div');
+        bList.className = 'adm-ban-list';
+        if (!inCoop) {
+          const msg = document.createElement('div');
+          msg.className = 'adm-muted';
+          msg.textContent = 'Host or join a Co-op room as verified Admin to manage session & IP bans.';
+          bList.appendChild(msg);
+        } else if (!bannedList.length) {
+          const emp = document.createElement('div');
+          emp.className = 'adm-muted';
+          emp.textContent = 'No banned IP or Session IDs in this room.';
+          bList.appendChild(emp);
+        } else {
+          bannedList.forEach(entry => {
+            const row = document.createElement('div');
+            row.className = 'adm-ban-row';
+
+            const info = document.createElement('div');
+            info.className = 'adm-ban-info';
+
+            const top = document.createElement('div');
+            top.className = 'adm-ban-top';
+            const idBadge = document.createElement('span');
+            idBadge.className = 'adm-ban-id';
+            idBadge.textContent = entry.ip || entry.sessionId || entry.peerId || entry.key || 'UNKNOWN';
+            const nameEl = document.createElement('span');
+            nameEl.className = 'adm-player-name';
+            nameEl.textContent = entry.name || 'Banned User';
+            top.append(idBadge, nameEl);
+
+            const meta = document.createElement('div');
+            meta.className = 'adm-ban-meta';
+            const parts = [];
+            if (entry.sessionId && entry.sessionId !== entry.ip) parts.push(`Session: ${entry.sessionId}`);
+            if (entry.peerId && entry.peerId !== entry.sessionId) parts.push(`Peer: ${entry.peerId}`);
+            if (entry.ip) parts.push(`IP: ${entry.ip}`);
+            if (entry.reason) parts.push(`Reason: ${entry.reason}`);
+            if (entry.bannedAt) {
+              const dtStr = new Date(entry.bannedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+              parts.push(`At ${dtStr}`);
+            }
+            meta.textContent = parts.join(' · ') || 'Active Room Ban';
+            info.append(top, meta);
+
+            const unbanBtn = document.createElement('button');
+            unbanBtn.type = 'button';
+            unbanBtn.className = 'adm-btn primary';
+            unbanBtn.textContent = 'Unban';
+            unbanBtn.onclick = () => {
+              LO.audio && LO.audio.click(true);
+              runCmd('unban_entry', 'all', { key: entry.key }, `Unbanned ${entry.name || entry.key}.`);
+            };
+
+            row.append(info, unbanBtn);
+            bList.appendChild(row);
+          });
+        }
+        banCard.appendChild(bList);
+        body.appendChild(banCard);
+      } else {
       // ---- Global Voice & Squad Director Controls ----
       const dirCard = document.createElement('div');
       dirCard.className = 'adm-card';
@@ -1535,7 +1711,6 @@
         b.onclick = () => { LO.audio && LO.audio.click(true); fn(); };
         return b;
       };
-      const bannedCnt = H && H.getBannedCount ? H.getBannedCount() : 0;
       dirGrid.append(
         mkDirBtn('Revive All', 'primary', () => runCmd('revive', 'all', { atSender: true }, 'Revived all players.'), !inCoop),
         mkDirBtn('Heal All', 'primary', () => runCmd('heal', 'all', null, 'Healed all players to 100 HP.'), !inCoop),
@@ -1625,12 +1800,40 @@
               return b;
             };
 
+            acts.append(
+              mkMini('Teleport', 'primary', () => {
+                const res = H && H.teleportToPlayerCamera ? H.teleportToPlayerCamera(pl.id) : null;
+                if (inCoop && !pl.isMe && H && H.sendAdminCommand) {
+                  H.sendAdminCommand('tp_to', pl.id, { cameraOnly: !(res && res.mode === 'player') });
+                } else if (pl.isMe && H && H.addLocalAdminLog && res && res.pos) {
+                  H.addLocalAdminLog({
+                    category: 'SQUAD',
+                    action: 'TELEPORT',
+                    actor: (Net && Net.localName) || 'Admin',
+                    target: pl.name || 'Self',
+                    detail: `Warped camera to ${pl.name} (${res.pos.x.toFixed(1)}, ${res.pos.y.toFixed(1)}, ${res.pos.z.toFixed(1)})`,
+                  });
+                }
+                const pTxt = res && res.pos ? ` (${res.pos.x.toFixed(1)}, ${res.pos.y.toFixed(1)}, ${res.pos.z.toFixed(1)})` : '';
+                setStatus(`Teleported camera to ${pl.name}${pTxt}.`);
+                refreshLiveUI();
+                setTimeout(() => { if (admin.open && admin.activeTab === 'multiplayer') renderBody(); }, 80);
+              }, pl.left)
+            );
             if (!pl.isMe) {
               acts.append(
-                mkMini('TP To', '', () => runCmd('tp_to', pl.id, null, `Teleported to ${pl.name}.`), pl.left),
                 mkMini('Bring', '', () => runCmd('bring', pl.id, null, `Brought ${pl.name} to you.`), pl.left),
                 mkMini('Spectate', '', () => {
                   if (H && H.spectatePlayer && H.spectatePlayer(pl.id)) {
+                    if (H.addLocalAdminLog) {
+                      H.addLocalAdminLog({
+                        category: 'SQUAD',
+                        action: 'SPECTATE',
+                        actor: (Net && Net.localName) || 'Admin',
+                        target: pl.name || pl.id,
+                        detail: `Attached spectator camera to ${pl.name}`,
+                      });
+                    }
                     admin.closePanel(true);
                     setStatus(`Spectating ${pl.name}.`);
                   }
@@ -1660,12 +1863,12 @@
         pCard.appendChild(pList);
         body.appendChild(pCard);
 
-        // ---- Broadcast & Remote Disruption ----
-        const fxCard = document.createElement('div');
-        fxCard.className = 'adm-card';
-        const fxH = document.createElement('div');
-        fxH.className = 'adm-card-title';
-        fxH.textContent = 'BROADCAST & REMOTE DISRUPTION';
+        // ---- Announcements (Centered Screen Overlay Broadcast) ----
+        const annCard = document.createElement('div');
+        annCard.className = 'adm-card';
+        const annH = document.createElement('div');
+        annH.className = 'adm-card-title';
+        annH.textContent = 'ANNOUNCEMENTS (CENTERED OVERLAY BROADCAST)';
 
         const bcRow = document.createElement('div');
         bcRow.className = 'adm-input-row';
@@ -1673,26 +1876,60 @@
         bcInp.type = 'text';
         bcInp.maxLength = 140;
         bcInp.className = 'adm-input';
-        bcInp.placeholder = 'Squad announcement alert (up to 140 chars)...';
+        bcInp.placeholder = 'Broadcast centered announcement to all connected players...';
         bcInp.value = admin.broadcastText || '';
         bcInp.oninput = () => { admin.broadcastText = bcInp.value; };
         const bcBtn = document.createElement('button');
         bcBtn.type = 'button';
         bcBtn.className = 'adm-btn primary';
-        bcBtn.textContent = 'Broadcast Alert';
+        bcBtn.textContent = 'Send Announcement';
         bcBtn.onclick = () => {
           LO.audio && LO.audio.click(true);
           const msg = String(bcInp.value || '').trim();
           if (!msg) { setStatus('Enter an announcement message first.'); return; }
           admin.broadcastText = '';
           bcInp.value = '';
-          runCmd('announce', 'all', { text: msg }, 'Broadcast sent to squad.');
+          runCmd('announce', 'all', { text: msg, durationMs: admin.announceDuration || 5500 }, 'Announcement broadcast to all connected players.');
         };
         bcRow.append(bcInp, bcBtn);
 
+        const durRow = document.createElement('div');
+        durRow.className = 'adm-row-pills';
+        durRow.style.marginTop = '7px';
+        [[4000, '4s Display'], [5500, '6s Display'], [10000, '10s Display']].forEach(([ms, lbl]) => {
+          const db = document.createElement('button');
+          db.type = 'button';
+          db.className = 'adm-mini-btn' + ((admin.announceDuration || 5500) === ms ? ' active' : '');
+          db.textContent = lbl;
+          db.onclick = () => { LO.audio && LO.audio.click(true); admin.announceDuration = ms; renderBody(); };
+          durRow.appendChild(db);
+        });
+        [
+          'Stay quiet — Siren Head nearby',
+          'Prepare for Ambush!',
+          'Regroup at Town Center',
+        ].forEach(preset => {
+          const pb = document.createElement('button');
+          pb.type = 'button';
+          pb.className = 'adm-mini-btn';
+          pb.textContent = preset;
+          pb.onclick = () => {
+            LO.audio && LO.audio.click(true);
+            runCmd('announce', 'all', { text: preset, durationMs: admin.announceDuration || 5500 }, `Sent: "${preset}"`);
+          };
+          durRow.appendChild(pb);
+        });
+        annCard.append(annH, bcRow, durRow);
+        body.appendChild(annCard);
+
+        // ---- Remote Disruption ----
+        const fxCard = document.createElement('div');
+        fxCard.className = 'adm-card';
+        const fxH = document.createElement('div');
+        fxH.className = 'adm-card-title';
+        fxH.textContent = 'REMOTE DISRUPTION';
         const fxGrid = document.createElement('div');
         fxGrid.className = 'adm-grid';
-        fxGrid.style.marginTop = '8px';
         fxGrid.append(
           mkDirBtn('Hunt Squad (Siren)', 'danger', () => runCmd('hunt_all', 'all', null, 'Sent Siren Head hunting the squad!'), !(Net && Net.inGame)),
           mkDirBtn('Fast One Wave', 'danger', () => runCmd('fast_wave', 'all', null, 'Triggered Fast One wave across squad!'), !(Net && Net.inGame)),
@@ -1700,7 +1937,7 @@
           mkDirBtn('Cut All Lights', '', () => runCmd('cut_lights', 'all', null, 'Cut flashlights across squad!'), !(Net && Net.inGame)),
           mkDirBtn('Shake + Static', '', () => runCmd('global_shake', 'all', null, 'Triggered screen shake + static burst.'), !(Net && Net.inGame))
         );
-        fxCard.append(fxH, bcRow, fxGrid);
+        fxCard.append(fxH, fxGrid);
         body.appendChild(fxCard);
       }
 
@@ -1905,6 +2142,148 @@
 
       card.appendChild(listEl);
       body.appendChild(card);
+      }
+    } else if (admin.activeTab === 'logs') {
+      const Net = LO.Net;
+      const inCoop = !!(Net && Net.isCoop && Net.isCoop());
+      const allLogs = (H && H.getAdminLogs) ? H.getAdminLogs() : ((Net && Net.getAdminLogs) ? Net.getAdminLogs() : []);
+      const filter = admin.logFilter || 'ALL';
+      const filtered = filter === 'ALL'
+        ? allLogs
+        : allLogs.filter(entry => entry && String(entry.category || 'LOCAL').toUpperCase() === filter);
+
+      const card = document.createElement('div');
+      card.className = 'adm-card';
+
+      const head = document.createElement('div');
+      head.className = 'adm-sess-head';
+      const title = document.createElement('div');
+      title.className = 'adm-card-title';
+      title.style.marginBottom = '0';
+      title.style.borderBottom = 'none';
+      title.style.paddingBottom = '0';
+      title.textContent = `ADMIN AUDIT LOGS (${filtered.length}${filter !== 'ALL' ? ` / ${allLogs.length}` : ''})`;
+
+      const ctrls = document.createElement('div');
+      ctrls.style.display = 'flex';
+      ctrls.style.flexWrap = 'wrap';
+      ctrls.style.gap = '6px';
+
+      const refBtn = document.createElement('button');
+      refBtn.type = 'button';
+      refBtn.className = 'adm-btn';
+      refBtn.textContent = 'Refresh';
+      refBtn.onclick = () => {
+        LO.audio && LO.audio.click(true);
+        if (inCoop && H && H.sendAdminCommand) H.sendAdminCommand('request_logs', 'all', null);
+        renderBody();
+        setStatus('Refreshed audit logs.');
+      };
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'adm-btn';
+      copyBtn.textContent = 'Copy Logs';
+      copyBtn.disabled = filtered.length === 0;
+      copyBtn.onclick = () => {
+        LO.audio && LO.audio.click(true);
+        const lines = filtered.map(e => {
+          const tsStr = e.ts ? new Date(e.ts).toISOString() : '';
+          return `[${tsStr}] [${e.category || 'LOCAL'}] [${e.action || 'ACTION'}] ${e.actor || 'Admin'} -> ${e.target || '-'}: ${e.detail || ''}`;
+        }).join('\n');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(lines).catch(() => {});
+        }
+        setStatus(`Copied ${filtered.length} log entries to clipboard.`);
+      };
+
+      const clrBtn = document.createElement('button');
+      clrBtn.type = 'button';
+      clrBtn.className = 'adm-btn danger';
+      clrBtn.textContent = 'Clear Logs';
+      clrBtn.disabled = allLogs.length === 0;
+      clrBtn.onclick = () => {
+        LO.audio && LO.audio.click(true);
+        if (inCoop && H && H.sendAdminCommand) {
+          H.sendAdminCommand('clear_logs', 'all', null);
+        }
+        if (H && H.clearAdminLogs) H.clearAdminLogs();
+        setStatus('Cleared admin audit logs.');
+        renderBody();
+      };
+
+      ctrls.append(refBtn, copyBtn, clrBtn);
+      head.append(title, ctrls);
+      card.appendChild(head);
+
+      const filterBar = document.createElement('div');
+      filterBar.className = 'adm-log-toolbar';
+      ['ALL', 'MODERATION', 'VOICE', 'SQUAD', 'WORLD', 'LOCAL'].forEach(cat => {
+        const cnt = cat === 'ALL'
+          ? allLogs.length
+          : allLogs.filter(e => e && String(e.category || 'LOCAL').toUpperCase() === cat).length;
+        const fb = document.createElement('button');
+        fb.type = 'button';
+        fb.className = 'adm-mini-btn' + (filter === cat ? ' active' : '');
+        fb.textContent = `${cat} (${cnt})`;
+        fb.onclick = () => {
+          LO.audio && LO.audio.click(true);
+          admin.logFilter = cat;
+          renderBody();
+        };
+        filterBar.appendChild(fb);
+      });
+      card.appendChild(filterBar);
+
+      const listEl = document.createElement('div');
+      listEl.className = 'adm-log-list';
+      if (!filtered.length) {
+        const emp = document.createElement('div');
+        emp.className = 'adm-muted';
+        emp.textContent = allLogs.length
+          ? `No log entries match "${filter}".`
+          : 'No admin actions recorded yet. Moderation, voice, teleport, and director actions appear here with timestamps.';
+        listEl.appendChild(emp);
+      } else {
+        filtered.forEach(entry => {
+          const row = document.createElement('div');
+          row.className = 'adm-log-row';
+
+          const top = document.createElement('div');
+          top.className = 'adm-log-top';
+
+          const timeEl = document.createElement('span');
+          timeEl.className = 'adm-log-time';
+          timeEl.textContent = entry.ts
+            ? new Date(entry.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+            : '--:--:--';
+
+          const cat = String(entry.category || 'LOCAL').toUpperCase();
+          const catEl = document.createElement('span');
+          catEl.className = `adm-log-cat cat-${cat.toLowerCase()}`;
+          catEl.textContent = cat;
+
+          const actEl = document.createElement('span');
+          actEl.className = 'adm-log-action';
+          actEl.textContent = String(entry.action || 'ACTION').toUpperCase();
+
+          const actorEl = document.createElement('span');
+          actorEl.className = 'adm-log-actor';
+          actorEl.textContent = `${entry.actor || 'Admin'} -> ${entry.target || '-'}`;
+
+          top.append(timeEl, catEl, actEl, actorEl);
+
+          const detailEl = document.createElement('div');
+          detailEl.className = 'adm-log-detail';
+          detailEl.textContent = entry.detail || `${entry.action || 'Action'} executed`;
+
+          row.append(top, detailEl);
+          listEl.appendChild(row);
+        });
+      }
+
+      card.appendChild(listEl);
+      body.appendChild(card);
     }
   }
 
@@ -1985,10 +2364,12 @@
     const haz = H.getHazards && H.getHazards();
     const rend = H.getRenderer && H.getRenderer();
     const st = H.getState();
+    const cam = H.getCamera && H.getCamera();
+    const posSrc = (st === 'spectate' && cam && cam.position) ? cam.position : (player ? player.pos : null);
 
-    const px = player ? player.pos.x.toFixed(1) : '0';
-    const py = player ? player.pos.y.toFixed(1) : '0';
-    const pz = player ? player.pos.z.toFixed(1) : '0';
+    const px = posSrc ? posSrc.x.toFixed(1) : '0';
+    const py = posSrc ? posSrc.y.toFixed(1) : '0';
+    const pz = posSrc ? posSrc.z.toFixed(1) : '0';
     const hp = player ? Math.ceil(player.health) : 100;
     const sta = player ? Math.round(player.stamina) : 100;
     const bat = player ? Math.round(player.battery) : 100;
@@ -2068,6 +2449,9 @@
         admin.activeTab = b.dataset.tab;
         renderBody();
         if (admin.activeTab === 'multiplayer') refreshSessions();
+        if (admin.activeTab === 'logs' && LO.Net && LO.Net.isCoop && LO.Net.isCoop() && host() && host().sendAdminCommand) {
+          host().sendAdminCommand('request_logs', 'all', null);
+        }
       };
     });
 

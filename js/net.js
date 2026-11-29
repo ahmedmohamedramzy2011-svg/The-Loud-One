@@ -162,6 +162,57 @@ window.LO = window.LO || {};
     return String(raw || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 160);
   }
 
+  let _fallbackSessionId = '';
+  function getLocalSessionId() {
+    const key = 'lo_session_id';
+    try {
+      if (typeof localStorage !== 'undefined' && localStorage.getItem) {
+        const cur = localStorage.getItem(key);
+        if (cur && /^[A-Z0-9-]{6,40}$/.test(cur)) return cur;
+        const fresh = 'SES-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+        localStorage.setItem(key, fresh);
+        return fresh;
+      }
+    } catch (e) {}
+    if (!_fallbackSessionId) {
+      _fallbackSessionId = 'SES-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+    }
+    return _fallbackSessionId;
+  }
+
+  function isLikelyIp(str) {
+    const s = String(str || '').trim();
+    if (!s) return false;
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(s)) return true;
+    if (s.includes(':') && /^[0-9a-fA-F:]+$/.test(s)) return true;
+    return false;
+  }
+
+  function extractRemoteIpFromPeerConn(pc) {
+    if (!pc) return '';
+    try {
+      const sdp = pc.currentRemoteDescription && pc.currentRemoteDescription.sdp;
+      if (typeof sdp === 'string' && sdp) {
+        const candRe = /^a=candidate:\S+\s+\d+\s+\S+\s+\d+\s+([^\s]+)\s+\d+\s+typ\s+(srflx|prflx|host|relay)/gm;
+        let m;
+        let fallbackIp = '';
+        while ((m = candRe.exec(sdp)) !== null) {
+          const addr = m[1];
+          const typ = m[2];
+          if (!addr || addr.endsWith('.local') || addr === '0.0.0.0' || addr === '::' || addr === '127.0.0.1') continue;
+          if (typ === 'srflx' || typ === 'prflx') return addr;
+          if (!fallbackIp) fallbackIp = addr;
+        }
+        const cMatch = /^c=IN\s+IP[46]\s+([^\r\n\s]+)/m.exec(sdp);
+        if (cMatch && cMatch[1] && cMatch[1] !== '0.0.0.0' && cMatch[1] !== '127.0.0.1') {
+          if (!fallbackIp) fallbackIp = cMatch[1];
+        }
+        if (fallbackIp) return fallbackIp;
+      }
+    } catch (e) {}
+    return '';
+  }
+
   const Net = {
     mode: 'solo',        // 'solo' | 'host' | 'client'
     roomCode: '',
@@ -186,6 +237,13 @@ window.LO = window.LO || {};
     globalMute: false,
     bannedIds: new Set(),
     bannedNames: new Set(),
+    bannedIps: new Set(),
+    banRecords: new Map(),
+    clientBanList: [],
+    adminLogs: [],
+    clientAdminLogs: [],
+    localAdminLogs: [],
+    localSessionId: getLocalSessionId(),
     voiceError: '',
     localStream: null,
     voiceCalls: new Map(), // peerId -> { outgoing, incoming, stream, audioEl, source, gain, flatGain, panner, analyser, buf, volume, distance, speaking, holdUntil }
@@ -230,6 +288,8 @@ window.LO = window.LO || {};
     onDataTick: null,
     onAdminCommand: null,
     onAdminEffect: null,
+    onBanListChange: null,
+    onAdminLogChange: null,
     getSessionSnapshot: null,
     getRunSyncState: null,
 
@@ -1402,8 +1462,16 @@ window.LO = window.LO || {};
 
       const admitClient = (msg, isAdminJoin, isAdminHidden, nowTs, isVerifiedAdmin) => {
         if (closed || accepted) return;
+        const sessId = String((msg && msg.sessionId) || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || peerId;
+        const remoteIp = extractRemoteIpFromPeerConn(conn.peerConnection) || conn._remoteIp || '';
+        conn._sessionId = sessId;
+        if (remoteIp) conn._remoteIp = remoteIp;
         const cleanJoinName = sanitizeName(msg.name, 1).toLowerCase();
-        if (!isVerifiedAdmin && (this.bannedIds.has(peerId) || (cleanJoinName && this.bannedNames.has(cleanJoinName)))) {
+        const isBanned = this.bannedIds.has(peerId)
+          || this.bannedIds.has(sessId)
+          || (cleanJoinName && this.bannedNames.has(cleanJoinName))
+          || (remoteIp && this.bannedIps.has(remoteIp));
+        if (!isVerifiedAdmin && isBanned) {
           rejectAndClose('You have been banned from this room by Admin.');
           return;
         }
@@ -1423,6 +1491,28 @@ window.LO = window.LO || {};
         this.conns.set(peerId, conn);
         const p = this._makePlayer(peerId, slot, msg.name, { hiddenAdmin: isAdminHidden });
         p.lastSeen = conn._lastSeen;
+        p.sessionId = sessId;
+        if (remoteIp) p.ip = remoteIp;
+        if (conn.peerConnection && typeof conn.peerConnection.getStats === 'function') {
+          conn.peerConnection.getStats().then(stats => {
+            if (!stats || closed) return;
+            stats.forEach(rep => {
+              if (rep && rep.type === 'remote-candidate' && (rep.address || rep.ip)) {
+                const addr = String(rep.address || rep.ip).trim();
+                if (addr && !addr.endsWith('.local') && addr !== '0.0.0.0' && addr !== '127.0.0.1') {
+                  if (!conn._remoteIp || rep.candidateType === 'srflx' || rep.candidateType === 'prflx') {
+                    conn._remoteIp = addr;
+                    p.ip = addr;
+                  }
+                }
+              }
+            });
+            if (!isVerifiedAdmin && conn._remoteIp && this.bannedIps.has(conn._remoteIp)) {
+              rejectAndClose('You have been banned from this room by Admin.');
+              if (conn._dropPeer) conn._dropPeer();
+            }
+          }).catch(() => {});
+        }
         if (this.globalMute && !isAdminHidden) {
           p.adminMuted = true;
           p.muted = true;
@@ -1443,6 +1533,10 @@ window.LO = window.LO || {};
           });
           if (this.globalMute && !isAdminHidden) {
             conn.send({ type: 'admin_fx', kind: 'mute', muted: true, global: true });
+          }
+          if (isVerifiedAdmin) {
+            conn.send({ type: 'admin_ban_list', bans: this.getBanList() });
+            conn.send({ type: 'admin_log_list', logs: this.adminLogs.slice() });
           }
         } catch (e) {}
         if (!isAdminHidden) {
@@ -1635,6 +1729,8 @@ window.LO = window.LO || {};
               if (json && json.authorized) {
                 conn._isVerifiedAdmin = true;
                 this.sendTo(peerId, { type: 'admin_auth_ack', authorized: true });
+                this.sendTo(peerId, { type: 'admin_ban_list', bans: this.getBanList() });
+                this.sendTo(peerId, { type: 'admin_log_list', logs: this.adminLogs.slice() });
               } else {
                 conn._isVerifiedAdmin = false;
                 this.sendTo(peerId, { type: 'admin_auth_ack', authorized: false });
@@ -1841,6 +1937,7 @@ window.LO = window.LO || {};
                 conn.send({
                   type: 'hello',
                   name: this.localName,
+                  sessionId: this.localSessionId || getLocalSessionId(),
                   adminJoin: !!joinOpts.adminJoin,
                   adminHidden: !!this.localHiddenAdmin,
                   adminJoinToken: joinOpts.adminJoinToken || '',
@@ -1956,6 +2053,28 @@ window.LO = window.LO || {};
                 if (msg.type === 'admin_auth_ack') {
                   if (msg.authorized === false) {
                     if (LO.AdminAuth && LO.AdminAuth.clear) LO.AdminAuth.clear();
+                  }
+                  return;
+                }
+                if (msg.type === 'admin_ban_list') {
+                  if (LO.AdminAuth && LO.AdminAuth.isVerified && LO.AdminAuth.isVerified()) {
+                    this.clientBanList = Array.isArray(msg.bans) ? msg.bans : [];
+                    if (this.onBanListChange) this.onBanListChange(this.clientBanList);
+                  }
+                  return;
+                }
+                if (msg.type === 'admin_log_list') {
+                  if (LO.AdminAuth && LO.AdminAuth.isVerified && LO.AdminAuth.isVerified()) {
+                    this.clientAdminLogs = Array.isArray(msg.logs) ? msg.logs.slice(0, 250) : [];
+                    if (this.onAdminLogChange) this.onAdminLogChange(this.getAdminLogs());
+                  }
+                  return;
+                }
+                if (msg.type === 'admin_log_append') {
+                  if (LO.AdminAuth && LO.AdminAuth.isVerified && LO.AdminAuth.isVerified() && msg.entry && typeof msg.entry === 'object') {
+                    this.clientAdminLogs.unshift(msg.entry);
+                    if (this.clientAdminLogs.length > 250) this.clientAdminLogs.length = 250;
+                    if (this.onAdminLogChange) this.onAdminLogChange(this.getAdminLogs());
                   }
                   return;
                 }
@@ -2265,26 +2384,199 @@ window.LO = window.LO || {};
       return false;
     },
 
+    _rebuildBanSetsFromRecords() {
+      this.bannedIds.clear();
+      this.bannedNames.clear();
+      this.bannedIps.clear();
+      this.banRecords.forEach(rec => {
+        if (!rec) return;
+        if (rec.peerId) this.bannedIds.add(rec.peerId);
+        if (rec.sessionId) this.bannedIds.add(rec.sessionId);
+        if (rec.cleanName) this.bannedNames.add(rec.cleanName);
+        if (rec.ip) this.bannedIps.add(rec.ip);
+      });
+    },
+
+    _syncBanListToAdmins() {
+      if (this.mode === 'host') {
+        const bans = this.getBanList();
+        this.conns.forEach(conn => {
+          if (conn && conn.open && conn._isVerifiedAdmin) {
+            try { conn.send({ type: 'admin_ban_list', bans }); } catch (e) {}
+          }
+        });
+      }
+      if (this.onBanListChange) this.onBanListChange(this.getBanList());
+    },
+
     banPeer(peerId, reason) {
       if (this.mode !== 'host' || !peerId || peerId === 'host' || peerId === this.localId) return false;
       const p = this.getPlayer(peerId);
-      this.bannedIds.add(peerId);
-      if (p && p.name) {
-        const clean = sanitizeName(p.name, 1).toLowerCase();
-        if (clean) this.bannedNames.add(clean);
-      }
-      return this.kickPeer(peerId, reason || 'You have been banned from this room by Admin.');
+      const conn = this.conns.get(peerId);
+      const sessionId = (conn && conn._sessionId) || (p && p.sessionId) || peerId;
+      const ip = (conn && conn._remoteIp) || (p && p.ip) || extractRemoteIpFromPeerConn(conn && conn.peerConnection) || '';
+      const cleanName = (p && p.name) ? sanitizeName(p.name, 1).toLowerCase() : '';
+      const key = sessionId || peerId;
+      const cleanReason = String(reason || 'Banned from match by Admin.').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
+      this.banRecords.set(key, {
+        key,
+        peerId,
+        sessionId,
+        ip,
+        name: (p && p.name) ? p.name : peerId,
+        cleanName,
+        reason: cleanReason,
+        bannedAt: Date.now(),
+      });
+      this._rebuildBanSetsFromRecords();
+      this._syncBanListToAdmins();
+      return this.kickPeer(peerId, cleanReason);
+    },
+
+    banEntry(identifier, reason) {
+      if (this.mode !== 'host') return false;
+      const clean = String(identifier || '').replace(/[^a-zA-Z0-9.:_-]/g, '').trim().slice(0, 64);
+      if (!clean || clean === 'host' || clean === this.localId || clean === this.localSessionId) return false;
+      const ipHit = isLikelyIp(clean);
+      const key = clean;
+      const cleanReason = String(reason || 'Banned by Admin.').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 120);
+      this.banRecords.set(key, {
+        key,
+        peerId: ipHit ? '' : clean,
+        sessionId: ipHit ? '' : clean,
+        ip: ipHit ? clean : '',
+        name: ipHit ? 'IP Ban' : 'Session Ban',
+        cleanName: '',
+        reason: cleanReason,
+        bannedAt: Date.now(),
+      });
+      this._rebuildBanSetsFromRecords();
+      // Kick any currently connected non-host peer matching the manually banned ID or IP
+      const toKick = [];
+      this.conns.forEach((conn, pid) => {
+        if (!conn || conn._isVerifiedAdmin) return;
+        const p = this.getPlayer(pid);
+        if (pid === clean || conn._sessionId === clean || (p && p.sessionId === clean) || (ipHit && conn._remoteIp === clean)) {
+          toKick.push(pid);
+        }
+      });
+      toKick.forEach(pid => this.kickPeer(pid, cleanReason));
+      this._syncBanListToAdmins();
+      return true;
+    },
+
+    unbanEntry(key) {
+      if (this.mode !== 'host' || !key) return false;
+      const targetKey = String(key);
+      if (!this.banRecords.has(targetKey)) return false;
+      this.banRecords.delete(targetKey);
+      this._rebuildBanSetsFromRecords();
+      this._syncBanListToAdmins();
+      return true;
     },
 
     unbanAll() {
-      const count = this.bannedIds.size;
+      if (this.mode !== 'host') return 0;
+      const count = this.banRecords.size;
+      this.banRecords.clear();
       this.bannedIds.clear();
       this.bannedNames.clear();
+      this.bannedIps.clear();
+      this._syncBanListToAdmins();
       return count;
     },
 
+    getBanList() {
+      if (this.mode === 'host') {
+        const list = Array.from(this.banRecords.values());
+        list.sort((a, b) => (b.bannedAt || 0) - (a.bannedAt || 0));
+        return list;
+      }
+      return Array.isArray(this.clientBanList) ? this.clientBanList.slice() : [];
+    },
+
     getBannedCount() {
-      return this.bannedIds ? this.bannedIds.size : 0;
+      if (this.mode === 'host') return this.banRecords ? this.banRecords.size : 0;
+      return Array.isArray(this.clientBanList) ? this.clientBanList.length : 0;
+    },
+
+    _normalizeAdminLogEntry(entry) {
+      const src = (entry && typeof entry === 'object') ? entry : {};
+      const cleanStr = (v, max) => String(v || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, max);
+      const validCats = new Set(['MODERATION', 'VOICE', 'SQUAD', 'WORLD', 'LOCAL']);
+      const rawCat = cleanStr(src.category, 16).toUpperCase();
+      return {
+        id: cleanStr(src.id, 40) || ('log_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6)),
+        ts: (typeof src.ts === 'number' && isFinite(src.ts)) ? src.ts : Date.now(),
+        category: validCats.has(rawCat) ? rawCat : 'LOCAL',
+        action: cleanStr(src.action, 32).toUpperCase() || 'ACTION',
+        actor: cleanStr(src.actor, 40) || 'Admin',
+        target: cleanStr(src.target, 48) || '-',
+        detail: cleanStr(src.detail, 180) || '',
+        scope: cleanStr(src.scope, 12) || (this.mode === 'solo' ? 'LOCAL' : 'ROOM'),
+      };
+    },
+
+    _syncAdminLogsToAdmins() {
+      if (this.mode === 'host') {
+        const logs = this.adminLogs.slice();
+        this.conns.forEach(conn => {
+          if (conn && conn.open && conn._isVerifiedAdmin) {
+            try { conn.send({ type: 'admin_log_list', logs }); } catch (e) {}
+          }
+        });
+      }
+      if (this.onAdminLogChange) this.onAdminLogChange(this.getAdminLogs());
+    },
+
+    addAdminLog(entry) {
+      const rec = this._normalizeAdminLogEntry(Object.assign({ scope: this.mode === 'solo' ? 'LOCAL' : 'ROOM' }, entry));
+      if (this.mode === 'host') {
+        this.adminLogs.unshift(rec);
+        if (this.adminLogs.length > 250) this.adminLogs.length = 250;
+        this.conns.forEach(conn => {
+          if (conn && conn.open && conn._isVerifiedAdmin) {
+            try { conn.send({ type: 'admin_log_append', entry: rec }); } catch (e) {}
+          }
+        });
+        if (this.onAdminLogChange) this.onAdminLogChange(this.getAdminLogs());
+        return rec;
+      }
+      return this.addLocalAdminLog(rec);
+    },
+
+    addLocalAdminLog(entry) {
+      const rec = this._normalizeAdminLogEntry(Object.assign({ scope: 'LOCAL', category: 'LOCAL' }, entry));
+      this.localAdminLogs.unshift(rec);
+      if (this.localAdminLogs.length > 250) this.localAdminLogs.length = 250;
+      if (this.onAdminLogChange) this.onAdminLogChange(this.getAdminLogs());
+      return rec;
+    },
+
+    getAdminLogs() {
+      const roomLogs = this.mode === 'host'
+        ? this.adminLogs
+        : (this.mode === 'client' ? this.clientAdminLogs : []);
+      const combined = [].concat(
+        Array.isArray(roomLogs) ? roomLogs : [],
+        Array.isArray(this.localAdminLogs) ? this.localAdminLogs : []
+      );
+      combined.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+      return combined.slice(0, 250);
+    },
+
+    clearAdminLogs() {
+      this.localAdminLogs = [];
+      if (this.mode === 'host') {
+        this.adminLogs = [];
+        this._syncAdminLogsToAdmins();
+        return true;
+      }
+      if (this.mode === 'client') {
+        this.clientAdminLogs = [];
+      }
+      if (this.onAdminLogChange) this.onAdminLogChange(this.getAdminLogs());
+      return true;
     },
 
     // Let the other players know we are gone instead of waiting for an ICE timeout.
@@ -2309,6 +2601,11 @@ window.LO = window.LO || {};
       this.globalMute = false;
       if (this.bannedIds) this.bannedIds.clear();
       if (this.bannedNames) this.bannedNames.clear();
+      if (this.bannedIps) this.bannedIps.clear();
+      if (this.banRecords) this.banRecords.clear();
+      this.clientBanList = [];
+      this.adminLogs = [];
+      this.clientAdminLogs = [];
       this.disableVoice(true);
       Array.from(this.voiceCalls.keys()).forEach(id => this._disposeVoiceEntry(id));
       this.voiceCalls.clear();
