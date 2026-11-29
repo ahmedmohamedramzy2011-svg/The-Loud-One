@@ -6,7 +6,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.8.3">
+<link rel="stylesheet" href="css/style.css?v=2.8.4">
 </head>
 <body>
 
@@ -45,31 +45,121 @@
     </nav>
   </div>
   <div class="title-footer">
-    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.8.3</button>
+    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.8.4</button>
     <span class="ver-sep">&nbsp;·&nbsp; stay quiet</span>
     <span class="ver-sep admin-only">&nbsp;·&nbsp;</span>
     <span class="testing-badge admin-only">ADMIN</span>
   </div>
 </div>
 
-<!-- Multiplayer (Host or Join Co-op) -->
+<!-- Multiplayer (Tabbed Join Browser & Host Co-op) -->
 <div id="coop-join" class="screen panel-screen">
-  <div class="panel small">
+  <div class="panel mp-panel">
     <div class="panel-head coop-head">
       <h2>MULTIPLAYER</h2>
       <button type="button" class="panel-close" data-action="coop-cancel" aria-label="Close">✕</button>
     </div>
-    <div class="coop-form">
+    <div class="mp-callsign-row">
       <label class="coop-label" for="coop-name-join">CALLSIGN</label>
       <input type="text" id="coop-name-join" class="coop-input" maxlength="16" placeholder="Investigator">
-      <button type="button" id="coop-host-btn" class="coop-btn primary" data-action="coop-host">HOST CO-OP RUN</button>
-      <div class="coop-divider"><span>OR JOIN A ROOM</span></div>
-      <label class="coop-label" for="coop-code-input">5-CHARACTER ROOM CODE</label>
-      <input type="text" id="coop-code-input" class="coop-input coop-code-in" maxlength="5" placeholder="XXXXX" autocomplete="off" spellcheck="false">
-      <div id="coop-join-status" class="coop-status"></div>
-      <div class="coop-actions">
-        <button type="button" id="coop-connect-btn" class="coop-btn primary" data-action="coop-connect">CONNECT</button>
-        <button type="button" class="coop-btn" data-action="coop-cancel">BACK</button>
+    </div>
+    <div class="mp-tabs" id="mp-tabs" role="tablist" aria-label="Multiplayer Mode">
+      <button type="button" role="tab" id="mp-tab-join" data-mptab="join" class="active" aria-selected="true" aria-controls="mp-pane-join">JOIN</button>
+      <button type="button" role="tab" id="mp-tab-host" data-mptab="host" aria-selected="false" aria-controls="mp-pane-host">HOST</button>
+    </div>
+    <div class="mp-tab-body">
+      <div id="mp-pane-join" class="mp-pane active" role="tabpanel" aria-labelledby="mp-tab-join">
+        <div class="mp-browser-bar">
+          <button type="button" id="coop-random-btn" class="coop-btn primary mp-random-btn">FIND RANDOM ROOM</button>
+          <button type="button" id="coop-refresh-rooms-btn" class="coop-btn mp-refresh-btn">REFRESH</button>
+          <span id="coop-rooms-summary" class="mp-rooms-summary">Scanning...</span>
+        </div>
+        <div id="coop-public-rooms" class="mp-rooms-list" aria-live="polite"></div>
+        <div id="coop-pass-prompt" class="mp-pass-prompt" hidden>
+          <div class="mp-pass-prompt-head">
+            <span id="coop-pass-prompt-label" class="coop-label">ENTER ROOM PASSWORD</span>
+            <button type="button" id="coop-pass-cancel" class="mp-mini-btn">CANCEL</button>
+          </div>
+          <div class="mp-pass-prompt-row">
+            <input type="password" id="coop-join-password" class="coop-input" maxlength="32" placeholder="Room password..." autocomplete="off">
+            <button type="button" id="coop-pass-submit" class="coop-btn primary">ENTER ROOM</button>
+          </div>
+        </div>
+        <div class="coop-divider"><span>OR JOIN BY ROOM CODE</span></div>
+        <div class="mp-code-join-row">
+          <input type="text" id="coop-code-input" class="coop-input coop-code-in mp-code-compact" maxlength="5" placeholder="XXXXX" autocomplete="off" spellcheck="false" aria-label="5-Character Room Code">
+          <button type="button" id="coop-connect-btn" class="coop-btn primary" data-action="coop-connect">CONNECT</button>
+          <button type="button" class="coop-btn" data-action="coop-cancel">BACK</button>
+        </div>
+        <div id="coop-join-status" class="coop-status"></div>
+      </div>
+
+      <div id="mp-pane-host" class="mp-pane" role="tabpanel" aria-labelledby="mp-tab-host" hidden>
+        <div class="mp-host-grid">
+          <div class="mp-field">
+            <label class="coop-label" for="coop-host-room-name">ROOM NAME (OPTIONAL)</label>
+            <input type="text" id="coop-host-room-name" class="coop-input" maxlength="28" placeholder="Hollow Creek Squad" autocomplete="off">
+          </div>
+          <div class="mp-field">
+            <div class="coop-label">ROOM VISIBILITY</div>
+            <div class="mp-seg" id="coop-host-vis-seg" role="group" aria-label="Room Visibility">
+              <button type="button" data-vis="public" class="active">PUBLIC</button>
+              <button type="button" data-vis="private">PRIVATE</button>
+            </div>
+            <div id="coop-host-vis-hint" class="mp-field-hint">Listed in the public browser &amp; Find Random Room.</div>
+          </div>
+          <div class="mp-field">
+            <div class="coop-label">PASSWORD PROTECTION</div>
+            <div class="mp-seg" id="coop-host-pass-seg" role="group" aria-label="Password Protection">
+              <button type="button" data-passmode="none" class="active">NO PASSWORD</button>
+              <button type="button" data-passmode="required">PASSWORD</button>
+            </div>
+            <div id="coop-host-pass-wrap" class="mp-host-pass-wrap" hidden>
+              <input type="password" id="coop-host-password" class="coop-input" maxlength="24" placeholder="Enter room password..." autocomplete="new-password">
+              <button type="button" id="coop-host-pass-toggle" class="mp-mini-btn" aria-label="Show or hide password">SHOW</button>
+            </div>
+            <div id="coop-host-pass-hint" class="mp-field-hint">Anyone with access can join without a password.</div>
+          </div>
+          <div class="mp-field">
+            <div class="coop-label">AUTO-KICK CHAT FILTER</div>
+            <div class="mp-seg" id="coop-autokick-seg" role="group" aria-label="Auto-Kick Chat Filter">
+              <button type="button" data-autokick="off" class="active">OFF</button>
+              <button type="button" data-autokick="on">ON</button>
+            </div>
+            <div id="coop-autokick-hint" class="mp-field-hint">Warn and auto-kick players who violate your room chat blocklist.</div>
+            <div id="coop-autokick-wrap" class="mp-autokick-wrap" hidden>
+              <div class="mp-field-head">
+                <span class="coop-label">STRIKE LIMIT BEFORE KICK</span>
+              </div>
+              <div class="mp-seg mp-seg-4" id="coop-autokick-thresh-seg" role="group" aria-label="Strike Limit">
+                <button type="button" data-akthresh="1">1</button>
+                <button type="button" data-akthresh="2">2</button>
+                <button type="button" data-akthresh="3" class="active">3</button>
+                <button type="button" data-akthresh="5">5</button>
+              </div>
+              <div class="mp-field-head">
+                <label class="coop-label" for="coop-autokick-words">BLOCKLIST TERMS (COMMA-SEPARATED)</label>
+                <div class="mp-field-head-actions">
+                  <span id="coop-autokick-count" class="mp-term-count">0 blocked terms</span>
+                  <button type="button" id="coop-autokick-reset" class="mp-mini-btn">RESET DEFAULTS</button>
+                </div>
+              </div>
+              <textarea id="coop-autokick-words" class="coop-input mp-textarea" rows="3" maxlength="1400" placeholder="Enter blocked words or phrases separated by commas..." spellcheck="false" autocomplete="off"></textarea>
+            </div>
+          </div>
+          <div class="mp-field mp-ver-row">
+            <div>
+              <div class="coop-label">BUILD VERSION</div>
+              <div class="mp-field-hint">All joining teammates sync to this build.</div>
+            </div>
+            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.8.4</button>
+          </div>
+        </div>
+        <div id="coop-host-status" class="coop-status"></div>
+        <div class="coop-actions">
+          <button type="button" id="coop-host-btn" class="coop-btn primary" data-action="coop-host">HOST CO-OP RUN</button>
+          <button type="button" class="coop-btn" data-action="coop-cancel">BACK</button>
+        </div>
       </div>
     </div>
   </div>
@@ -87,8 +177,12 @@
         <div>
           <div class="coop-label">ROOM CODE</div>
           <div id="coop-room-code" class="coop-code-val">-----</div>
+          <div id="coop-lobby-room-meta" class="mp-lobby-meta"></div>
         </div>
-        <button type="button" id="coop-copy-btn" class="coop-btn">COPY CODE</button>
+        <div class="coop-code-actions">
+          <button type="button" id="coop-lobby-vis-btn" class="coop-btn mp-vis-toggle-btn" style="display:none">MAKE PRIVATE</button>
+          <button type="button" id="coop-copy-btn" class="coop-btn">COPY CODE</button>
+        </div>
       </div>
       <div class="coop-meta-row">
         <div class="coop-name-wrap">
@@ -97,7 +191,7 @@
         </div>
         <div class="coop-ver-wrap">
           <div class="coop-label">BUILD VERSION</div>
-          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.8.3</button>
+          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.8.4</button>
         </div>
         <div class="coop-ping-wrap">
           <div class="coop-label">PING</div>
@@ -184,7 +278,14 @@
       <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
     </div>
     <div class="panel-body">
-      <div class="upd" data-ver="2.8.3"><h3>v2.8.3 <span>current</span></h3><ul>
+      <div class="upd" data-ver="2.8.4"><h3>v2.8.4 <span>current</span></h3><ul>
+          <li>Revamped Multiplayer screen with side-by-side JOIN &amp; HOST tabs</li>
+          <li>Added live Public Room Browser &amp; Find Random Room matchmaking alongside 5-character room codes</li>
+          <li>Added Public/Private visibility, optional Room Names &amp; Room Password protection when hosting</li>
+          <li>Added configurable Auto-Kick chat moderation filter with custom blocklists &amp; strike limits</li>
+          <li>Added Admin Moderation Audit Logs tab &amp; per-player Teleport camera warp in the Admin Panel</li>
+        </ul></div>
+      <div class="upd" data-ver="2.8.3"><h3>v2.8.3</h3><ul>
           <li>Added dynamic location-based ConvolverNode reverb (indoors, street, forest)</li>
           <li>Merged Host &amp; Join Co-op into Multiplayer with persistent saved callsigns</li>
           <li>Added WebRTC 3D proximity voice chat ([X] mic) &amp; co-op text chat ([T] / [Enter])</li>
@@ -635,26 +736,26 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.8.3"></script>
-<script src="js/net.js?v=2.8.3"></script>
-<script src="js/remoteplayer.js?v=2.8.3"></script>
-<script src="audio/sounds.js?v=2.8.3"></script>
-<script src="audio/voice.js?v=2.8.3"></script>
-<script src="js/audio.js?v=2.8.3"></script>
-<script src="js/textures.js?v=2.8.3"></script>
-<script src="js/world.js?v=2.8.3"></script>
-<script src="js/sirenhead.js?v=2.8.3"></script>
-<script src="js/player.js?v=2.8.3"></script>
-<script src="js/moths.js?v=2.8.3"></script>
-<script src="js/deathroom.js?v=2.8.3"></script>
-<script src="js/sneaky.js?v=2.8.3"></script>
-<script src="js/fastone.js?v=2.8.3"></script>
-<script src="js/cutscenes.js?v=2.8.3"></script>
-<script src="js/tvfx.js?v=2.8.3"></script>
-<script src="js/admin.js?v=2.8.3"></script>
-<script src="js/map.js?v=2.8.3"></script>
-<script src="js/hazards.js?v=2.8.3"></script>
-<script src="js/main.js?v=2.8.3"></script>
-<script src="js/touch.js?v=2.8.3"></script>
+<script src="js/settings.js?v=2.8.4"></script>
+<script src="js/net.js?v=2.8.4"></script>
+<script src="js/remoteplayer.js?v=2.8.4"></script>
+<script src="audio/sounds.js?v=2.8.4"></script>
+<script src="audio/voice.js?v=2.8.4"></script>
+<script src="js/audio.js?v=2.8.4"></script>
+<script src="js/textures.js?v=2.8.4"></script>
+<script src="js/world.js?v=2.8.4"></script>
+<script src="js/sirenhead.js?v=2.8.4"></script>
+<script src="js/player.js?v=2.8.4"></script>
+<script src="js/moths.js?v=2.8.4"></script>
+<script src="js/deathroom.js?v=2.8.4"></script>
+<script src="js/sneaky.js?v=2.8.4"></script>
+<script src="js/fastone.js?v=2.8.4"></script>
+<script src="js/cutscenes.js?v=2.8.4"></script>
+<script src="js/tvfx.js?v=2.8.4"></script>
+<script src="js/admin.js?v=2.8.4"></script>
+<script src="js/map.js?v=2.8.4"></script>
+<script src="js/hazards.js?v=2.8.4"></script>
+<script src="js/main.js?v=2.8.4"></script>
+<script src="js/touch.js?v=2.8.4"></script>
 </body>
 </html>

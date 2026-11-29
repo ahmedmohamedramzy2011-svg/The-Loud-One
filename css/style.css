@@ -357,6 +357,311 @@ body.pixelated #game-root canvas { image-rendering: pixelated; }
   content: ""; flex: 1; height: 1px; background: var(--line);
 }
 
+/* ---------- revamped multiplayer screen (v2.8.4) ---------- */
+.panel.mp-panel {
+  width: min(94vw, 620px);
+  max-height: 88dvh;
+  max-height: 88vh;
+}
+.panel.mp-panel .panel-head.coop-head {
+  padding: 18px 24px 12px;
+  margin-bottom: 0;
+}
+.mp-callsign-row {
+  padding: 12px 24px 10px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
+}
+.mp-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.42);
+  flex-shrink: 0;
+}
+.mp-tabs button {
+  min-height: 48px;
+  padding: 10px 16px;
+  background: transparent;
+  border: none;
+  border-bottom: 3px solid transparent;
+  color: var(--ink-dim);
+  font-family: var(--font-title);
+  font-size: 24px;
+  letter-spacing: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.mp-tabs button:first-child {
+  border-right: 1px solid var(--line);
+}
+.mp-tabs button:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.04);
+}
+.mp-tabs button.active {
+  color: #fff;
+  background: rgba(209, 26, 26, 0.16);
+  border-bottom-color: var(--red);
+}
+.mp-tab-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 24px 20px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.mp-pane { display: flex; flex-direction: column; gap: 12px; }
+.mp-pane[hidden], .mp-pass-prompt[hidden], .mp-host-pass-wrap[hidden] { display: none !important; }
+
+.mp-browser-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mp-random-btn { min-height: 42px; flex: 1 1 200px; white-space: nowrap; }
+.mp-refresh-btn { min-height: 42px; font-size: 16px; padding: 8px 14px; white-space: nowrap; }
+.mp-rooms-summary {
+  font-size: 12px;
+  color: var(--ink-dim);
+  letter-spacing: 0.8px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.mp-rooms-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 150px;
+  max-height: 250px;
+  overflow-y: auto;
+  padding: 10px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.42);
+}
+.mp-rooms-empty {
+  margin: auto;
+  text-align: center;
+  padding: 24px 12px;
+  color: var(--ink-dim);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mp-rooms-empty.err { color: #ff8a80; }
+.mp-room-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  transition: border-color 0.15s, background 0.15s;
+}
+.mp-room-row:hover {
+  border-color: rgba(209, 26, 26, 0.5);
+  background: rgba(255, 255, 255, 0.05);
+}
+.mp-room-info { min-width: 0; flex: 1 1 auto; }
+.mp-room-title {
+  font-size: 15px;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mp-room-meta {
+  font-size: 12px;
+  color: var(--ink-dim);
+  letter-spacing: 0.5px;
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mp-room-join-btn {
+  min-height: 40px;
+  min-width: 82px;
+  padding: 6px 16px;
+  font-size: 17px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.mp-pass-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(209, 26, 26, 0.65);
+  background: rgba(209, 26, 26, 0.08);
+}
+.mp-pass-prompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.mp-pass-prompt-head .coop-label { margin-bottom: 0; color: #ffcdc8; }
+.mp-pass-prompt-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.mp-pass-prompt-row .coop-input { flex: 1 1 auto; min-width: 0; }
+.mp-pass-prompt-row .coop-btn { min-height: 42px; font-size: 17px; white-space: nowrap; }
+
+.mp-mini-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  color: var(--ink-dim);
+  font-family: var(--font-title);
+  font-size: 13px;
+  letter-spacing: 1.5px;
+  padding: 4px 10px;
+  min-height: 30px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s;
+}
+.mp-mini-btn:hover { color: #fff; border-color: var(--red); }
+
+.mp-code-join-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mp-code-compact {
+  flex: 1 1 150px;
+  min-width: 130px;
+  font-size: 24px;
+  letter-spacing: 6px;
+  padding: 6px 10px;
+}
+.mp-code-join-row .coop-btn {
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.mp-host-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.mp-field { display: flex; flex-direction: column; gap: 5px; }
+.mp-field-hint {
+  font-size: 12px;
+  color: var(--ink-dim);
+  line-height: 1.4;
+}
+.mp-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.mp-seg button {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.42);
+  color: var(--ink-dim);
+  font-family: var(--font-title);
+  font-size: 18px;
+  letter-spacing: 2px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.mp-seg button:hover {
+  border-color: rgba(209, 26, 26, 0.55);
+  color: var(--ink);
+}
+.mp-seg button.active {
+  border-color: var(--red);
+  background: rgba(209, 26, 26, 0.22);
+  color: #fff;
+}
+.mp-host-pass-wrap {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  margin-top: 2px;
+}
+.mp-host-pass-wrap .coop-input { flex: 1 1 auto; }
+.mp-host-pass-wrap .mp-mini-btn { min-height: 40px; padding: 0 12px; }
+.mp-seg-4 { grid-template-columns: repeat(4, 1fr); }
+.mp-autokick-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.28);
+}
+.mp-autokick-wrap[hidden] { display: none; }
+.mp-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mp-field-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mp-term-count {
+  font-size: 11px;
+  color: var(--ink-dim);
+  letter-spacing: 0.6px;
+}
+.mp-textarea {
+  resize: vertical;
+  min-height: 70px;
+  line-height: 1.45;
+  font-size: 13px;
+  font-family: var(--font-body);
+}
+.mp-ver-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.coop-code-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.mp-vis-toggle-btn { font-size: 15px; padding: 8px 12px; min-height: 40px; white-space: nowrap; }
+.mp-lobby-meta {
+  font-size: 12px;
+  color: var(--ink-dim);
+  letter-spacing: 0.7px;
+  margin-top: 4px;
+}
+
+@media (max-width: 560px) {
+  .mp-tab-body { padding: 14px 16px 18px; }
+  .mp-callsign-row { padding: 10px 16px; }
+  .panel.mp-panel .panel-head.coop-head { padding: 14px 16px 10px; }
+  .mp-rooms-summary { width: 100%; margin-left: 0; }
+  .mp-pass-prompt-row { flex-direction: column; }
+}
+
 #coop-team-hud { display: none; flex-direction: column; gap: 4px; margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 8px; }
 #coop-team-hud.show { display: flex; }
 .coop-mate { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink); text-shadow: 0 1px 3px #000; }
@@ -1683,6 +1988,36 @@ body.in-coop-match #pause-match-id { display: inline-block; }
   flex-wrap: wrap;
   gap: 6px;
   flex-shrink: 0;
+}
+.adm-textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 54px;
+  line-height: 1.4;
+  font-size: 12px;
+}
+.adm-strike-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(232, 226, 212, 0.12);
+}
+.adm-strike-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid rgba(232, 226, 212, 0.12);
+  background: rgba(0, 0, 0, 0.28);
+}
+.adm-strike-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 /* ---------- Match Replay Ghost Playback ---------- */

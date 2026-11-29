@@ -1943,18 +1943,86 @@
   }
 
   function syncCoopVersionBadge() {
+    const ver = (Net && Net.isCoop() && Net.hostVersion) ? Net.hostVersion : (S.gameVersion || '2.8.4');
     const el = $('coop-ver-badge');
-    if (!el) return;
-    const ver = (Net && Net.isCoop() && Net.hostVersion) ? Net.hostVersion : (S.gameVersion || '2.8.3');
-    el.textContent = 'v' + ver;
-    const isClient = !!(Net && Net.isClient && Net.isClient());
-    el.disabled = isClient;
-    el.title = isClient ? 'Build version controlled by host' : 'Click to change build version';
+    if (el) {
+      el.textContent = 'v' + ver;
+      const isClient = !!(Net && Net.isClient && Net.isClient());
+      el.disabled = isClient;
+      el.title = isClient ? 'Build version controlled by host' : 'Click to change build version';
+    }
+    const hostVerBtn = $('coop-host-ver-btn');
+    if (hostVerBtn) {
+      hostVerBtn.textContent = 'v' + (S.gameVersion || '2.8.4');
+    }
+  }
+
+  let mpActiveTab = 'join';
+  let mpHostVisibility = 'public';
+  let mpHostPassRequired = false;
+  let mpRoomsPollTimer = null;
+  let mpRoomsHooks = null;
+
+  function stopMpRoomsPoll() {
+    if (mpRoomsPollTimer) {
+      clearInterval(mpRoomsPollTimer);
+      mpRoomsPollTimer = null;
+    }
+  }
+
+  function startMpRoomsPoll() {
+    stopMpRoomsPoll();
+    if (mpActiveTab !== 'join') return;
+    if (mpRoomsHooks && mpRoomsHooks.refresh) {
+      mpRoomsHooks.refresh(true);
+      mpRoomsPollTimer = setInterval(() => {
+        const panel = $('coop-join');
+        if (panel && panel.classList.contains('active') && mpActiveTab === 'join') {
+          mpRoomsHooks.refresh(false);
+        } else {
+          stopMpRoomsPoll();
+        }
+      }, 5000);
+    }
+  }
+
+  function setMpTab(tab) {
+    mpActiveTab = tab === 'host' ? 'host' : 'join';
+    const tabJoin = $('mp-tab-join');
+    const tabHost = $('mp-tab-host');
+    const paneJoin = $('mp-pane-join');
+    const paneHost = $('mp-pane-host');
+    if (tabJoin) {
+      tabJoin.classList.toggle('active', mpActiveTab === 'join');
+      tabJoin.setAttribute('aria-selected', mpActiveTab === 'join' ? 'true' : 'false');
+    }
+    if (tabHost) {
+      tabHost.classList.toggle('active', mpActiveTab === 'host');
+      tabHost.setAttribute('aria-selected', mpActiveTab === 'host' ? 'true' : 'false');
+    }
+    if (paneJoin) {
+      paneJoin.classList.toggle('active', mpActiveTab === 'join');
+      paneJoin.hidden = mpActiveTab !== 'join';
+    }
+    if (paneHost) {
+      paneHost.classList.toggle('active', mpActiveTab === 'host');
+      paneHost.hidden = mpActiveTab !== 'host';
+    }
+    const hostErr = $('coop-host-status');
+    if (hostErr) { hostErr.textContent = ''; hostErr.classList.remove('err'); }
+    if (mpActiveTab === 'join') {
+      const panel = $('coop-join');
+      if (panel && panel.classList.contains('active')) startMpRoomsPoll();
+    } else {
+      stopMpRoomsPoll();
+      if (mpRoomsHooks && mpRoomsHooks.hidePassPrompt) mpRoomsHooks.hidePassPrompt();
+    }
   }
 
   function openPanel(id, from) {
     menuReturn = from;
     hideAllScreens();
+    if (id !== 'coop-join') stopMpRoomsPoll();
     if (id === 'settings' || id === 'graphics' || id === 'audio') {
       if (id === 'graphics') settingsTab = 'graphics';
       else if (id === 'audio') settingsTab = 'audio';
@@ -1973,25 +2041,41 @@
       if (id === 'coop-join') {
         const js = $('coop-join-status');
         if (js && !(Net && Net.isCoop())) { js.textContent = ''; js.classList.remove('err'); js.style.color = ''; }
+        const hs = $('coop-host-status');
+        if (hs) { hs.textContent = ''; hs.classList.remove('err'); }
+        if (mpRoomsHooks && mpRoomsHooks.hidePassPrompt) mpRoomsHooks.hidePassPrompt();
+        if (mpRoomsHooks && mpRoomsHooks.syncHostAutoKickUI) mpRoomsHooks.syncHostAutoKickUI();
       }
       syncCoopVersionBadge();
-      if (id === 'coop-lobby') updateVoiceUI();
+      if (id === 'coop-lobby') {
+        if (!Net || !Net.roomCode) {
+          const rc = $('coop-room-code'); if (rc) rc.textContent = '-----';
+          const rm = $('coop-lobby-room-meta'); if (rm) rm.textContent = '';
+          const vb = $('coop-lobby-vis-btn'); if (vb) vb.style.display = 'none';
+        }
+        updateVoiceUI();
+      }
     }
     if (id !== 'settings' && Net && Net.stopMicMonitor) {
       Net.stopMicMonitor();
       micCalPeakPct = 0;
     }
     show(id);
+    if (id === 'coop-join') {
+      setMpTab(mpActiveTab);
+    }
     updateMatchIdWatermark();
     if (id === 'settings') updateMicCalibratorUI(0);
   }
   function closePanel() {
     cancelKeybindListen();
+    stopMpRoomsPoll();
     if (Net && Net.stopMicMonitor) Net.stopMicMonitor();
     micCalPeakPct = 0;
     hideAllScreens();
     if (menuReturn === 'pause' || coopMenuOpen || state === 'paused') { show('pause'); show('hud'); }
     else if (menuReturn === 'lobby') { show('coop-lobby'); }
+    else if (menuReturn === 'coop-join') { openPanel('coop-join', 'title'); return; }
     else if (state === 'play' || state === 'spectate') { show('hud'); }
     else show('title');
     updateMatchIdWatermark();
@@ -4145,20 +4229,59 @@
       switch (act) {
         case 'play': startGame(false); break;
         case 'multiplayer':
+          mpActiveTab = 'join';
           openPanel('coop-join', 'title');
           break;
         case 'coop-host':
           if (LO.Net && LO.Net.host) {
+            const passInp = $('coop-host-password');
+            const roomNameInp = $('coop-host-room-name');
+            const hostStatus = $('coop-host-status');
+            const rawPass = passInp ? String(passInp.value || '') : '';
+            if (mpHostPassRequired && !rawPass.trim()) {
+              if (hostStatus) {
+                hostStatus.textContent = 'Enter a room password or select No Password.';
+                hostStatus.classList.add('err');
+              }
+              if (passInp) passInp.focus();
+              break;
+            }
+            if (hostStatus) { hostStatus.textContent = ''; hostStatus.classList.remove('err'); }
             const nameEl = document.getElementById('coop-name-join') || document.getElementById('coop-name-lobby');
             const rawName = nameEl ? nameEl.value : loadSavedCallsign();
             const clean = saveCallsign(rawName);
             syncCallsignInputs(clean);
+            const akWordsInp = $('coop-autokick-words');
+            const akDefList = (LO.Settings && LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST)
+              ? LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST
+              : ['fuck', 'shit', 'bitch', 'asshole', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'kys', 'kill yourself'];
+            const akRawList = akWordsInp ? akWordsInp.value : (Array.isArray(S.autoKickBlocklist) ? S.autoKickBlocklist : akDefList);
+            const akList = (LO.Settings && LO.Settings.normalizeAutoKickList)
+              ? LO.Settings.normalizeAutoKickList(akRawList)
+              : akDefList.slice();
+            const akThresh = (LO.Settings && LO.Settings.clampAutoKickThreshold)
+              ? LO.Settings.clampAutoKickThreshold(S.autoKickThreshold)
+              : 3;
+            if (LO.Settings && LO.Settings.set) LO.Settings.set('autoKickBlocklist', akList);
+            stopMpRoomsPoll();
             openPanel('coop-lobby', 'title');
-            LO.Net.host(clean, LO.settings && LO.settings.gameVersion).catch(() => {});
+            LO.Net.host(clean, LO.settings && LO.settings.gameVersion, {
+              visibility: mpHostVisibility,
+              password: mpHostPassRequired ? rawPass : '',
+              roomName: roomNameInp ? roomNameInp.value : '',
+              autoKick: {
+                enabled: !!S.autoKickEnabled,
+                threshold: akThresh,
+                blocklist: akList,
+              },
+            }).catch(() => {});
           }
           break;
         case 'coop-connect':
-          if (LO.Net && LO.Net.join) {
+          if (mpRoomsHooks && mpRoomsHooks.connectByCode) {
+            const codeEl = document.getElementById('coop-code-input');
+            mpRoomsHooks.connectByCode(codeEl ? codeEl.value : '', '', true);
+          } else if (LO.Net && LO.Net.join) {
             const codeEl = document.getElementById('coop-code-input');
             const nameEl = document.getElementById('coop-name-join');
             const code = codeEl ? codeEl.value : '';
@@ -4486,6 +4609,18 @@
       LO.Net.onAdminLogChange = () => {
         if (LO.admin && LO.admin.open && LO.admin.activeTab === 'logs' && LO.admin.renderBody) {
           LO.admin.renderBody();
+        }
+      };
+
+      LO.Net.onAutoKickChange = () => {
+        if (LO.Net && LO.Net.onLobbyUpdate && LO.Net.roomCode) {
+          LO.Net.onLobbyUpdate(LO.Net.players ? LO.Net.players.slice() : [], LO.Net.roomCode);
+        }
+        if (LO.admin && LO.admin.open && LO.admin.activeTab === 'multiplayer' && LO.admin.renderBody) {
+          const bodyEl = $('adm-body');
+          const ae = document.activeElement;
+          const isEditing = !!(ae && bodyEl && bodyEl.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA'));
+          if (!isEditing) LO.admin.renderBody();
         }
       };
 
@@ -5008,6 +5143,19 @@
             Net.broadcastAdminFx({ kind: 'announce', text, durationMs }, targetId);
             recordAudit('MODERATION', 'ANNOUNCE', `Broadcast "${text}" (${Math.round(durationMs / 1000)}s)`);
           }
+        } else if (cmd === 'set_autokick') {
+          if (Net.setAutoKickConfig) {
+            const cfg = Net.setAutoKickConfig(extra, senderId === 'host');
+            const summary = `${cfg.enabled ? 'ENABLED' : 'DISABLED'} (${cfg.threshold} strike${cfg.threshold === 1 ? '' : 's'}, ${cfg.blocklist.length} terms)`;
+            recordAudit('MODERATION', 'AUTO-KICK CONFIG', `Chat Auto-Kick ${summary}`, 'Room Filter');
+          }
+        } else if (cmd === 'clear_strikes') {
+          const strikeKey = extra.key || (targetId !== 'all' ? targetId : '');
+          if (Net.clearChatStrikes && Net.clearChatStrikes(strikeKey)) {
+            recordAudit('MODERATION', 'CLEAR STRIKES', strikeKey ? `Cleared chat strikes for ${strikeKey}` : 'Cleared all room chat strikes', strikeKey ? String(strikeKey) : 'All Players');
+          }
+        } else if (cmd === 'request_autokick') {
+          if (Net._syncAutoKickToAdmins) Net._syncAutoKickToAdmins();
         }
       };
 
@@ -5096,9 +5244,451 @@
         handleCoopForceExit(reason, kind);
       };
 
+      const lobbyRoomMeta = $('coop-lobby-room-meta');
+      const lobbyVisBtn = $('coop-lobby-vis-btn');
+      const publicRoomsEl = $('coop-public-rooms');
+      const roomsSummaryEl = $('coop-rooms-summary');
+      const refreshRoomsBtn = $('coop-refresh-rooms-btn');
+      const randomRoomBtn = $('coop-random-btn');
+      const passPromptEl = $('coop-pass-prompt');
+      const passPromptLabel = $('coop-pass-prompt-label');
+      const joinPassInput = $('coop-join-password');
+      const passSubmitBtn = $('coop-pass-submit');
+      const passCancelBtn = $('coop-pass-cancel');
+      const codeJoinInput = $('coop-code-input');
+      const hostVisSeg = $('coop-host-vis-seg');
+      const hostVisHint = $('coop-host-vis-hint');
+      const hostPassSeg = $('coop-host-pass-seg');
+      const hostPassWrap = $('coop-host-pass-wrap');
+      const hostPassInput = $('coop-host-password');
+      const hostPassToggle = $('coop-host-pass-toggle');
+      const hostPassHint = $('coop-host-pass-hint');
+      const hostVerBtn = $('coop-host-ver-btn');
+      const autoKickSeg = $('coop-autokick-seg');
+      const autoKickHint = $('coop-autokick-hint');
+      const autoKickWrap = $('coop-autokick-wrap');
+      const autoKickThreshSeg = $('coop-autokick-thresh-seg');
+      const autoKickCount = $('coop-autokick-count');
+      const autoKickReset = $('coop-autokick-reset');
+      const autoKickWords = $('coop-autokick-words');
+
+      let pendingPassCode = '';
+      let pendingPassTitle = '';
+      let publicRoomsCache = [];
+      let publicRoomsFetching = false;
+
+      const hidePassPrompt = () => {
+        pendingPassCode = '';
+        pendingPassTitle = '';
+        if (passPromptEl) passPromptEl.hidden = true;
+        if (joinPassInput) joinPassInput.value = '';
+      };
+
+      const openPassPrompt = (code, label, focusInput) => {
+        pendingPassCode = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+        pendingPassTitle = label || pendingPassCode;
+        if (!passPromptEl || !pendingPassCode) return;
+        if (passPromptLabel) {
+          passPromptLabel.textContent = `PASSWORD FOR ${pendingPassTitle} (${pendingPassCode})`;
+        }
+        passPromptEl.hidden = false;
+        if (joinPassInput) {
+          joinPassInput.value = '';
+          if (focusInput !== false) setTimeout(() => joinPassInput.focus(), 0);
+        }
+      };
+
+      const joinRoomWithPassSupport = (rawCode, password, clearTitle) => {
+        if (!LO.Net || !LO.Net.join) return Promise.resolve(false);
+        if (clearTitle) pendingPassTitle = '';
+        const cleanCode = String(rawCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+        const rawName = joinNameInput ? joinNameInput.value : loadSavedCallsign();
+        const clean = saveCallsign(rawName);
+        syncCallsignInputs(clean);
+        if (codeJoinInput && cleanCode) codeJoinInput.value = cleanCode;
+        return LO.Net.join(cleanCode, clean, { password: password || '' }).then(res => {
+          hidePassPrompt();
+          stopMpRoomsPoll();
+          syncCallsignInputs(clean);
+          if (!res || !res.inGame) openPanel('coop-lobby', 'title');
+          return true;
+        }).catch(err => {
+          if (err && (err.code === 'PASSWORD_REQUIRED' || err.code === 'WRONG_PASSWORD')) {
+            openPassPrompt(cleanCode, pendingPassTitle || cleanCode, true);
+          }
+          return false;
+        });
+      };
+
+      const renderPublicRoomsList = (rooms, loading, errMsg) => {
+        if (!publicRoomsEl) return;
+        publicRoomsEl.innerHTML = '';
+        if (errMsg) {
+          if (roomsSummaryEl) roomsSummaryEl.textContent = 'Offline';
+          const errDiv = document.createElement('div');
+          errDiv.className = 'mp-rooms-empty err';
+          errDiv.textContent = errMsg;
+          publicRoomsEl.appendChild(errDiv);
+          return;
+        }
+        if (loading && (!rooms || !rooms.length)) {
+          if (roomsSummaryEl) roomsSummaryEl.textContent = 'Scanning...';
+          const loadDiv = document.createElement('div');
+          loadDiv.className = 'mp-rooms-empty';
+          loadDiv.textContent = 'Scanning for open Hollow Creek lobbies...';
+          publicRoomsEl.appendChild(loadDiv);
+          return;
+        }
+        const list = Array.isArray(rooms) ? rooms : [];
+        if (roomsSummaryEl) {
+          roomsSummaryEl.textContent = list.length === 1 ? '1 open room' : `${list.length} open rooms`;
+        }
+        if (!list.length) {
+          const emptyDiv = document.createElement('div');
+          emptyDiv.className = 'mp-rooms-empty';
+          emptyDiv.textContent = 'No open public rooms right now. Switch to HOST to start a lobby, or connect with a 5-character Room Code below.';
+          publicRoomsEl.appendChild(emptyDiv);
+          return;
+        }
+        list.forEach(room => {
+          const row = document.createElement('div');
+          row.className = 'mp-room-row';
+
+          const info = document.createElement('div');
+          info.className = 'mp-room-info';
+
+          const title = document.createElement('div');
+          title.className = 'mp-room-title';
+          const hostCall = room.hostCallsign || 'Investigator 1';
+          title.textContent = room.roomName ? room.roomName : `${hostCall}'s Room`;
+
+          const meta = document.createElement('div');
+          meta.className = 'mp-room-meta';
+          const verStr = room.version ? `v${room.version}` : 'v2.8.4';
+          const lockStr = room.hasPassword ? 'Password' : 'Open';
+          meta.textContent = `${room.roomId} · Host: ${hostCall} · ${verStr} · ${room.playerCount || 1}/${room.maxPlayers || 4} · ${lockStr}`;
+
+          info.append(title, meta);
+
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'coop-btn primary mp-room-join-btn';
+          btn.textContent = 'JOIN';
+          btn.addEventListener('click', () => {
+            A.click && A.click(true);
+            const label = room.roomName || `${hostCall}'s Room`;
+            if (room.hasPassword) {
+              if (codeJoinInput) codeJoinInput.value = room.roomId || '';
+              if (joinStatus) {
+                joinStatus.textContent = `Enter the password for ${label}.`;
+                joinStatus.classList.remove('err');
+              }
+              openPassPrompt(room.roomId, label, true);
+            } else {
+              hidePassPrompt();
+              pendingPassTitle = label;
+              joinRoomWithPassSupport(room.roomId, '');
+            }
+          });
+
+          row.append(info, btn);
+          publicRoomsEl.appendChild(row);
+        });
+      };
+
+      const refreshPublicRooms = async showLoading => {
+        if (!LO.Net || !LO.Net.fetchPublicRooms || publicRoomsFetching) return publicRoomsCache;
+        publicRoomsFetching = true;
+        if (showLoading) renderPublicRoomsList(publicRoomsCache, true, '');
+        if (refreshRoomsBtn) refreshRoomsBtn.disabled = true;
+        try {
+          const rooms = await LO.Net.fetchPublicRooms();
+          publicRoomsCache = Array.isArray(rooms) ? rooms : [];
+          renderPublicRoomsList(publicRoomsCache, false, '');
+          return publicRoomsCache;
+        } catch (e) {
+          renderPublicRoomsList(publicRoomsCache, false, 'Could not load public room list. Try Refresh or use a Room Code.');
+          return publicRoomsCache;
+        } finally {
+          publicRoomsFetching = false;
+          if (refreshRoomsBtn) refreshRoomsBtn.disabled = false;
+        }
+      };
+
+      const defBlocklist = (LO.Settings && LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST)
+        ? LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST
+        : ['fuck', 'shit', 'bitch', 'asshole', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'kys', 'kill yourself'];
+      const syncHostAutoKickUI = preserveWordsText => {
+        const enabled = !!(S && S.autoKickEnabled);
+        const thresh = (LO.Settings && LO.Settings.clampAutoKickThreshold)
+          ? LO.Settings.clampAutoKickThreshold(S && S.autoKickThreshold)
+          : 3;
+        const rawList = (S && Array.isArray(S.autoKickBlocklist)) ? S.autoKickBlocklist : defBlocklist;
+        const list = (LO.Settings && LO.Settings.normalizeAutoKickList)
+          ? LO.Settings.normalizeAutoKickList(rawList)
+          : defBlocklist.slice();
+        if (autoKickSeg) {
+          autoKickSeg.querySelectorAll('button[data-autokick]').forEach(btn => {
+            btn.classList.toggle('active', (btn.dataset.autokick === 'on') === enabled);
+          });
+        }
+        if (autoKickWrap) autoKickWrap.hidden = !enabled;
+        if (autoKickHint) {
+          autoKickHint.textContent = enabled
+            ? `Active — warns players and auto-kicks after ${thresh} chat violation${thresh === 1 ? '' : 's'} (${list.length} blocked term${list.length === 1 ? '' : 's'}).`
+            : 'Warn and auto-kick players who violate your room chat blocklist.';
+        }
+        if (autoKickThreshSeg) {
+          autoKickThreshSeg.querySelectorAll('button[data-akthresh]').forEach(btn => {
+            btn.classList.toggle('active', parseInt(btn.dataset.akthresh, 10) === thresh);
+          });
+        }
+        if (autoKickWords && !preserveWordsText && document.activeElement !== autoKickWords) {
+          autoKickWords.value = list.join(', ');
+        }
+        if (autoKickCount) {
+          autoKickCount.textContent = `${list.length} blocked term${list.length === 1 ? '' : 's'}`;
+        }
+      };
+      syncHostAutoKickUI();
+
+      mpRoomsHooks = {
+        refresh: refreshPublicRooms,
+        hidePassPrompt,
+        connectByCode: joinRoomWithPassSupport,
+        syncHostAutoKickUI,
+      };
+
+      document.querySelectorAll('#mp-tabs button[data-mptab]').forEach(tabBtn => {
+        tabBtn.addEventListener('click', () => {
+          A.click && A.click(true);
+          setMpTab(tabBtn.dataset.mptab);
+        });
+      });
+
+      if (refreshRoomsBtn) {
+        refreshRoomsBtn.addEventListener('click', () => {
+          A.click && A.click(true);
+          refreshPublicRooms(true);
+        });
+      }
+
+      if (randomRoomBtn) {
+        randomRoomBtn.addEventListener('click', async () => {
+          A.click && A.click(true);
+          randomRoomBtn.disabled = true;
+          const prevTxt = randomRoomBtn.textContent;
+          randomRoomBtn.textContent = 'SEARCHING...';
+          try {
+            const rooms = await refreshPublicRooms(true);
+            const openRooms = (rooms || []).filter(r =>
+              r && !r.hasPassword && r.roomId && r.roomId !== LO.Net.roomCode && (r.playerCount || 1) < (r.maxPlayers || 4)
+            );
+            if (openRooms.length) {
+              const pick = openRooms[(Math.random() * openRooms.length) | 0];
+              if (joinStatus) {
+                joinStatus.textContent = `Match found! Joining ${pick.roomName || pick.hostCallsign || pick.roomId}...`;
+                joinStatus.classList.remove('err');
+              }
+              await joinRoomWithPassSupport(pick.roomId, '');
+            } else {
+              const lockedRooms = (rooms || []).filter(r => r && r.hasPassword);
+              if (joinStatus) {
+                joinStatus.textContent = lockedRooms.length
+                  ? 'Only password-protected public rooms are open right now — select one above to enter its password.'
+                  : 'No open public rooms found right now. Switch to HOST to start one!';
+                joinStatus.classList.toggle('err', false);
+              }
+            }
+          } finally {
+            randomRoomBtn.disabled = false;
+            randomRoomBtn.textContent = prevTxt;
+          }
+        });
+      }
+
+      if (passCancelBtn) {
+        passCancelBtn.addEventListener('click', () => {
+          A.click && A.click(true);
+          hidePassPrompt();
+        });
+      }
+      const submitPassPrompt = () => {
+        if (!pendingPassCode) return;
+        const pwd = joinPassInput ? joinPassInput.value : '';
+        if (!pwd) {
+          if (joinStatus) {
+            joinStatus.textContent = 'Enter the room password first.';
+            joinStatus.classList.add('err');
+          }
+          if (joinPassInput) joinPassInput.focus();
+          return;
+        }
+        joinRoomWithPassSupport(pendingPassCode, pwd);
+      };
+      if (passSubmitBtn) {
+        passSubmitBtn.addEventListener('click', () => {
+          A.click && A.click(true);
+          submitPassPrompt();
+        });
+      }
+      if (joinPassInput) {
+        joinPassInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            submitPassPrompt();
+          }
+        });
+      }
+      if (codeJoinInput) {
+        codeJoinInput.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            joinRoomWithPassSupport(codeJoinInput.value, '', true);
+          }
+        });
+      }
+
+      if (hostVisSeg) {
+        hostVisSeg.querySelectorAll('button[data-vis]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            A.click && A.click(true);
+            mpHostVisibility = btn.dataset.vis === 'private' ? 'private' : 'public';
+            hostVisSeg.querySelectorAll('button[data-vis]').forEach(b => {
+              b.classList.toggle('active', b === btn);
+            });
+            if (hostVisHint) {
+              hostVisHint.textContent = mpHostVisibility === 'private'
+                ? 'Invite-only — hidden from the public browser and Random Matchmaking.'
+                : 'Listed in the public browser & Find Random Room.';
+            }
+          });
+        });
+      }
+
+      if (hostPassSeg) {
+        hostPassSeg.querySelectorAll('button[data-passmode]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            A.click && A.click(true);
+            mpHostPassRequired = btn.dataset.passmode === 'required';
+            hostPassSeg.querySelectorAll('button[data-passmode]').forEach(b => {
+              b.classList.toggle('active', b === btn);
+            });
+            if (hostPassWrap) hostPassWrap.hidden = !mpHostPassRequired;
+            if (hostPassHint) {
+              hostPassHint.textContent = mpHostPassRequired
+                ? 'Players must enter this password to enter the lobby.'
+                : 'Anyone with access can join without a password.';
+            }
+            if (mpHostPassRequired && hostPassInput) {
+              setTimeout(() => hostPassInput.focus(), 0);
+            }
+          });
+        });
+      }
+
+      if (hostPassToggle && hostPassInput) {
+        hostPassToggle.addEventListener('click', () => {
+          A.click && A.click(true);
+          const showPlain = hostPassInput.type === 'password';
+          hostPassInput.type = showPlain ? 'text' : 'password';
+          hostPassToggle.textContent = showPlain ? 'HIDE' : 'SHOW';
+        });
+      }
+
+      if (hostVerBtn) {
+        hostVerBtn.addEventListener('click', () => {
+          A.click && A.click(true);
+          openPanel('versions', 'coop-join');
+        });
+      }
+
+      if (autoKickSeg) {
+        autoKickSeg.querySelectorAll('button[data-autokick]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            A.click && A.click(true);
+            const on = btn.dataset.autokick === 'on';
+            if (LO.Settings && LO.Settings.set) LO.Settings.set('autoKickEnabled', on);
+            syncHostAutoKickUI();
+            if (LO.Net && LO.Net.isHost && LO.Net.isHost() && LO.Net.setAutoKickConfig) {
+              LO.Net.setAutoKickConfig({ enabled: on }, true);
+            }
+          });
+        });
+      }
+
+      if (autoKickThreshSeg) {
+        autoKickThreshSeg.querySelectorAll('button[data-akthresh]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            A.click && A.click(true);
+            const thresh = (LO.Settings && LO.Settings.clampAutoKickThreshold)
+              ? LO.Settings.clampAutoKickThreshold(btn.dataset.akthresh)
+              : 3;
+            if (LO.Settings && LO.Settings.set) LO.Settings.set('autoKickThreshold', thresh);
+            syncHostAutoKickUI();
+            if (LO.Net && LO.Net.isHost && LO.Net.isHost() && LO.Net.setAutoKickConfig) {
+              LO.Net.setAutoKickConfig({ threshold: thresh }, true);
+            }
+          });
+        });
+      }
+
+      if (autoKickWords) {
+        const applyWords = commitFormat => {
+          const list = (LO.Settings && LO.Settings.normalizeAutoKickList)
+            ? LO.Settings.normalizeAutoKickList(autoKickWords.value)
+            : [];
+          if (LO.Settings && LO.Settings.set) LO.Settings.set('autoKickBlocklist', list);
+          if (commitFormat) autoKickWords.value = list.join(', ');
+          syncHostAutoKickUI(!commitFormat);
+          if (LO.Net && LO.Net.isHost && LO.Net.isHost() && LO.Net.setAutoKickConfig) {
+            LO.Net.setAutoKickConfig({ blocklist: list }, true);
+          }
+        };
+        autoKickWords.addEventListener('input', () => applyWords(false));
+        autoKickWords.addEventListener('change', () => applyWords(true));
+      }
+
+      if (autoKickReset) {
+        autoKickReset.addEventListener('click', () => {
+          A.click && A.click(true);
+          const list = defBlocklist.slice();
+          if (LO.Settings && LO.Settings.set) LO.Settings.set('autoKickBlocklist', list);
+          if (autoKickWords) autoKickWords.value = list.join(', ');
+          syncHostAutoKickUI(true);
+          if (LO.Net && LO.Net.isHost && LO.Net.isHost() && LO.Net.setAutoKickConfig) {
+            LO.Net.setAutoKickConfig({ blocklist: list }, true);
+          }
+        });
+      }
+
+      if (lobbyVisBtn) {
+        lobbyVisBtn.addEventListener('click', () => {
+          if (!LO.Net || !LO.Net.isHost || !LO.Net.isHost() || LO.Net.inGame) return;
+          A.click && A.click(true);
+          const nextVis = LO.Net.hostVisibility === 'private' ? 'public' : 'private';
+          if (LO.Net.setRoomVisibility) LO.Net.setRoomVisibility(nextVis);
+        });
+      }
+
       LO.Net.onLobbyUpdate = (players, roomCode) => {
         if (codeDisplay) codeDisplay.textContent = roomCode || '-----';
         if (startBtn) startBtn.style.display = LO.Net.isHost() ? '' : 'none';
+        if (lobbyRoomMeta) {
+          const visLabel = LO.Net.hostVisibility === 'private' ? 'Private' : 'Public';
+          const lockLabel = (LO.Net.hostHasPassword || !!LO.Net.hostPassword) ? 'Password Protected' : 'Open';
+          const namePart = LO.Net.hostRoomName ? `${LO.Net.hostRoomName} · ` : '';
+          const akCfg = (LO.Net.getAutoKickConfig && LO.Net.isHost && LO.Net.isHost()) ? LO.Net.getAutoKickConfig() : null;
+          const akPart = (akCfg && akCfg.enabled) ? ` · Auto-Kick (${akCfg.threshold})` : '';
+          lobbyRoomMeta.textContent = roomCode ? `${namePart}${visLabel} · ${lockLabel}${akPart}` : '';
+        }
+        if (lobbyVisBtn) {
+          const canToggleVis = !!(LO.Net.isHost && LO.Net.isHost() && !LO.Net.inGame);
+          lobbyVisBtn.style.display = canToggleVis ? '' : 'none';
+          if (canToggleVis) {
+            lobbyVisBtn.textContent = LO.Net.hostVisibility === 'private' ? 'MAKE PUBLIC' : 'MAKE PRIVATE';
+          }
+        }
         if (LO.Net.isClient() && LO.Net.hostVersion) applyHostVersion(LO.Net.hostVersion);
         else syncCoopVersionBadge();
         updateMatchIdWatermark();
@@ -5752,6 +6342,9 @@ function boot() {
       },
       getBannedCount: () => (Net && Net.getBannedCount ? Net.getBannedCount() : 0),
       getBanList: () => (Net && Net.getBanList ? Net.getBanList() : []),
+      getAutoKickState: () => (Net && Net.getAutoKickState ? Net.getAutoKickState() : { config: { enabled: false, threshold: 3, blocklist: [] }, strikes: [] }),
+      setAutoKickConfig: (cfg, persist) => (Net && Net.setAutoKickConfig ? Net.setAutoKickConfig(cfg, persist) : null),
+      clearChatStrikes: key => (Net && Net.clearChatStrikes ? Net.clearChatStrikes(key) : false),
       getAdminLogs: () => (Net && Net.getAdminLogs ? Net.getAdminLogs() : []),
       addLocalAdminLog: entry => (Net && Net.addLocalAdminLog ? Net.addLocalAdminLog(entry) : null),
       clearAdminLogs: () => (Net && Net.clearAdminLogs ? Net.clearAdminLogs() : false),

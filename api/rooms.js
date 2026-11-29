@@ -138,6 +138,10 @@ async function storeListActive(now) {
       wave: rec.wave,
       startedAt: rec.startedAt,
       status: rec.status,
+      visibility: rec.visibility === 'private' ? 'private' : 'public',
+      hasPassword: !!rec.hasPassword,
+      roomName: rec.roomName || '',
+      version: rec.version || '',
       lastHeartbeat: rec.lastHeartbeat,
       uptimeMs: Math.max(0, now - (rec.startedAt || rec.lastHeartbeat || now)),
       shutdown: !!rec.shutdown,
@@ -146,6 +150,22 @@ async function storeListActive(now) {
   }
   out.sort((a, b) => (b.startedAt || 0) - (a.startedAt || 0));
   return out;
+}
+
+async function storeListPublic(now) {
+  const all = await storeListActive(now);
+  return all
+    .filter(r => !r.shutdown && r.visibility === 'public' && r.status === 'lobby' && (r.playerCount || 1) < (r.maxPlayers || 4))
+    .map(r => ({
+      roomId: r.roomId,
+      roomName: r.roomName || '',
+      hostCallsign: r.hostCallsign || 'Investigator 1',
+      playerCount: r.playerCount || 1,
+      maxPlayers: r.maxPlayers || 4,
+      version: r.version || '2.8.4',
+      hasPassword: !!r.hasPassword,
+      startedAt: r.startedAt || now,
+    }));
 }
 
 function cleanRoomId(raw) {
@@ -173,6 +193,11 @@ function cleanStatus(raw) {
   const s = String(raw || '').trim().toLowerCase();
   const allowed = ['lobby', 'opening', 'playing', 'ending', 'wipe', 'paused', 'closing'];
   return allowed.includes(s) ? s : 'lobby';
+}
+
+function cleanVisibility(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  return s === 'private' ? 'private' : 'public';
 }
 
 function readQueryParam(req, name) {
@@ -225,6 +250,12 @@ module.exports = async function handler(req, res) {
   const now = Date.now();
 
   if (method === 'GET') {
+    const scope = readQueryParam(req, 'scope').trim().toLowerCase();
+    const wantPublic = scope === 'public' || readQueryParam(req, 'public') === '1';
+    if (wantPublic) {
+      const rooms = await storeListPublic(now);
+      return res.status(200).json({ ok: true, ttlMs: ROOM_TTL_MS, rooms });
+    }
     if (!verifyAdminSecretHeader(req)) {
       return res.status(401).json({ ok: false, error: 'Unauthorized: valid x-admin-secret header required.' });
     }
@@ -361,9 +392,13 @@ module.exports = async function handler(req, res) {
     const record = {
       roomId,
       hostCallsign: cleanText(body.hostCallsign, 24, 'Investigator 1'),
+      roomName: cleanText(body.roomName, 32, ''),
       playerCount: clampInt(body.playerCount, 1, 8, 1),
       maxPlayers: clampInt(body.maxPlayers, 1, 8, 4),
       wave: cleanText(body.wave, 32, 'Lobby'),
+      version: cleanText(body.version, 12, '2.8.4'),
+      visibility: cleanVisibility(body.visibility),
+      hasPassword: !!body.hasPassword,
       startedAt,
       status: cleanStatus(body.status),
       lastHeartbeat: now,

@@ -213,6 +213,110 @@ window.LO = window.LO || {};
     return '';
   }
 
+  function timingSafeStr(a, b) {
+    const sa = String(a || '');
+    const sb = String(b || '');
+    const maxLen = Math.max(sa.length, sb.length);
+    let diff = sa.length ^ sb.length;
+    for (let i = 0; i < maxLen; i++) {
+      diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+    }
+    return diff === 0;
+  }
+
+  function escapeRegExp(str) {
+    return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function clampAutoKickThreshold(v) {
+    if (LO.Settings && LO.Settings.clampAutoKickThreshold) {
+      return LO.Settings.clampAutoKickThreshold(v);
+    }
+    const n = parseInt(v, 10);
+    if (!Number.isFinite(n)) return 3;
+    return Math.max(1, Math.min(10, n));
+  }
+
+  function normalizeAutoKickList(raw) {
+    if (LO.Settings && LO.Settings.normalizeAutoKickList) {
+      return LO.Settings.normalizeAutoKickList(raw);
+    }
+    const parts = Array.isArray(raw) ? raw : String(raw || '').split(/[,;\n]+/);
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < parts.length; i++) {
+      const clean = String(parts[i] || '')
+        .replace(/[\u0000-\u001f\u007f<>]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase()
+        .slice(0, 32);
+      if (!clean || seen.has(clean)) continue;
+      seen.add(clean);
+      out.push(clean);
+      if (out.length >= 100) break;
+    }
+    return out;
+  }
+
+  function readSettingsAutoKickConfig() {
+    const s = LO.settings || {};
+    const defList = (LO.Settings && LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST)
+      ? LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST
+      : ['fuck', 'shit', 'bitch', 'asshole', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'kys', 'kill yourself'];
+    return {
+      enabled: !!s.autoKickEnabled,
+      threshold: clampAutoKickThreshold(s.autoKickThreshold),
+      blocklist: normalizeAutoKickList(Array.isArray(s.autoKickBlocklist) ? s.autoKickBlocklist : defList),
+    };
+  }
+
+  function normalizeFilterText(raw) {
+    let s = String(raw || '');
+    if (typeof s.normalize === 'function') {
+      s = s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+    }
+    s = s.toLowerCase();
+    // Convert mid-word '!' (e.g. "b!tch", "sh!t") to 'i' without mangling trailing punctuation ("kys!")
+    s = s.replace(/([a-z0-9])!(?=[a-z0-9])/g, '$1i');
+    return s.replace(/[013457@$]/g, ch => ({
+      '0': 'o',
+      '1': 'i',
+      '3': 'e',
+      '4': 'a',
+      '5': 's',
+      '7': 't',
+      '@': 'a',
+      '$': 's',
+    }[ch] || ch));
+  }
+
+  function matchBlocklistTerm(text, blocklist) {
+    if (!text || !Array.isArray(blocklist) || !blocklist.length) return '';
+    const normText = normalizeFilterText(text);
+    for (let i = 0; i < blocklist.length; i++) {
+      const term = String(blocklist[i] || '').trim().toLowerCase();
+      if (!term) continue;
+      const normTerm = normalizeFilterText(term).replace(/\s+/g, ' ').trim();
+      if (!normTerm) continue;
+      let corePattern = '';
+      if (normTerm.includes(' ')) {
+        const words = normTerm.split(' ').filter(Boolean).map(w => escapeRegExp(w));
+        if (!words.length) continue;
+        corePattern = words.join('[\\s._*-]{1,4}');
+      } else if (/^[a-z0-9]{3,}$/.test(normTerm)) {
+        corePattern = normTerm.split('').map(ch => `${escapeRegExp(ch)}{1,12}`).join('[\\s._*-]{0,3}');
+      } else {
+        corePattern = escapeRegExp(normTerm);
+      }
+      try {
+        const re = new RegExp(`(?:^|[^a-z0-9])(?:${corePattern})(?:$|[^a-z0-9])`, 'i');
+        if (re.test(normText)) return term;
+      } catch (e) {}
+    }
+    return '';
+  }
+
   const Net = {
     mode: 'solo',        // 'solo' | 'host' | 'client'
     roomCode: '',
@@ -220,6 +324,10 @@ window.LO = window.LO || {};
     localSlot: 0,
     localName: 'Investigator 1',
     hostVersion: null,
+    hostVisibility: 'public',
+    hostPassword: '',
+    hostHasPassword: false,
+    hostRoomName: '',
     hasTurn: false,
     _iceCache: null,
     _connectSeq: 0,
@@ -243,6 +351,9 @@ window.LO = window.LO || {};
     adminLogs: [],
     clientAdminLogs: [],
     localAdminLogs: [],
+    autoKickConfig: readSettingsAutoKickConfig(),
+    clientAutoKickState: null,
+    chatStrikes: new Map(),
     localSessionId: getLocalSessionId(),
     voiceError: '',
     localStream: null,
@@ -290,6 +401,7 @@ window.LO = window.LO || {};
     onAdminEffect: null,
     onBanListChange: null,
     onAdminLogChange: null,
+    onAutoKickChange: null,
     getSessionSnapshot: null,
     getRunSyncState: null,
 
@@ -383,7 +495,14 @@ window.LO = window.LO || {};
       if (this.mode === 'host') {
         const me = this.getPlayer('host');
         if (me) me.name = this.localName;
-        this.broadcast({ type: 'lobby_sync', players: this.players.filter(pl => !pl.hiddenAdmin), version: this.hostVersion });
+        this.broadcast({
+          type: 'lobby_sync',
+          players: this.players.filter(pl => !pl.hiddenAdmin),
+          version: this.hostVersion,
+          visibility: this.hostVisibility,
+          hasPassword: !!this.hostPassword,
+          roomName: this.hostRoomName,
+        });
         this._emitLobby();
         this.pushRoomHeartbeat();
       } else if (this.mode === 'client' && this.hostConn && this.hostConn.open && !this.localHiddenAdmin) {
@@ -394,8 +513,50 @@ window.LO = window.LO || {};
     setHostVersion(ver) {
       if (!ver || this.mode !== 'host') return;
       this.hostVersion = ver;
-      this.broadcast({ type: 'lobby_sync', players: this.players.filter(pl => !pl.hiddenAdmin), version: this.hostVersion });
+      this.broadcast({
+        type: 'lobby_sync',
+        players: this.players.filter(pl => !pl.hiddenAdmin),
+        version: this.hostVersion,
+        visibility: this.hostVisibility,
+        hasPassword: !!this.hostPassword,
+        roomName: this.hostRoomName,
+      });
       this._emitLobby();
+      this.pushRoomHeartbeat();
+    },
+
+    setRoomVisibility(vis) {
+      if (this.mode !== 'host') return false;
+      this.hostVisibility = vis === 'private' ? 'private' : 'public';
+      this.broadcast({
+        type: 'lobby_sync',
+        players: this.players.filter(pl => !pl.hiddenAdmin),
+        version: this.hostVersion,
+        visibility: this.hostVisibility,
+        hasPassword: !!this.hostPassword,
+        roomName: this.hostRoomName,
+      });
+      this._emitLobby();
+      this.pushRoomHeartbeat();
+      return true;
+    },
+
+    async fetchPublicRooms() {
+      if (typeof fetch !== 'function') return [];
+      const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ac ? setTimeout(() => ac.abort(), 5000) : null;
+      try {
+        const res = await fetch('/api/rooms?scope=public', {
+          method: 'GET',
+          cache: 'no-store',
+          signal: ac ? ac.signal : undefined,
+        });
+        if (!res || !res.ok) throw new Error(`HTTP ${(res && res.status) || 0}`);
+        const json = await res.json();
+        return (json && Array.isArray(json.rooms)) ? json.rooms : [];
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     },
 
     // ============================================================
@@ -1201,9 +1362,13 @@ window.LO = window.LO || {};
       const payload = {
         roomId: this.roomCode,
         hostCallsign: this.localName || 'Investigator 1',
+        roomName: this.hostRoomName || '',
         playerCount: Math.max(1, Math.min(MAX_PLAYERS, activeCount)),
         maxPlayers: MAX_PLAYERS,
         wave: (snap && snap.wave) || (this.inGame ? 'In Progress' : 'Lobby'),
+        version: this.hostVersion || '2.8.4',
+        visibility: this.hostVisibility === 'private' ? 'private' : 'public',
+        hasPassword: !!this.hostPassword,
         startedAt: this.startedAt || Date.now(),
         status: (snap && snap.status) || (this.inGame ? 'playing' : 'lobby'),
         hostToken: this._hostToken || '',
@@ -1340,19 +1505,33 @@ window.LO = window.LO || {};
       return opts;
     },
 
-    host(name, gameVersion) {
+    host(name, gameVersion, opts) {
       this.leave();
       if (typeof Peer === 'undefined') {
         this._emitStatus('PeerJS library failed to load.', true);
         return Promise.reject(new Error('PeerJS missing'));
       }
+      const hostOpts = (opts && typeof opts === 'object') ? opts : {};
       const seq = ++this._connectSeq;
       this.mode = 'host';
       this.localId = 'host';
       this.localSlot = 0;
       this.localName = sanitizeName(name, 0);
       this.localHiddenAdmin = false;
-      this.hostVersion = gameVersion || (LO.settings && LO.settings.gameVersion) || '2.8.3';
+      this.hostVersion = gameVersion || (LO.settings && LO.settings.gameVersion) || '2.8.4';
+      this.hostVisibility = hostOpts.visibility === 'private' ? 'private' : 'public';
+      this.hostPassword = String(hostOpts.password || '').slice(0, 32);
+      this.hostHasPassword = !!this.hostPassword;
+      this.hostRoomName = String(hostOpts.roomName || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 32);
+      this.autoKickConfig = hostOpts.autoKick
+        ? {
+          enabled: !!hostOpts.autoKick.enabled,
+          threshold: clampAutoKickThreshold(hostOpts.autoKick.threshold),
+          blocklist: normalizeAutoKickList(hostOpts.autoKick.blocklist),
+        }
+        : readSettingsAutoKickConfig();
+      this.clientAutoKickState = null;
+      this.chatStrikes.clear();
       this.inGame = false;
       this.startedAt = Date.now();
       this._hostToken = this._makeHostToken();
@@ -1455,8 +1634,8 @@ window.LO = window.LO || {};
         });
       }
 
-      const rejectAndClose = reason => {
-        try { conn.send({ type: 'reject', reason }); } catch (e) {}
+      const rejectAndClose = (reason, code) => {
+        try { conn.send({ type: 'reject', reason, code: code || '' }); } catch (e) {}
         setTimeout(() => { try { conn.close(); } catch (e) {} }, 150);
       };
 
@@ -1472,16 +1651,27 @@ window.LO = window.LO || {};
           || (cleanJoinName && this.bannedNames.has(cleanJoinName))
           || (remoteIp && this.bannedIps.has(remoteIp));
         if (!isVerifiedAdmin && isBanned) {
-          rejectAndClose('You have been banned from this room by Admin.');
+          rejectAndClose('You have been banned from this room by Admin.', 'BANNED');
           return;
         }
+        if (!isVerifiedAdmin && this.hostPassword) {
+          const candidate = (msg && typeof msg.password === 'string') ? msg.password.slice(0, 32) : '';
+          if (!candidate) {
+            rejectAndClose('Password required to join this room.', 'PASSWORD_REQUIRED');
+            return;
+          }
+          if (!timingSafeStr(candidate, this.hostPassword)) {
+            rejectAndClose('Incorrect room password.', 'WRONG_PASSWORD');
+            return;
+          }
+        }
         if (this.inGame && !isAdminJoin) {
-          rejectAndClose('Run already in progress.');
+          rejectAndClose('Run already in progress.', 'IN_GAME');
           return;
         }
         let slot = this._nextFreeSlot();
         if ((slot < 0 || this.players.filter(pl => !pl.hiddenAdmin).length >= MAX_PLAYERS) && !isAdminHidden) {
-          rejectAndClose('Room is full (max 4 players).');
+          rejectAndClose('Room is full (max 4 players).', 'ROOM_FULL');
           return;
         }
         if (slot < 0) slot = MAX_PLAYERS - 1;
@@ -1525,6 +1715,9 @@ window.LO = window.LO || {};
             slot,
             roomCode: this.roomCode,
             version: this.hostVersion,
+            visibility: this.hostVisibility,
+            hasPassword: !!this.hostPassword,
+            roomName: this.hostRoomName,
             players: isAdminHidden ? this.players : this.players.filter(pl => !pl.hiddenAdmin),
             inGame: !!this.inGame,
             adminHidden: isAdminHidden,
@@ -1537,10 +1730,18 @@ window.LO = window.LO || {};
           if (isVerifiedAdmin) {
             conn.send({ type: 'admin_ban_list', bans: this.getBanList() });
             conn.send({ type: 'admin_log_list', logs: this.adminLogs.slice() });
+            conn.send({ type: 'admin_autokick_sync', config: this.autoKickConfig, strikes: this.getChatStrikes() });
           }
         } catch (e) {}
         if (!isAdminHidden) {
-          this.broadcast({ type: 'lobby_sync', players: this.players.filter(pl => !pl.hiddenAdmin), version: this.hostVersion }, peerId);
+          this.broadcast({
+            type: 'lobby_sync',
+            players: this.players.filter(pl => !pl.hiddenAdmin),
+            version: this.hostVersion,
+            visibility: this.hostVisibility,
+            hasPassword: !!this.hostPassword,
+            roomName: this.hostRoomName,
+          }, peerId);
           this._emitLobby();
           this.pushRoomHeartbeat();
           if (this.onPlayerJoin) this.onPlayerJoin(p);
@@ -1572,7 +1773,14 @@ window.LO = window.LO || {};
             if (this.onMessage) this.onMessage(peerId, { type: 'player_left', id: peerId });
           } else {
             this.players.splice(idx, 1);
-            this.broadcast({ type: 'lobby_sync', players: this.players.filter(pl => !pl.hiddenAdmin), version: this.hostVersion });
+            this.broadcast({
+              type: 'lobby_sync',
+              players: this.players.filter(pl => !pl.hiddenAdmin),
+              version: this.hostVersion,
+              visibility: this.hostVisibility,
+              hasPassword: !!this.hostPassword,
+              roomName: this.hostRoomName,
+            });
             this._emitLobby();
           }
           if (this.onPlayerLeave) this.onPlayerLeave(removed);
@@ -1703,7 +1911,14 @@ window.LO = window.LO || {};
             const p = this.getPlayer(peerId);
             if (p) {
               p.name = sanitizeName(msg.name, p.slot);
-              this.broadcast({ type: 'lobby_sync', players: this.players.filter(pl => !pl.hiddenAdmin), version: this.hostVersion });
+              this.broadcast({
+                type: 'lobby_sync',
+                players: this.players.filter(pl => !pl.hiddenAdmin),
+                version: this.hostVersion,
+                visibility: this.hostVisibility,
+                hasPassword: !!this.hostPassword,
+                roomName: this.hostRoomName,
+              });
               this._emitLobby();
             }
             return;
@@ -1731,6 +1946,7 @@ window.LO = window.LO || {};
                 this.sendTo(peerId, { type: 'admin_auth_ack', authorized: true });
                 this.sendTo(peerId, { type: 'admin_ban_list', bans: this.getBanList() });
                 this.sendTo(peerId, { type: 'admin_log_list', logs: this.adminLogs.slice() });
+                this.sendTo(peerId, { type: 'admin_autokick_sync', config: this.autoKickConfig, strikes: this.getChatStrikes() });
               } else {
                 conn._isVerifiedAdmin = false;
                 this.sendTo(peerId, { type: 'admin_auth_ack', authorized: false });
@@ -1777,6 +1993,78 @@ window.LO = window.LO || {};
             const p = this.getPlayer(peerId);
             const text = sanitizeChat(msg.text);
             if (!text) return;
+            const ak = this.autoKickConfig;
+            if (ak && ak.enabled && !conn._isVerifiedAdmin && !(p && p.hiddenAdmin)) {
+              const matchedTerm = matchBlocklistTerm(text, ak.blocklist);
+              if (matchedTerm) {
+                const strikeKey = (conn && conn._sessionId) || (p && p.sessionId) || peerId;
+                const threshold = clampAutoKickThreshold(ak.threshold);
+                const prev = this.chatStrikes.get(strikeKey) || {
+                  key: strikeKey,
+                  peerId,
+                  name: (p && p.name) ? p.name : 'Investigator',
+                  count: 0,
+                  lastTerm: '',
+                  lastAt: 0,
+                  kicked: false,
+                };
+                prev.peerId = peerId;
+                prev.name = (p && p.name) ? p.name : prev.name;
+                prev.count += 1;
+                prev.lastTerm = matchedTerm;
+                prev.lastAt = Date.now();
+                this.chatStrikes.set(strikeKey, prev);
+
+                this.sendTo(peerId, {
+                  type: 'chat',
+                  id: 'system',
+                  slot: 0,
+                  name: 'FILTER',
+                  color: '#ff6e6e',
+                  dead: false,
+                  text: `Warning (${prev.count}/${threshold}): Message blocked by room chat filter.`,
+                  ts: Date.now(),
+                });
+
+                if (prev.count >= threshold) {
+                  prev.kicked = true;
+                  const kickReason = `Auto-kicked for violating room chat rules (${prev.count}/${threshold} strikes).`;
+                  this.addAdminLog({
+                    category: 'MODERATION',
+                    action: 'AUTO-KICK',
+                    actor: 'Auto-Kick Filter',
+                    target: prev.name,
+                    detail: `Auto-kicked after ${prev.count}/${threshold} strikes (matched "${matchedTerm}")`,
+                    scope: 'ROOM',
+                  });
+                  const sysPkt = {
+                    type: 'chat',
+                    id: 'system',
+                    slot: 0,
+                    name: 'SYSTEM',
+                    color: '#ff9c54',
+                    dead: false,
+                    text: `${prev.name} was auto-kicked for violating chat rules.`,
+                    ts: Date.now(),
+                  };
+                  this.broadcast(sysPkt, peerId);
+                  if (this.onChat) this.onChat(sysPkt);
+                  this._syncAutoKickToAdmins();
+                  this.kickPeer(peerId, kickReason);
+                } else {
+                  this.addAdminLog({
+                    category: 'MODERATION',
+                    action: 'CHAT STRIKE',
+                    actor: 'Auto-Kick Filter',
+                    target: prev.name,
+                    detail: `Blocked chat (${prev.count}/${threshold} strikes, matched "${matchedTerm}")`,
+                    scope: 'ROOM',
+                  });
+                  this._syncAutoKickToAdmins();
+                }
+                return;
+              }
+            }
             const pkt = {
               type: 'chat',
               id: peerId,
@@ -1937,6 +2225,7 @@ window.LO = window.LO || {};
                 conn.send({
                   type: 'hello',
                   name: this.localName,
+                  password: (joinOpts && typeof joinOpts.password === 'string') ? joinOpts.password.slice(0, 32) : '',
                   sessionId: this.localSessionId || getLocalSessionId(),
                   adminJoin: !!joinOpts.adminJoin,
                   adminHidden: !!this.localHiddenAdmin,
@@ -1949,7 +2238,9 @@ window.LO = window.LO || {};
               try {
                 if (this.hostConn !== conn || !msg || typeof msg !== 'object') return;
                 if (msg.type === 'reject') {
-                  fail(msg.reason || 'Host rejected connection.');
+                  const rejErr = new Error(msg.reason || 'Host rejected connection.');
+                  rejErr.code = msg.code || '';
+                  fail(rejErr.message, rejErr);
                   return;
                 }
                 if (msg.type === 'ROOM_CLOSED' || msg.type === 'ADMIN_SHUTDOWN') {
@@ -2013,6 +2304,9 @@ window.LO = window.LO || {};
                   this.localSlot = msg.slot;
                   this.roomCode = msg.roomCode || code;
                   this.hostVersion = msg.version || null;
+                  this.hostVisibility = msg.visibility === 'private' ? 'private' : 'public';
+                  this.hostHasPassword = !!msg.hasPassword;
+                  this.hostRoomName = typeof msg.roomName === 'string' ? msg.roomName : '';
                   this.inGame = !!msg.inGame;
                   this.localHiddenAdmin = !!msg.adminHidden;
                   this.globalMute = !!msg.globalMute;
@@ -2078,6 +2372,21 @@ window.LO = window.LO || {};
                   }
                   return;
                 }
+                if (msg.type === 'admin_autokick_sync') {
+                  if (LO.AdminAuth && LO.AdminAuth.isVerified && LO.AdminAuth.isVerified()) {
+                    const cfg = (msg.config && typeof msg.config === 'object') ? msg.config : {};
+                    this.clientAutoKickState = {
+                      config: {
+                        enabled: !!cfg.enabled,
+                        threshold: clampAutoKickThreshold(cfg.threshold),
+                        blocklist: normalizeAutoKickList(cfg.blocklist),
+                      },
+                      strikes: Array.isArray(msg.strikes) ? msg.strikes.slice(0, 64) : [],
+                    };
+                    if (this.onAutoKickChange) this.onAutoKickChange(this.getAutoKickState());
+                  }
+                  return;
+                }
                 if (msg.type === 'admin_fx') {
                   if (msg.kind === 'mute' && msg.global !== undefined) {
                     this.globalMute = !!msg.muted;
@@ -2110,6 +2419,9 @@ window.LO = window.LO || {};
                 }
                 if (msg.type === 'lobby_sync') {
                   this.hostVersion = msg.version || this.hostVersion;
+                  if (msg.visibility) this.hostVisibility = msg.visibility === 'private' ? 'private' : 'public';
+                  if (msg.hasPassword !== undefined) this.hostHasPassword = !!msg.hasPassword;
+                  if (typeof msg.roomName === 'string') this.hostRoomName = msg.roomName;
                   const prevIds = new Set(this.players.map(p => p.id));
                   this.players = Array.isArray(msg.players) ? msg.players : [];
                   const nextIds = new Set(this.players.map(p => p.id));
@@ -2579,6 +2891,94 @@ window.LO = window.LO || {};
       return true;
     },
 
+    matchBlocklistTerm(text, blocklist) {
+      const list = Array.isArray(blocklist)
+        ? blocklist
+        : (this.getAutoKickConfig().blocklist || []);
+      return matchBlocklistTerm(text, list);
+    },
+
+    getAutoKickConfig() {
+      if (this.mode === 'client' && this.clientAutoKickState && this.clientAutoKickState.config) {
+        const c = this.clientAutoKickState.config;
+        return {
+          enabled: !!c.enabled,
+          threshold: clampAutoKickThreshold(c.threshold),
+          blocklist: Array.isArray(c.blocklist) ? c.blocklist.slice() : [],
+        };
+      }
+      if (this.mode !== 'host') {
+        this.autoKickConfig = readSettingsAutoKickConfig();
+      }
+      return {
+        enabled: !!this.autoKickConfig.enabled,
+        threshold: clampAutoKickThreshold(this.autoKickConfig.threshold),
+        blocklist: Array.isArray(this.autoKickConfig.blocklist) ? this.autoKickConfig.blocklist.slice() : [],
+      };
+    },
+
+    getChatStrikes() {
+      if (this.mode === 'client') {
+        return (this.clientAutoKickState && Array.isArray(this.clientAutoKickState.strikes))
+          ? this.clientAutoKickState.strikes.slice()
+          : [];
+      }
+      if (!this.chatStrikes) return [];
+      const list = Array.from(this.chatStrikes.values());
+      list.sort((a, b) => (b.lastAt || 0) - (a.lastAt || 0));
+      return list;
+    },
+
+    getAutoKickState() {
+      return {
+        config: this.getAutoKickConfig(),
+        strikes: this.getChatStrikes(),
+      };
+    },
+
+    _syncAutoKickToAdmins() {
+      if (this.mode === 'host') {
+        const cfg = this.getAutoKickConfig();
+        const strikes = this.getChatStrikes();
+        this.conns.forEach(conn => {
+          if (conn && conn.open && conn._isVerifiedAdmin) {
+            try { conn.send({ type: 'admin_autokick_sync', config: cfg, strikes }); } catch (e) {}
+          }
+        });
+      }
+      if (this.onAutoKickChange) this.onAutoKickChange(this.getAutoKickState());
+    },
+
+    setAutoKickConfig(nextCfg, persistToSettings) {
+      const cur = this.getAutoKickConfig();
+      const src = (nextCfg && typeof nextCfg === 'object') ? nextCfg : {};
+      const next = {
+        enabled: src.enabled !== undefined ? !!src.enabled : cur.enabled,
+        threshold: src.threshold !== undefined ? clampAutoKickThreshold(src.threshold) : cur.threshold,
+        blocklist: src.blocklist !== undefined ? normalizeAutoKickList(src.blocklist) : cur.blocklist,
+      };
+      this.autoKickConfig = next;
+      if (persistToSettings !== false && LO.Settings && LO.Settings.set && (this.mode === 'solo' || this.mode === 'host')) {
+        LO.Settings.set('autoKickEnabled', next.enabled);
+        LO.Settings.set('autoKickThreshold', next.threshold);
+        LO.Settings.set('autoKickBlocklist', next.blocklist.slice());
+      }
+      this._syncAutoKickToAdmins();
+      return next;
+    },
+
+    clearChatStrikes(targetKey) {
+      if (this.mode !== 'host' || !this.chatStrikes) return false;
+      if (targetKey) {
+        if (!this.chatStrikes.has(String(targetKey))) return false;
+        this.chatStrikes.delete(String(targetKey));
+      } else {
+        this.chatStrikes.clear();
+      }
+      this._syncAutoKickToAdmins();
+      return true;
+    },
+
     // Let the other players know we are gone instead of waiting for an ICE timeout.
     _notifyLeaving() {
       if (!this.inGame) return;
@@ -2606,6 +3006,9 @@ window.LO = window.LO || {};
       this.clientBanList = [];
       this.adminLogs = [];
       this.clientAdminLogs = [];
+      if (this.chatStrikes) this.chatStrikes.clear();
+      this.clientAutoKickState = null;
+      this.autoKickConfig = readSettingsAutoKickConfig();
       this.disableVoice(true);
       Array.from(this.voiceCalls.keys()).forEach(id => this._disposeVoiceEntry(id));
       this.voiceCalls.clear();
@@ -2629,6 +3032,10 @@ window.LO = window.LO || {};
       this.localId = 'host';
       this.localSlot = 0;
       this.hostVersion = null;
+      this.hostVisibility = 'public';
+      this.hostPassword = '';
+      this.hostHasPassword = false;
+      this.hostRoomName = '';
       this.inGame = false;
       this.startedAt = 0;
       this._hostToken = '';
