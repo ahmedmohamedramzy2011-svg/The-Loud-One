@@ -1025,6 +1025,141 @@ body.touch #admin-footer-btn { touch-action: manipulation; }
   .adm-grid { grid-template-columns: 1fr; }
 }
 
+#admin-alert-banner {
+  display: none;
+  position: fixed;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 75;
+  max-width: min(92vw, 660px);
+  padding: 10px 20px;
+  background: rgba(34, 8, 8, 0.95);
+  border: 1px solid #ff4a4a;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.88), 0 0 22px rgba(255, 74, 74, 0.35);
+  color: #ffe3e3;
+  font-family: var(--font-title);
+  font-size: 16px;
+  letter-spacing: 2px;
+  text-align: center;
+  pointer-events: none;
+}
+#admin-alert-banner.show { display: block; animation: afkPulse 0.85s ease-in-out infinite alternate; }
+
+.adm-global-mute.on {
+  border-color: rgba(255, 74, 74, 0.72) !important;
+  background: rgba(185, 28, 28, 0.24) !important;
+}
+.adm-global-mute.on b {
+  border-color: #ff6b6b !important;
+  color: #ffd4d4 !important;
+  background: rgba(209, 26, 26, 0.32) !important;
+}
+
+.adm-input-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.adm-input {
+  flex: 1 1 160px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(232, 226, 212, 0.22);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 12px;
+  padding: 6px 9px;
+  outline: none;
+}
+.adm-input:focus { border-color: #38aaff; }
+.adm-coord-input {
+  flex: 0 1 74px;
+  min-width: 60px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.adm-code-input {
+  flex: 0 1 110px;
+  min-width: 92px;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.adm-player-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.adm-player-row {
+  padding: 8px 10px;
+  border: 1px solid rgba(232, 226, 212, 0.14);
+  background: rgba(0, 0, 0, 0.34);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.adm-player-row.dead { opacity: 0.78; }
+.adm-player-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.adm-player-ident {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.adm-player-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+.adm-player-name {
+  font-size: 13px;
+  color: var(--ink);
+  font-weight: bold;
+}
+.adm-player-tags {
+  font-size: 10px;
+  letter-spacing: 1px;
+  color: #9be0ff;
+}
+.adm-player-stats {
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  color: var(--ink-dim);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.adm-player-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.adm-mini-btn {
+  font-family: var(--font-body);
+  font-size: 11px;
+  padding: 4px 8px;
+  cursor: pointer;
+  border: 1px solid rgba(232, 226, 212, 0.2);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--ink);
+  transition: all 0.12s;
+}
+.adm-mini-btn:hover:not(:disabled) { border-color: rgba(232, 226, 212, 0.5); background: rgba(255, 255, 255, 0.1); }
+.adm-mini-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.adm-mini-btn.danger { border-color: rgba(209, 26, 26, 0.48); color: #ffb5b5; background: rgba(209, 26, 26, 0.1); }
+.adm-mini-btn.danger:hover:not(:disabled) { border-color: var(--red); background: rgba(209, 26, 26, 0.26); color: #fff; }
+.adm-mini-btn.primary { border-color: rgba(80, 200, 120, 0.48); color: #b7f5ca; background: rgba(40, 140, 80, 0.15); }
+.adm-mini-btn.primary:hover:not(:disabled) { border-color: #5ee68a; background: rgba(40, 140, 80, 0.3); color: #fff; }
+.adm-mini-btn.active { border-color: #38aaff; color: #9be0ff; background: rgba(56, 170, 255, 0.2); }
+
 /* ---------- Town Survey Map (v2.7.1) ---------- */
 #map-hud-badge {
   display: none; position: absolute; right: 24px; bottom: 24px;

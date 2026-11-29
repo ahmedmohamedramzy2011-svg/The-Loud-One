@@ -296,8 +296,8 @@ module.exports = async function handler(req, res) {
         return res.status(403).json({ ok: false, authorized: false, error: 'Unauthorized host token.' });
       }
       const tokenStr = typeof body.adminToken === 'string' ? body.adminToken.trim() : '';
-      const expected = getAdminSecret();
-      if (!expected || !tokenStr || !verifyAdminToken(tokenStr, expected)) {
+      const expected = (process.env.ADMIN_SECRET || '').trim();
+      if (!expected || !tokenStr || (!timingSafeEqualStr(tokenStr, expected) && !verifyAdminToken(tokenStr, expected))) {
         return res.status(401).json({ ok: false, authorized: false, error: 'Invalid or expired admin token.' });
       }
       return res.status(200).json({

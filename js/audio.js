@@ -2031,31 +2031,85 @@
       if (gen !== voiceGen) { cancel(); return; }
       if (role === 'radio') { A.radioIn(); }
       if (A.still) { setTimeout(finish, 50); return; } // the world is silent
-      // recorded voice lines (player & dispatch), when there is a take for this line
-      const rec = (role === 'player' || role === 'radio') && voiceSamples[text];
+      // recorded voice lines (player, dispatch & siren head), when there is a take for this line
+      const rec = (role === 'player' || role === 'radio' || role === 'siren') && voiceSamples[text];
       if (rec && S.tts && S.voice > 0 && ctx) {
-        showSub(who, text, cls, rec.duration * 1000 + 900, opts);
+        if (role === 'siren' && sirenRec) {
+          try { sirenRec._stopped = true; sirenRec.stop(); } catch (e) {}
+          sirenRec = null;
+        }
+        const rate = role === 'siren' ? (opts.urgent ? 0.94 : 0.88 + Math.random() * 0.05) : 1;
+        const durMs = (rec.duration / rate) * 1000;
+        showSub(who, text, cls, durMs + 900, opts);
         const src = ctx.createBufferSource(); src.buffer = rec;
+        src.playbackRate.value = rate;
+        let modOsc = null, hissSrc = null;
         if (role === 'radio') {
           const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 180;
           const warm = ctx.createBiquadFilter(); warm.type = 'peaking'; warm.frequency.value = 150; warm.Q.value = 0.9; warm.gain.value = 3.5;
           const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4600;
           const g = ctx.createGain(); g.gain.value = 1.25;
           src.connect(hp); hp.connect(warm); warm.connect(lp); lp.connect(g); g.connect(voiceBus);
+        } else if (role === 'siren') {
+          // Distorted rusted megaphone / corroded broadcast transmission chain
+          const pre = ctx.createGain(); pre.gain.value = opts.urgent ? 2.4 : 1.9;
+          const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 260;
+          const hornPeak = ctx.createBiquadFilter(); hornPeak.type = 'peaking'; hornPeak.frequency.value = 1250; hornPeak.Q.value = 2.5; hornPeak.gain.value = 8;
+          const ws = ctx.createWaveShaper();
+          if (!sirenVoiceCurve) {
+            const n = 2048; sirenVoiceCurve = new Float32Array(n);
+            for (let i = 0; i < n; i++) {
+              const x = (i / (n - 1)) * 2 - 1;
+              // Asymmetric blown-horn clipping with harsh midrange grit
+              const bias = x + 0.08;
+              sirenVoiceCurve[i] = Math.tanh(bias * 7.5) * 0.88 + Math.sin(x * 9) * 0.06;
+            }
+          }
+          ws.curve = sirenVoiceCurve; ws.oversample = '4x';
+          const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3100; lp.Q.value = 1.1;
+          const warbleGain = ctx.createGain(); warbleGain.gain.value = 0.85;
+          modOsc = ctx.createOscillator(); modOsc.type = 'sine'; modOsc.frequency.value = 36 + Math.random() * 14;
+          const modDepth = ctx.createGain(); modDepth.gain.value = 0.22;
+          modOsc.connect(modDepth); modDepth.connect(warbleGain.gain);
+          const outG = ctx.createGain();
+          const baseVol = (opts.volume === undefined ? 1 : opts.volume) * 1.35;
+          outG.gain.value = opts.panner || opts.pos ? Math.max(0.05, Math.min(2.2, S.voice * baseVol)) : baseVol;
+          src.connect(pre); pre.connect(hp); hp.connect(hornPeak); hornPeak.connect(ws); ws.connect(lp); lp.connect(warbleGain); warbleGain.connect(outG);
+          // Crackly carrier hiss glued to the spoken voice
+          hissSrc = noiseSrc(false, true);
+          const hissBp = ctx.createBiquadFilter(); hissBp.type = 'bandpass'; hissBp.frequency.value = 2400; hissBp.Q.value = 1.1;
+          const hissG = ctx.createGain(); hissG.gain.value = 0.14;
+          hissSrc.connect(hissBp); hissBp.connect(hissG); hissG.connect(ws);
+          if (opts.panner) {
+            outG.connect(opts.panner);
+          } else if (opts.pos && ctx.createPanner) {
+            const p = panner(opts.pos, 14, 0.9);
+            outG.connect(p);
+            p.connect(worldBus);
+          } else {
+            outG.connect(voiceBus);
+          }
         } else {
           src.connect(voiceBus);
         }
         let finished = false;
         const doneRec = (quiet) => {
           if (finished) return; finished = true;
-          if (currentRec === src) currentRec = null;
+          if (modOsc) { try { modOsc.stop(); } catch (e) {} }
+          if (hissSrc) { try { hissSrc.stop(); } catch (e) {} }
+          if (role === 'siren') { if (sirenRec === src) sirenRec = null; }
+          else { if (currentRec === src) currentRec = null; }
           if (role === 'radio' && !quiet) A.radioOut();
           finish();
         };
         src.onended = () => doneRec(!!src._stopped);
-        src.start();
-        currentRec = src;
-        setTimeout(() => doneRec(false), rec.duration * 1000 + 1500);  // safety net
+        const nowT = ctx.currentTime;
+        if (modOsc) modOsc.start(nowT);
+        if (hissSrc) hissSrc.start(nowT);
+        src.start(nowT);
+        if (role === 'siren') sirenRec = src;
+        else currentRec = src;
+        setTimeout(() => doneRec(false), durMs + 1500);  // safety net
         return;
       }
       const canSpeak = synth && S.tts && S.voice > 0 && (!overlay || !synth.speaking);
@@ -2093,7 +2147,7 @@
     };
 
     if (A.still) { setTimeout(finish, 50); return; } // the world is silent
-    if ((role === 'player' || role === 'radio') && !voiceSamples[text] && voicePending[text] && S.tts && S.voice > 0 && ctx) {
+    if ((role === 'player' || role === 'radio' || role === 'siren') && !voiceSamples[text] && voicePending[text] && S.tts && S.voice > 0 && ctx) {
       Promise.race([
         voicePending[text],
         new Promise(r => setTimeout(r, 1500))
@@ -2103,12 +2157,15 @@
     playItem();
   }
   let currentRec = null;
+  let sirenRec = null;
+  let sirenVoiceCurve = null;
   A.recordedLines = () => Object.keys(voiceSamples).length;
-  A.isPlayingRecording = () => !!currentRec;
+  A.isPlayingRecording = () => !!(currentRec || sirenRec);
   A.stopVoices = function () {
     voiceGen++;
     queue.length = 0;
     if (currentRec) { try { currentRec._stopped = true; currentRec.stop(); } catch (e) {} currentRec = null; }
+    if (sirenRec) { try { sirenRec._stopped = true; sirenRec.stop(); } catch (e) {} sirenRec = null; }
     if (synth) try { synth.cancel(); } catch (e) {}
     speaking = false;
     A.clearSubs();

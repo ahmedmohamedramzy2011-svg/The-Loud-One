@@ -29,5 +29,24 @@ LO.VOICE_DATA = {
   "Target in sight. My god... it's real. It's actually real.": "/assets/aistudio/ElevenLabs_2026-11-24T18_01_15_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_e6f3fe56.mp3",
   "Fire the restraints! Fire, fire, fire!": "/assets/aistudio/ElevenLabs_2026-11-24T18_01_41_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_2b64d269.mp3",
   "Pull it down! All winches, full power!": "/assets/aistudio/ElevenLabs_2026-11-24T18_02_06_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_7e4e1306.mp3",
-  "Suspect is down and restrained. Hollow Creek is secure. Good work, everyone.": "/assets/aistudio/ElevenLabs_2026-11-24T18_02_43_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_eeb795da.mp3"
+  "Suspect is down and restrained. Hollow Creek is secure. Good work, everyone.": "/assets/aistudio/ElevenLabs_2026-11-24T18_02_43_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_eeb795da.mp3",
+
+  // Siren Head (Oxley)
+  "...EMERGENCY... EMERGENCY...": "/assets/aistudio/ElevenLabs_2026-11-28T20_10_17_Oxley_-_Evil_Character_pvc_s40_sim75_v4_dd4c29af.mp3",
+  "...FOUND YOU...": "/assets/aistudio/ElevenLabs_2026-11-28T20_09_36_Oxley_-_Evil_Character_pvc_s40_sim75_v4_79796cd1.mp3",
+  "...so quiet... so quiet...": "/assets/aistudio/ElevenLabs_2026-11-28T20_09_08_Oxley_-_Evil_Character_pvc_s40_sim75_v4_f3b3acca.mp3",
+  "...make a sound... for me...": "/assets/aistudio/ElevenLabs_2026-11-28T20_08_48_Oxley_-_Evil_Character_pvc_s40_sim75_v4_9dbe529b.mp3",
+  "...I know you are here...": "/assets/aistudio/ElevenLabs_2026-11-28T20_08_30_Oxley_-_Evil_Character_pvc_s40_sim75_v4_b13dfd6b.mp3",
+  "...where did you go...": "/assets/aistudio/ElevenLabs_2026-11-28T20_08_13_Oxley_-_Evil_Character_pvc_s40_sim75_v4_ce7c9adb.mp3",
+  "...something moved...": "/assets/aistudio/ElevenLabs_2026-11-28T20_07_51_Oxley_-_Evil_Character_pvc_s40_sim75_v4_f07ac64a.mp3",
+  "...little noise...": "/assets/aistudio/ElevenLabs_2026-11-28T20_07_31_Oxley_-_Evil_Character_pvc_s40_sim75_v4_090233af.mp3",
+  "...who is there...": "/assets/aistudio/ElevenLabs_2026-11-28T20_07_08_Oxley_-_Evil_Character_pvc_s40_sim75_v4_d9e1509c.mp3",
+  "...I hear you...": "/assets/aistudio/ElevenLabs_2026-11-28T20_06_46_Oxley_-_Evil_Character_pvc_s40_sim75_v4_dc0abc17.mp3",
+  "...the town is quiet now...": "/assets/aistudio/ElevenLabs_2026-11-28T20_06_21_Oxley_-_Evil_Character_pvc_s40_sim75_v4_fefb05e4.mp3",
+  "...come home... come home...": "/assets/aistudio/ElevenLabs_2026-11-28T20_05_42_Oxley_-_Evil_Character_pvc_s40_sim75_v4_88052ff7.mp3",
+  "...please remain indoors...": "/assets/aistudio/ElevenLabs_2026-11-28T20_05_14_Oxley_-_Evil_Character_pvc_s40_sim75_v4_38ef8fdd.mp3",
+  "...this is not a drill...": "/assets/aistudio/ElevenLabs_2026-11-28T20_04_53_Oxley_-_Evil_Character_pvc_s40_sim75_v4_ab5f1f77.mp3",
+  "...is anyone... out there...": "/assets/aistudio/ElevenLabs_2026-11-28T20_04_10_Oxley_-_Evil_Character_pvc_s40_sim75_v4_2c3f4047.mp3",
+  "...LOUD... SO LOUD...": "/assets/aistudio/ElevenLabs_2026-11-28T20_11_17_Oxley_-_Evil_Character_pvc_s40_sim75_v4_1dfa60ad.mp3",
+  "...run... run...": "/assets/aistudio/ElevenLabs_2026-11-28T20_10_39_Oxley_-_Evil_Character_pvc_s40_sim75_v4_e37cc1de.mp3"
 };

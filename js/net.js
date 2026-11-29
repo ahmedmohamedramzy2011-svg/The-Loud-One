@@ -183,6 +183,9 @@ window.LO = window.LO || {};
     voiceEnabled: false,
     micMuted: !!(LO.settings && LO.settings.micMutedPref),
     adminForceMuted: false,
+    globalMute: false,
+    bannedIds: new Set(),
+    bannedNames: new Set(),
     voiceError: '',
     localStream: null,
     voiceCalls: new Map(), // peerId -> { outgoing, incoming, stream, audioEl, source, gain, flatGain, panner, analyser, buf, volume, distance, speaking, holdUntil }
@@ -1399,6 +1402,11 @@ window.LO = window.LO || {};
 
       const admitClient = (msg, isAdminJoin, isAdminHidden, nowTs, isVerifiedAdmin) => {
         if (closed || accepted) return;
+        const cleanJoinName = sanitizeName(msg.name, 1).toLowerCase();
+        if (!isVerifiedAdmin && (this.bannedIds.has(peerId) || (cleanJoinName && this.bannedNames.has(cleanJoinName)))) {
+          rejectAndClose('You have been banned from this room by Admin.');
+          return;
+        }
         if (this.inGame && !isAdminJoin) {
           rejectAndClose('Run already in progress.');
           return;
@@ -1415,6 +1423,10 @@ window.LO = window.LO || {};
         this.conns.set(peerId, conn);
         const p = this._makePlayer(peerId, slot, msg.name, { hiddenAdmin: isAdminHidden });
         p.lastSeen = conn._lastSeen;
+        if (this.globalMute && !isAdminHidden) {
+          p.adminMuted = true;
+          p.muted = true;
+        }
         this.players.push(p);
         try {
           conn.send({
@@ -1426,8 +1438,12 @@ window.LO = window.LO || {};
             players: isAdminHidden ? this.players : this.players.filter(pl => !pl.hiddenAdmin),
             inGame: !!this.inGame,
             adminHidden: isAdminHidden,
+            globalMute: !!this.globalMute,
             runState: (this.inGame && this.getRunSyncState) ? this.getRunSyncState() : null,
           });
+          if (this.globalMute && !isAdminHidden) {
+            conn.send({ type: 'admin_fx', kind: 'mute', muted: true, global: true });
+          }
         } catch (e) {}
         if (!isAdminHidden) {
           this.broadcast({ type: 'lobby_sync', players: this.players.filter(pl => !pl.hiddenAdmin), version: this.hostVersion }, peerId);
@@ -1637,11 +1653,13 @@ window.LO = window.LO || {};
             const p = this.getPlayer(peerId);
             if (p) {
               p.hasMic = !!msg.hasMic;
-              p.muted = !!(msg.muted || p.adminMuted);
-              if (msg.adminMuted !== undefined && p.adminMuted !== undefined) {
-                // host retains authoritative adminMuted flag
-                p.muted = !!(p.muted || p.adminMuted);
+              if (this.globalMute && !p.hiddenAdmin) {
+                p.adminMuted = true;
+                if (!msg.muted) {
+                  this.sendTo(peerId, { type: 'admin_fx', kind: 'mute', muted: true, global: true });
+                }
               }
+              p.muted = !!(msg.muted || p.adminMuted || (this.globalMute && !p.hiddenAdmin));
               if (typeof msg.micThreshold === 'number' && isFinite(msg.micThreshold)) {
                 p.micThreshold = Math.max(0.002, Math.min(0.15, msg.micThreshold));
               }
@@ -1900,6 +1918,11 @@ window.LO = window.LO || {};
                   this.hostVersion = msg.version || null;
                   this.inGame = !!msg.inGame;
                   this.localHiddenAdmin = !!msg.adminHidden;
+                  this.globalMute = !!msg.globalMute;
+                  if (this.globalMute && !this.localHiddenAdmin) {
+                    this.adminForceMuted = true;
+                    this.micMuted = true;
+                  }
                   this.players = Array.isArray(msg.players) ? msg.players : [];
                   this._emitStatus(`Connected to room ${this.roomCode}`);
                   this._emitLobby();
@@ -1937,7 +1960,15 @@ window.LO = window.LO || {};
                   return;
                 }
                 if (msg.type === 'admin_fx') {
+                  if (msg.kind === 'mute' && msg.global !== undefined) {
+                    this.globalMute = !!msg.muted;
+                  }
                   if (this.onAdminEffect) this.onAdminEffect(msg);
+                  return;
+                }
+                if (msg.type === 'global_mute_sync') {
+                  this.globalMute = !!msg.muted;
+                  this._emitVoiceChange();
                   return;
                 }
                 if (msg.type === 'net_pong') {
@@ -2234,6 +2265,28 @@ window.LO = window.LO || {};
       return false;
     },
 
+    banPeer(peerId, reason) {
+      if (this.mode !== 'host' || !peerId || peerId === 'host' || peerId === this.localId) return false;
+      const p = this.getPlayer(peerId);
+      this.bannedIds.add(peerId);
+      if (p && p.name) {
+        const clean = sanitizeName(p.name, 1).toLowerCase();
+        if (clean) this.bannedNames.add(clean);
+      }
+      return this.kickPeer(peerId, reason || 'You have been banned from this room by Admin.');
+    },
+
+    unbanAll() {
+      const count = this.bannedIds.size;
+      this.bannedIds.clear();
+      this.bannedNames.clear();
+      return count;
+    },
+
+    getBannedCount() {
+      return this.bannedIds ? this.bannedIds.size : 0;
+    },
+
     // Let the other players know we are gone instead of waiting for an ICE timeout.
     _notifyLeaving() {
       if (!this.inGame) return;
@@ -2253,6 +2306,9 @@ window.LO = window.LO || {};
       this._lastPingSentAt = 0;
       this._lastSyncedPing = null;
       this.adminForceMuted = false;
+      this.globalMute = false;
+      if (this.bannedIds) this.bannedIds.clear();
+      if (this.bannedNames) this.bannedNames.clear();
       this.disableVoice(true);
       Array.from(this.voiceCalls.keys()).forEach(id => this._disposeVoiceEntry(id));
       this.voiceCalls.clear();

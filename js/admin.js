@@ -41,7 +41,23 @@
     dbgEvidence: false,
     dbgHideSpots: false,
     dbgHazards: false,
+    dbgPlayers: false,
     dbgFreezeBirds: false,
+    // extended entity/player/world controls
+    freezeAllEntities: false,
+    chaosMode: false,
+    sirenSpeedMult: 1,
+    infRocks: false,
+    noFallDamage: false,
+    superJump: false,
+    flashBoost: false,
+    windOverride: 'normal',
+    adminFreezeAllClients: false,
+    tpX: 0,
+    tpY: 0,
+    tpZ: 0,
+    broadcastText: '',
+    quickRoomCode: '',
     // multiplayer admin controls
     adminJoinHidden: true,
     sessions: [],
@@ -65,6 +81,7 @@
   let dbgEvidenceGroup = null;
   let dbgHideGroup = null;
   let dbgHazardGroup = null;
+  let dbgPlayersGroup = null;
 
   function setStatus(msg) {
     statusMsg = msg || '';
@@ -187,9 +204,9 @@
     if (!scene) return;
 
     const hazards = H.getHazards ? H.getHazards() : null;
-    const anyOn = admin.dbgSiren || admin.dbgEvidence || admin.dbgHideSpots || admin.dbgHazards;
+    const anyOn = admin.dbgSiren || admin.dbgEvidence || admin.dbgHideSpots || admin.dbgHazards || admin.dbgPlayers;
     if (!anyOn) {
-      if (dbgGroup) { disposeGroup(dbgGroup); dbgGroup = null; dbgScene = null; dbgSirenLine = null; dbgSirenTarget = null; dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; }
+      if (dbgGroup) { disposeGroup(dbgGroup); dbgGroup = null; dbgScene = null; dbgSirenLine = null; dbgSirenTarget = null; dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; dbgPlayersGroup = null; }
       return;
     }
 
@@ -199,7 +216,7 @@
       scene.add(dbgGroup);
       dbgScene = scene;
       dbgSirenLine = null; dbgSirenTarget = null;
-      dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null;
+      dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; dbgPlayersGroup = null;
     }
 
     // 1. Siren Head path & target marker
@@ -328,6 +345,39 @@
       }
     } else if (dbgHazardGroup) {
       dbgHazardGroup.visible = false;
+    }
+
+    // 5. Co-op Teammate Beacons
+    const remotes = H.getRemotePlayers ? H.getRemotePlayers() : null;
+    if (admin.dbgPlayers && remotes && remotes.size > 0) {
+      if (!dbgPlayersGroup) {
+        dbgPlayersGroup = new THREE.Group();
+        dbgGroup.add(dbgPlayersGroup);
+      }
+      if (!dbgPlayersGroup._pool) dbgPlayersGroup._pool = new Map();
+      dbgPlayersGroup.visible = true;
+      const activeIds = new Set();
+      remotes.forEach((rp, id) => {
+        if (!rp || !rp.pos || rp.alive === false) return;
+        activeIds.add(id);
+        let marker = dbgPlayersGroup._pool.get(id);
+        if (!marker) {
+          const col = rp.color || 0x44ddff;
+          marker = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.22, 0.22, 24, 6),
+            new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.42, depthWrite: false })
+          );
+          dbgPlayersGroup._pool.set(id, marker);
+          dbgPlayersGroup.add(marker);
+        }
+        marker.visible = true;
+        marker.position.set(rp.pos.x, (rp.pos.y || 0) + 12, rp.pos.z);
+      });
+      dbgPlayersGroup._pool.forEach((marker, id) => {
+        if (!activeIds.has(id)) marker.visible = false;
+      });
+    } else if (dbgPlayersGroup) {
+      dbgPlayersGroup.visible = false;
     }
   }
 
@@ -466,6 +516,12 @@
         fastone.timer = 3;
         setStatus('Fast One cooldown cleared & timer set to 3s.');
         break;
+      case 'fo-rand-ambush': {
+        if (!ensurePlayContext()) return;
+        const kind = H.triggerRandomAmbush ? H.triggerRandomAmbush() : '';
+        setStatus(kind ? `Triggered random ambush (${kind})!` : 'Ambush could not trigger right now.');
+        break;
+      }
 
       // ---- Sneaky One ----
       case 'sn-spawn':
@@ -559,6 +615,10 @@
         if (!ensurePlayContext() || !siren) return;
         siren.anger = 100;
         setStatus('Siren Head anger set to 100%.');
+        break;
+      case 'sh-speedmult':
+        admin.sirenSpeedMult = parseFloat(arg) || 1;
+        setStatus(`Siren Head speed multiplier set to ${admin.sirenSpeedMult}x`);
         break;
 
       // ---- Moths / Silent / Tenant / Exposure ----
@@ -864,6 +924,51 @@
         if (H.scatterBirds && H.scatterBirds()) setStatus('Scattered nearby perched birds!');
         else setStatus('No perched birds nearby to scatter.');
         break;
+      case 'w-break-fences': {
+        if (!ensurePlayContext()) return;
+        const cnt = H.breakAllFences ? H.breakAllFences() : 0;
+        setStatus(`Broke ${cnt} perimeter fence section${cnt === 1 ? '' : 's'}.`);
+        break;
+      }
+      case 'w-smash-all': {
+        if (!ensurePlayContext()) return;
+        const cnt = H.smashAllBuildings ? H.smashAllBuildings() : 0;
+        setStatus(`Smashed ${cnt} non-evidence building${cnt === 1 ? '' : 's'}.`);
+        break;
+      }
+      case 'w-disable-hides': {
+        if (!ensurePlayContext()) return;
+        const cnt = H.setHideSpotsDisabled ? H.setHideSpotsDisabled(true) : 0;
+        setStatus(`Disabled ${cnt} hiding spot${cnt === 1 ? '' : 's'}.`);
+        break;
+      }
+      case 'w-enable-hides': {
+        if (!ensurePlayContext()) return;
+        const cnt = H.setHideSpotsDisabled ? H.setHideSpotsDisabled(false) : 0;
+        setStatus(`Restored ${cnt} hiding spot${cnt === 1 ? '' : 's'}.`);
+        break;
+      }
+      case 'w-time-add': {
+        if (!ensurePlayContext()) return;
+        const sec = parseFloat(arg) || 60;
+        if (H.advanceGameTime) H.advanceGameTime(sec);
+        setStatus(`Advanced match clock & ambush timers by +${sec}s.`);
+        break;
+      }
+      case 'w-wind':
+        admin.windOverride = H.setWindOverride ? H.setWindOverride(arg) : (arg || 'normal');
+        setStatus(`Wind / Atmosphere override: ${admin.windOverride.toUpperCase()}`);
+        break;
+      case 'tp-coords':
+        if (!ensurePlayContext()) return;
+        if (H.teleportTo && H.teleportTo(admin.tpX, admin.tpY, admin.tpZ)) {
+          setStatus(`Teleported to (${Number(admin.tpX) || 0}, ${Number(admin.tpY) || 0}, ${Number(admin.tpZ) || 0}).`);
+        }
+        break;
+      case 'dbg-clear-replay':
+        if (H.clearReplay) H.clearReplay();
+        setStatus('Cleared saved match replay buffer.');
+        break;
 
       // ---- Hazards ----
       case 'haz-tp': {
@@ -930,7 +1035,7 @@
       LO.Settings && LO.Settings.set('showFps', !LO.settings.showFps);
       admin.showFps = !!LO.settings.showFps;
     }
-    if (key === 'dbgSiren' || key === 'dbgEvidence' || key === 'dbgHideSpots' || key === 'dbgHazards') syncDebugVisuals();
+    if (key === 'dbgSiren' || key === 'dbgEvidence' || key === 'dbgHideSpots' || key === 'dbgHazards' || key === 'dbgPlayers') syncDebugVisuals();
     renderBody();
     refreshLiveUI();
   }
@@ -999,6 +1104,7 @@
         btn('Force Distant Exit', 'fo-exit'),
         btn('Finish / Despawn', 'fo-despawn'),
         btn('Set Timer = 3s', 'fo-timer3'),
+        btn('Trigger Random Ambush', 'fo-rand-ambush', null, 'danger'),
         toggleBtn('Disable Fast One', 'noFastOne'),
       ]));
 
@@ -1009,7 +1115,7 @@
         toggleBtn('Disable Sneaky One', 'noSneaky'),
       ]));
 
-      body.appendChild(group('SIREN HEAD (SINGLE ENTITY CONTROLS)', [
+      body.appendChild(group('SIREN HEAD & GLOBAL ENTITY CONTROL', [
         btn('State: Wander', 'sh-wander'),
         btn('State: Investigate Here', 'sh-investigate'),
         btn('State: Breach Far Fence', 'sh-breach-far'),
@@ -1022,7 +1128,22 @@
         btn('Anger -> 100%', 'sh-anger-100'),
         toggleBtn('Ignore Player / No Catch', 'sirenIgnore', 'Allows watching AI safely'),
         toggleBtn('Freeze Siren AI', 'sirenFreeze'),
+        toggleBtn('Freeze All Entities', 'freezeAllEntities', 'Pauses Siren, Moths, Ambushers'),
+        toggleBtn('Chaos Mode (Max Aggro)', 'chaosMode', '100% anger + 2.5x ambush rate'),
       ]));
+
+      const shSpdCard = document.createElement('div');
+      shSpdCard.className = 'adm-card';
+      const shSpdH = document.createElement('div');
+      shSpdH.className = 'adm-card-title';
+      shSpdH.textContent = 'SIREN HEAD SPEED MULTIPLIER';
+      const shSpdRow = document.createElement('div');
+      shSpdRow.className = 'adm-row-pills';
+      [0.5, 1, 1.5, 2.5].forEach(v => {
+        shSpdRow.appendChild(btn(v + 'x', 'sh-speedmult', v, admin.sirenSpeedMult === v ? 'active' : ''));
+      });
+      shSpdCard.append(shSpdH, shSpdRow);
+      body.appendChild(shSpdCard);
 
       body.appendChild(group('THE MOTHS · SILENT ONE · TENANT · EXPOSURE', [
         btn('Shriek Nearest Moth', 'moth-shriek'),
@@ -1092,6 +1213,10 @@
         toggleBtn('Zero Noise (0m)', 'zeroNoise', 'Silent sprint / jump / light'),
         toggleBtn('Noclip / Fly Mode', 'noclip', 'Space up · C/Ctrl down'),
         toggleBtn('Fullbright + Clear Fog', 'fullbright', 'Bright night inspection'),
+        toggleBtn('Night Vision / Flash Boost', 'flashBoost', '2.4x beam + long range'),
+        toggleBtn('Infinite Rocks', 'infRocks', 'Never run out of rocks'),
+        toggleBtn('No Fall Damage', 'noFallDamage', 'Drop from any height safely'),
+        toggleBtn('Super Jump (2x)', 'superJump', 'High roof & fence hops'),
       ]));
 
       body.appendChild(group('METERS & STATUS EFFECTS', [
@@ -1115,12 +1240,43 @@
       sh.textContent = 'MOVEMENT SPEED MULTIPLIER';
       const sg = document.createElement('div');
       sg.className = 'adm-row-pills';
-      [0.5, 1, 1.5, 2.5, 4].forEach(v => {
+      [0.5, 1, 1.5, 2.5, 4, 6, 8].forEach(v => {
         const b = btn(v + 'x', 'speedmult', v, admin.speedMult === v ? 'active' : '');
         sg.appendChild(b);
       });
       speedCard.append(sh, sg);
       body.appendChild(speedCard);
+
+      const tpCard = document.createElement('div');
+      tpCard.className = 'adm-card';
+      const tph = document.createElement('div');
+      tph.className = 'adm-card-title';
+      tph.textContent = 'TELEPORT TO COORDINATES';
+      const tpRow = document.createElement('div');
+      tpRow.className = 'adm-input-row';
+      const makeCoord = (lbl, key) => {
+        const inp = document.createElement('input');
+        inp.type = 'number';
+        inp.className = 'adm-input adm-coord-input';
+        inp.placeholder = lbl;
+        inp.value = String(admin[key] || 0);
+        inp.oninput = () => { admin[key] = parseFloat(inp.value) || 0; };
+        return inp;
+      };
+      const curPlayer = H && H.getPlayer && H.getPlayer();
+      if (curPlayer && curPlayer.pos && admin.tpX === 0 && admin.tpY === 0 && admin.tpZ === 0) {
+        admin.tpX = Math.round(curPlayer.pos.x);
+        admin.tpY = Math.round(curPlayer.pos.y);
+        admin.tpZ = Math.round(curPlayer.pos.z);
+      }
+      tpRow.append(
+        makeCoord('X', 'tpX'),
+        makeCoord('Y', 'tpY'),
+        makeCoord('Z', 'tpZ'),
+        btn('Teleport to Coords', 'tp-coords', null, 'primary')
+      );
+      tpCard.append(tph, tpRow);
+      body.appendChild(tpCard);
     } else if (admin.activeTab === 'world') {
       const world = H && H.getWorld();
       const evCard = document.createElement('div');
@@ -1175,12 +1331,32 @@
 
       body.appendChild(group('WORLD & PROPS', [
         btn('Repair All Fences', 'w-repair-fences'),
+        btn('Break All Fences', 'w-break-fences', null, 'danger'),
         btn('Smash Nearest Building', 'w-smash-bldg'),
+        btn('Smash All Non-Ev Buildings', 'w-smash-all', null, 'danger'),
         btn('Restore Smashed Buildings', 'w-restore-bldgs'),
+        btn('Disable All Hiding Spots', 'w-disable-hides'),
+        btn('Restore All Hiding Spots', 'w-enable-hides'),
         btn('Scatter Nearby Birds', 'w-scatter-birds'),
+        btn('Time +60s', 'w-time-add', 60),
+        btn('Time +5m', 'w-time-add', 300),
         btn('Restart Run (Skip Intro)', 'restart-run'),
         btn('Quit To Title', 'go-title'),
       ]));
+
+      const windCard = document.createElement('div');
+      windCard.className = 'adm-card';
+      const wh = document.createElement('div');
+      wh.className = 'adm-card-title';
+      wh.textContent = 'WIND / ATMOSPHERE OVERRIDE';
+      const wg = document.createElement('div');
+      wg.className = 'adm-row-pills';
+      const curWind = H && H.getWindOverride ? H.getWindOverride() : admin.windOverride;
+      [['Normal', 'normal'], ['Dead Calm', 'still'], ['Gale', 'gale']].forEach(([lbl, val]) => {
+        wg.appendChild(btn(lbl, 'w-wind', val, curWind === val ? 'active' : ''));
+      });
+      windCard.append(wh, wg);
+      body.appendChild(windCard);
 
       const tsCard = document.createElement('div');
       tsCard.className = 'adm-card';
@@ -1198,6 +1374,9 @@
       const rend = H && H.getRenderer && H.getRenderer();
       const world = H && H.getWorld && H.getWorld();
       const haz = H && H.getHazards && H.getHazards();
+      const player = H && H.getPlayer && H.getPlayer();
+      const siren = H && H.getSiren && H.getSiren();
+      const moths = H && H.getMoths && H.getMoths();
       const info = rend && rend.info ? rend.info : null;
       const perfCard = document.createElement('div');
       perfCard.className = 'adm-card';
@@ -1214,14 +1393,57 @@
       perfCard.append(ph, pBody);
       body.appendChild(perfCard);
 
+      // Live distances card
+      const distCard = document.createElement('div');
+      distCard.className = 'adm-card';
+      const dh = document.createElement('div');
+      dh.className = 'adm-card-title';
+      dh.textContent = 'LIVE DISTANCES & WORLD TELEMETRY';
+      const dBody = document.createElement('div');
+      dBody.className = 'adm-muted';
+      dBody.style.lineHeight = '1.55';
+      let shDist = '-', mothDist = '-', evDist = '-', hideDist = '-';
+      if (player && player.pos) {
+        if (siren && siren.pos) shDist = Math.round(Math.hypot(siren.pos.x - player.pos.x, siren.pos.z - player.pos.z)) + 'm';
+        if (moths && Array.isArray(moths.moths)) {
+          let best = Infinity;
+          moths.moths.forEach(m => {
+            if (m && m.active && m.g && m.g.position) best = Math.min(best, m.g.position.distanceTo(player.pos));
+          });
+          if (best < Infinity) mothDist = Math.round(best) + 'm';
+        }
+        if (world && Array.isArray(world.evidence)) {
+          let best = Infinity;
+          world.evidence.forEach(ev => {
+            if (ev && !ev.found && ev.pos) best = Math.min(best, Math.hypot(ev.pos.x - player.pos.x, ev.pos.z - player.pos.z));
+          });
+          if (best < Infinity) evDist = Math.round(best) + 'm';
+        }
+        if (world && Array.isArray(world.hideSpots)) {
+          let best = Infinity;
+          world.hideSpots.forEach(sp => {
+            if (sp && !sp.disabled && sp.pos) best = Math.min(best, Math.hypot(sp.pos.x - player.pos.x, sp.pos.z - player.pos.z));
+          });
+          if (best < Infinity) hideDist = Math.round(best) + 'm';
+        }
+      }
+      const repCnt = H && H.getReplayCount ? H.getReplayCount() : 0;
+      dBody.innerHTML =
+        `Siren Head: <b>${shDist}</b> · Nearest Moth: <b>${mothDist}</b> · Nearest Evidence: <b>${evDist}</b> · Nearest Hide Spot: <b>${hideDist}</b><br>` +
+        `Replay Buffer: <b>${repCnt}</b> frames`;
+      distCard.append(dh, dBody);
+      body.appendChild(distCard);
+
       body.appendChild(group('3D DEBUG OVERLAYS & STATS', [
         toggleBtn('Siren Head Path & Target', 'dbgSiren', 'Red line + target sphere'),
         toggleBtn('Unfound Evidence Beams', 'dbgEvidence', 'Tall cyan beacons'),
         toggleBtn('Hiding Spot Markers', 'dbgHideSpots', 'Blue dumpster · Green locker'),
         toggleBtn('Hazard Beacons', 'dbgHazards', 'Color-coded diamonds above hazards'),
+        toggleBtn('Teammate Beacons (Co-op)', 'dbgPlayers', 'Tall colored pillars over squad'),
         toggleBtn('Freeze Bird Flocks', 'dbgFreezeBirds', 'Stops bird scatter & flapping'),
         toggleBtn('Disable Scene Fog', 'noFog', 'Clear long-distance visibility'),
         toggleBtn('Show FPS Counter', 'showFps'),
+        btn('Clear Saved Replay', 'dbg-clear-replay'),
       ]));
 
       body.appendChild(group('TEST DEATH SCREENS & CRT TAPES', [
@@ -1239,11 +1461,26 @@
       ]));
     } else if (admin.activeTab === 'multiplayer') {
       const Net = LO.Net;
-      if (Net && Net.isCoop && Net.isCoop() && Net.roomCode) {
+      const inCoop = !!(Net && Net.isCoop && Net.isCoop());
+      const runCmd = (cmd, targetId, extra, label) => {
+        if (!H || !H.sendAdminCommand) {
+          setStatus('Multiplayer command bridge unavailable.');
+          return;
+        }
+        const ok = H.sendAdminCommand(cmd, targetId || 'all', extra);
+        if (ok) {
+          setStatus(label || `Sent "${cmd}" to ${targetId || 'all'}.`);
+          setTimeout(() => { if (admin.open && admin.activeTab === 'multiplayer') renderBody(); }, 80);
+        } else {
+          setStatus('Command blocked (must be connected in Co-op with verified Admin session).');
+        }
+      };
+
+      if (inCoop && Net.roomCode) {
         const curBanner = document.createElement('div');
         curBanner.className = 'adm-banner';
         const curTxt = document.createElement('span');
-        curTxt.textContent = `Current Match ID: ${Net.roomCode} (${Net.isHost() ? 'HOST' : 'CLIENT'}${Net.localHiddenAdmin ? ' · HIDDEN SPECTATOR' : ''})`;
+        curTxt.textContent = `Current Match ID: ${Net.roomCode} (${Net.isHost() ? 'HOST' : 'CLIENT'}${Net.localHiddenAdmin ? ' · HIDDEN SPECTATOR' : ''}${Net.globalMute ? ' · GLOBAL MUTE ON' : ''})`;
         const curCopy = document.createElement('button');
         curCopy.type = 'button';
         curCopy.className = 'adm-btn';
@@ -1259,6 +1496,215 @@
         body.appendChild(curBanner);
       }
 
+      // ---- Global Voice & Squad Director Controls ----
+      const dirCard = document.createElement('div');
+      dirCard.className = 'adm-card';
+      const dirH = document.createElement('div');
+      dirH.className = 'adm-card-title';
+      dirH.textContent = 'GLOBAL VOICE & SQUAD DIRECTOR';
+
+      const gmOn = !!(Net && Net.globalMute);
+      const gmBtn = document.createElement('button');
+      gmBtn.type = 'button';
+      gmBtn.className = 'adm-toggle adm-global-mute' + (gmOn ? ' on' : '');
+      gmBtn.style.width = '100%';
+      gmBtn.style.marginBottom = '8px';
+      const gmLabel = document.createElement('span');
+      const gmMain = document.createTextNode('Global Mute (Override All Microphones)');
+      const gmNote = document.createElement('small');
+      gmNote.textContent = gmOn ? 'All player microphones are currently silenced by Admin' : 'Click to mute and lock all players\' microphones';
+      gmLabel.append(gmMain, gmNote);
+      const gmState = document.createElement('b');
+      gmState.textContent = gmOn ? 'ON' : 'OFF';
+      gmBtn.append(gmLabel, gmState);
+      gmBtn.disabled = !inCoop;
+      gmBtn.onclick = () => {
+        LO.audio && LO.audio.click(true);
+        const next = !gmOn;
+        runCmd('global_mute', 'all', { muted: next }, next ? 'Global Mute ENABLED — all mics silenced.' : 'Global Mute DISABLED — players may unmute.');
+      };
+
+      const dirGrid = document.createElement('div');
+      dirGrid.className = 'adm-grid';
+      const mkDirBtn = (label, cls, fn, disabled) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'adm-btn' + (cls ? ' ' + cls : '');
+        b.textContent = label;
+        b.disabled = !!disabled;
+        b.onclick = () => { LO.audio && LO.audio.click(true); fn(); };
+        return b;
+      };
+      const bannedCnt = H && H.getBannedCount ? H.getBannedCount() : 0;
+      dirGrid.append(
+        mkDirBtn('Revive All', 'primary', () => runCmd('revive', 'all', { atSender: true }, 'Revived all players.'), !inCoop),
+        mkDirBtn('Heal All', 'primary', () => runCmd('heal', 'all', null, 'Healed all players to 100 HP.'), !inCoop),
+        mkDirBtn('Bring All Here', '', () => runCmd('bring', 'all', null, 'Teleported squad to your position.'), !inCoop),
+        mkDirBtn('Eject All Hiding', '', () => runCmd('eject_hide', 'all', null, 'Ejected all players from hiding spots.'), !inCoop),
+        mkDirBtn(admin.adminFreezeAllClients ? 'Unfreeze All' : 'Freeze All', '', () => {
+          admin.adminFreezeAllClients = !admin.adminFreezeAllClients;
+          runCmd('freeze', 'all', { frozen: admin.adminFreezeAllClients }, admin.adminFreezeAllClients ? 'Froze all players.' : 'Unfroze all players.');
+        }, !inCoop),
+        mkDirBtn('Give Map (All)', '', () => runCmd('give_map', 'all', null, 'Granted Town Map to squad.'), !inCoop),
+        mkDirBtn('Force Start Match', 'primary', () => runCmd('start_match', 'all', null, 'Force-starting match...'), !inCoop || !!(Net && Net.inGame)),
+        mkDirBtn('Skip Cutscene', '', () => runCmd('skip_cutscene', 'all', null, 'Skipped opening cutscene for squad.'), !inCoop),
+        mkDirBtn('Force Ending', 'primary', () => runCmd('force_ending', 'all', null, 'Triggered ending sequence for squad.'), !inCoop || !(Net && Net.inGame)),
+        mkDirBtn('Force Team Wipe', 'danger', () => runCmd('force_wipe', 'all', null, 'Triggered squad wipe!'), !inCoop || !(Net && Net.inGame)),
+        mkDirBtn(`Unban All (${bannedCnt})`, '', () => runCmd('unban_all', 'all', null, 'Cleared room ban list.'), !inCoop || bannedCnt === 0)
+      );
+      dirCard.append(dirH, gmBtn, dirGrid);
+      body.appendChild(dirCard);
+
+      // ---- Connected Players Roster with Kick / Ban / Mute / Moderation ----
+      if (inCoop) {
+        const squad = H && H.getSquadSnapshot ? H.getSquadSnapshot() : [];
+        const pCard = document.createElement('div');
+        pCard.className = 'adm-card';
+        const pHead = document.createElement('div');
+        pHead.className = 'adm-card-title';
+        pHead.textContent = `CONNECTED PLAYERS IN ROOM (${squad.length})`;
+        pCard.appendChild(pHead);
+
+        const pList = document.createElement('div');
+        pList.className = 'adm-player-list';
+        if (!squad.length) {
+          const emp = document.createElement('div');
+          emp.className = 'adm-muted';
+          emp.textContent = 'No visible players in room (only hidden spectator).';
+          pList.appendChild(emp);
+        } else {
+          squad.forEach(pl => {
+            const row = document.createElement('div');
+            row.className = 'adm-player-row' + (!pl.alive ? ' dead' : '');
+
+            const headRow = document.createElement('div');
+            headRow.className = 'adm-player-head';
+
+            const left = document.createElement('div');
+            left.className = 'adm-player-ident';
+            const dot = document.createElement('span');
+            dot.className = 'adm-player-dot';
+            dot.style.background = pl.color || '#4a78a8';
+            const nm = document.createElement('span');
+            nm.className = 'adm-player-name';
+            nm.textContent = pl.name || 'Investigator';
+            left.append(dot, nm);
+
+            const tags = [];
+            if (pl.isHost) tags.push('HOST');
+            if (pl.isMe) tags.push('YOU');
+            if (pl.left) tags.push('LEFT');
+            else if (!pl.alive) tags.push('DEAD');
+            else if (pl.hidden) tags.push('HIDDEN');
+            if (pl.frozen) tags.push('FROZEN');
+            if (pl.adminMuted || gmOn) tags.push('ADMIN MUTE');
+            if (tags.length) {
+              const tagEl = document.createElement('span');
+              tagEl.className = 'adm-player-tags';
+              tagEl.textContent = tags.map(t => `[${t}]`).join(' ');
+              left.appendChild(tagEl);
+            }
+
+            const stats = document.createElement('div');
+            stats.className = 'adm-player-stats';
+            const micLabel = !pl.hasMic ? 'NO MIC' : (pl.speaking ? 'TALK' : ((pl.muted || pl.adminMuted || gmOn) ? 'MUTED' : 'LIVE'));
+            const pingLabel = pl.isHost ? 'HOST' : (typeof pl.ping === 'number' ? `${pl.ping}ms` : '--ms');
+            stats.textContent = `${pl.health} HP · ${pingLabel} · ${micLabel}`;
+
+            headRow.append(left, stats);
+
+            const acts = document.createElement('div');
+            acts.className = 'adm-player-actions';
+            const mkMini = (label, cls, fn, disabled) => {
+              const b = document.createElement('button');
+              b.type = 'button';
+              b.className = 'adm-mini-btn' + (cls ? ' ' + cls : '');
+              b.textContent = label;
+              b.disabled = !!disabled;
+              b.onclick = () => { LO.audio && LO.audio.click(true); fn(); };
+              return b;
+            };
+
+            if (!pl.isMe) {
+              acts.append(
+                mkMini('TP To', '', () => runCmd('tp_to', pl.id, null, `Teleported to ${pl.name}.`), pl.left),
+                mkMini('Bring', '', () => runCmd('bring', pl.id, null, `Brought ${pl.name} to you.`), pl.left),
+                mkMini('Spectate', '', () => {
+                  if (H && H.spectatePlayer && H.spectatePlayer(pl.id)) {
+                    admin.closePanel(true);
+                    setStatus(`Spectating ${pl.name}.`);
+                  }
+                }, pl.left || !pl.alive)
+              );
+            }
+            acts.append(
+              mkMini('Heal', 'primary', () => runCmd('heal', pl.id, null, `Healed ${pl.name}.`), pl.left),
+              mkMini('Dmg -25', '', () => runCmd('dmg', pl.id, { amount: 25 }, `Damaged ${pl.name} (-25 HP).`), pl.left || !pl.alive),
+              mkMini('Kill', 'danger', () => runCmd('kill', pl.id, { cause: 'siren' }, `Killed ${pl.name}.`), pl.left || !pl.alive),
+              mkMini('Revive', 'primary', () => runCmd('revive', pl.id, { atSender: true }, `Revived ${pl.name}.`), pl.left),
+              mkMini('Eject', '', () => runCmd('eject_hide', pl.id, null, `Ejected ${pl.name} from hide spot.`), pl.left),
+              mkMini(pl.frozen ? 'Unfreeze' : 'Freeze', '', () => runCmd('freeze', pl.id, { frozen: !pl.frozen }, `${pl.frozen ? 'Unfroze' : 'Froze'} ${pl.name}.`), pl.left),
+              mkMini(pl.adminMuted ? 'Unmute' : 'Mute', pl.adminMuted ? 'active' : '', () => runCmd('mute', pl.id, { muted: !pl.adminMuted }, `${pl.adminMuted ? 'Unmuted' : 'Muted'} ${pl.name}.`), pl.left)
+            );
+            if (!pl.isHost && !pl.isMe) {
+              acts.append(
+                mkMini('Kick', 'danger', () => runCmd('kick', pl.id, { reason: 'Kicked from room by Admin.' }, `Kicked ${pl.name}.`), false),
+                mkMini('Ban', 'danger', () => runCmd('ban', pl.id, { reason: 'Banned from room by Admin.' }, `Banned ${pl.name}.`), false)
+              );
+            }
+
+            row.append(headRow, acts);
+            pList.appendChild(row);
+          });
+        }
+        pCard.appendChild(pList);
+        body.appendChild(pCard);
+
+        // ---- Broadcast & Remote Disruption ----
+        const fxCard = document.createElement('div');
+        fxCard.className = 'adm-card';
+        const fxH = document.createElement('div');
+        fxH.className = 'adm-card-title';
+        fxH.textContent = 'BROADCAST & REMOTE DISRUPTION';
+
+        const bcRow = document.createElement('div');
+        bcRow.className = 'adm-input-row';
+        const bcInp = document.createElement('input');
+        bcInp.type = 'text';
+        bcInp.maxLength = 140;
+        bcInp.className = 'adm-input';
+        bcInp.placeholder = 'Squad announcement alert (up to 140 chars)...';
+        bcInp.value = admin.broadcastText || '';
+        bcInp.oninput = () => { admin.broadcastText = bcInp.value; };
+        const bcBtn = document.createElement('button');
+        bcBtn.type = 'button';
+        bcBtn.className = 'adm-btn primary';
+        bcBtn.textContent = 'Broadcast Alert';
+        bcBtn.onclick = () => {
+          LO.audio && LO.audio.click(true);
+          const msg = String(bcInp.value || '').trim();
+          if (!msg) { setStatus('Enter an announcement message first.'); return; }
+          admin.broadcastText = '';
+          bcInp.value = '';
+          runCmd('announce', 'all', { text: msg }, 'Broadcast sent to squad.');
+        };
+        bcRow.append(bcInp, bcBtn);
+
+        const fxGrid = document.createElement('div');
+        fxGrid.className = 'adm-grid';
+        fxGrid.style.marginTop = '8px';
+        fxGrid.append(
+          mkDirBtn('Hunt Squad (Siren)', 'danger', () => runCmd('hunt_all', 'all', null, 'Sent Siren Head hunting the squad!'), !(Net && Net.inGame)),
+          mkDirBtn('Fast One Wave', 'danger', () => runCmd('fast_wave', 'all', null, 'Triggered Fast One wave across squad!'), !(Net && Net.inGame)),
+          mkDirBtn('Sneaky Wave', 'danger', () => runCmd('sneaky_wave', 'all', null, 'Triggered Sneaky One wave!'), !(Net && Net.inGame)),
+          mkDirBtn('Cut All Lights', '', () => runCmd('cut_lights', 'all', null, 'Cut flashlights across squad!'), !(Net && Net.inGame)),
+          mkDirBtn('Shake + Static', '', () => runCmd('global_shake', 'all', null, 'Triggered screen shake + static burst.'), !(Net && Net.inGame))
+        );
+        fxCard.append(fxH, bcRow, fxGrid);
+        body.appendChild(fxCard);
+      }
+
+      // ---- Quick Room Action & Active Sessions ----
       const card = document.createElement('div');
       card.className = 'adm-card';
       const head = document.createElement('div');
@@ -1289,6 +1735,65 @@
       ctrls.append(hiddenToggle, refreshBtn);
       head.append(title, ctrls);
       card.appendChild(head);
+
+      // Quick Room ID bar
+      const qRow = document.createElement('div');
+      qRow.className = 'adm-input-row';
+      qRow.style.marginBottom = '8px';
+      const qInp = document.createElement('input');
+      qInp.type = 'text';
+      qInp.maxLength = 5;
+      qInp.className = 'adm-input adm-code-input';
+      qInp.placeholder = 'ROOM CODE';
+      qInp.value = admin.quickRoomCode || '';
+      qInp.oninput = () => {
+        qInp.value = qInp.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+        admin.quickRoomCode = qInp.value;
+      };
+      const mkQuick = (label, cls, fn) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'adm-btn' + (cls ? ' ' + cls : '');
+        b.textContent = label;
+        b.onclick = () => {
+          LO.audio && LO.audio.click(true);
+          const code = String(qInp.value || '').trim().toUpperCase();
+          if (code.length < 4) { setStatus('Enter a valid room code first.'); return; }
+          fn(code);
+        };
+        return b;
+      };
+      qRow.append(
+        qInp,
+        mkQuick('Join', 'primary', async code => {
+          if (!H || !H.joinMatchAdmin) return;
+          setStatus(`Joining ${code}...`);
+          try { await H.joinMatchAdmin(code, false); }
+          catch (err) {
+            if (err && err.status === 401) { evictUnauthorizedAdmin(); return; }
+            setStatus((err && err.message) || `Failed to join ${code}.`);
+          }
+        }),
+        mkQuick('Join (Hidden)', '', async code => {
+          if (!H || !H.joinMatchAdmin) return;
+          setStatus(`Joining ${code} invisibly...`);
+          try { await H.joinMatchAdmin(code, true); }
+          catch (err) {
+            if (err && err.status === 401) { evictUnauthorizedAdmin(); return; }
+            setStatus((err && err.message) || `Failed to join ${code}.`);
+          }
+        }),
+        mkQuick('Shut Down', 'danger', async code => {
+          if (!H || !H.shutdownMatchAdmin) return;
+          const res = await H.shutdownMatchAdmin(code);
+          if (res && res.ok) { setStatus(`Shut down ${code}.`); setTimeout(() => refreshSessions(), 350); }
+          else {
+            if (res && res.status === 401) { evictUnauthorizedAdmin(); return; }
+            setStatus((res && res.error) || `Failed to shut down ${code}.`);
+          }
+        })
+      );
+      card.appendChild(qRow);
 
       const listEl = document.createElement('div');
       listEl.className = 'adm-sess-list';
@@ -1458,10 +1963,15 @@
       admin.sessionsError = (err && err.message) ? err.message : 'Failed to query /api/rooms.';
     } finally {
       admin.sessionsLoading = false;
-      if (admin.open && admin.activeTab === 'multiplayer') renderBody();
+      if (admin.open && admin.activeTab === 'multiplayer') {
+        const bodyEl = $('adm-body');
+        const activeInp = document.activeElement && bodyEl && bodyEl.contains(document.activeElement) && document.activeElement.tagName === 'INPUT';
+        if (!activeInp) renderBody();
+      }
     }
   }
   admin.refreshSessions = refreshSessions;
+  admin.renderBody = renderBody;
 
   function refreshLiveUI() {
     const H = host();

@@ -276,10 +276,10 @@
   SirenHead.prototype.say = function (kind, dist) {
     const arr = LINES[kind];
     const line = arr[(Math.random() * arr.length) | 0];
-    const vol = Math.max(0.15, 1 - dist / 140);
-    LO.audio.staticBurst(this.voice, 0.5, 0.25);
-    LO.audio.radioGarble(this.voice, 1.6 + line.length * 0.03, 0.35);
-    LO.audio.say('siren', line, { volume: vol, pos: this.pos, urgent: kind === 'hunt' || dist < 45 });
+    const vol = Math.max(0.18, 1 - dist / 140);
+    LO.audio.staticBurst(this.voice, 0.42, 0.22);
+    LO.audio.radioGarble(this.voice, 0.9, 0.14);
+    LO.audio.say('siren', line, { volume: vol, pos: this.pos, panner: this.voice && this.voice.panner, urgent: kind === 'hunt' || dist < 45 });
     this.onAudioEvent && this.onAudioEvent({ kind: 'say', lineKind: kind, line });
   };
 
