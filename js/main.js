@@ -1347,7 +1347,24 @@
     });
   }
 
+  let _invState = {
+    sirenHunted: false,
+    tenantThreat: false,
+    silentWarned: false,
+    mothLitHigh: false,
+    exposureWarn: false,
+    fastoneActive: false,
+  };
+
   function buildWorld(seed, evSeed) {
+    _invState = {
+      sirenHunted: false,
+      tenantThreat: false,
+      silentWarned: false,
+      mothLitHigh: false,
+      exposureWarn: false,
+      fastoneActive: false,
+    };
     if (LO.Map && LO.Map.resetCache) LO.Map.resetCache();
     disposeRemotePlayers();
     if (siren) siren.dispose();
@@ -1366,15 +1383,23 @@
     moths = new LO.Moths(scene, world);
     sneaky = new LO.Sneaky(scene, world);
     sneaky.onAttack = lightOff => {
+      unlockEntityDossier('sneaky');
       if (lightOff) showHint('Your equipment is flickering...', 3000);
     };
     sneaky.onResult = seen => {
+      if (seen && state === 'play' && player && player.alive !== false) {
+        completeEntityInvestigation('sneaky');
+      }
       if (Net && Net.isClient()) Net.sendToHost({ type: 'sneaky_result', seen: !!seen });
       else if (Net && Net.isHost()) sneaky.finishHostAmbush();
     };
     fastone = new LO.FastOne(scene, world);
     fastone.onBreach = pos => {
       if ((state !== 'play' && state !== 'spectate') || !V().fastoneV2) return;
+      if (state === 'play') {
+        unlockEntityDossier('fastone');
+        _invState.fastoneActive = true;
+      }
       if (Net && Net.isClient()) {
         Net.sendToHost({ type: 'fastone_breach', x: pos.x, z: pos.z });
       } else {
@@ -1382,8 +1407,11 @@
       }
     };
     fastone.onKillPlayer = target => {
-      if (!target || target.id === 'host') dieBy('fastone');
-      else if (Net && Net.isHost()) Net.sendTo(target.id, { type: 'player_kill', cause: 'fastone' });
+      if (!target || target.id === 'host') {
+        _invState.fastoneActive = false;
+        unlockEntityDossier('fastone');
+        dieBy('fastone');
+      } else if (Net && Net.isHost()) Net.sendTo(target.id, { type: 'player_kill', cause: 'fastone' });
     };
     hazards = LO.Hazards ? new LO.Hazards(scene, world, seed) : null;
     if (hazards) {
@@ -1403,6 +1431,10 @@
     scene.add(titleSpot, titleSpot.target);
     moths.onShriek = (pos, culprit) => {
       if (state !== 'play' && state !== 'spectate') return;
+      if (state === 'play') {
+        _invState.mothLitHigh = false;
+        unlockEntityDossier('moth');
+      }
       // a moth's shriek carries a long way and it makes him angry
       siren.anger = Math.min(100, siren.anger + 35);
       siren.hearNoise(pos, 90);
@@ -1415,6 +1447,9 @@
     player = new LO.Player(camera, world, scene);
     player.id = (Net && Net.isCoop()) ? Net.localId : 'host';
     player.onTenantBlinded = () => {
+      _invState.tenantThreat = false;
+      unlockEntityDossier('tenant');
+      completeEntityInvestigation('tenant');
       triggerFlashStrobe(0.95, 0.04, 0.28);
       A.click(true); A.staticBurst(null, 0.6, 0.45); A.setTenant(0);
     };
@@ -1448,7 +1483,10 @@
         d.style.transition = 'none'; d.style.opacity = 0.9;
         setTimeout(() => { d.style.transition = 'opacity 0.8s'; d.style.opacity = 0; }, 60);
       }
-      if (cause === 'silent' || cause === 'tenant') A.silentHit();
+      if (cause === 'silent' || cause === 'tenant') {
+        unlockEntityDossier(cause);
+        A.silentHit();
+      }
       if (Net && Net.isCoop && Net.isCoop() && player.alive !== false && !Net.localHiddenAdmin) {
         const hp = Math.max(0, Math.min(100, Math.round(player.health || 0)));
         const hIdx = player.hidden && player.hidden.idx !== undefined ? player.hidden.idx : -1;
@@ -1472,8 +1510,14 @@
     };
     player.onDeath = cause => dieBy(cause);
     player.onExposure = kind => {
+      unlockEntityDossier('exposure');
+      if (kind === 'banish') {
+        _invState.exposureWarn = false;
+        completeEntityInvestigation('exposure');
+      }
       const f = $('exposure-face');
       if (kind === 'lunge') {
+        _invState.exposureWarn = false;
         A.exposureLunge();
         f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
       } else {
@@ -1484,6 +1528,9 @@
       if (state !== 'play') return;
       if (!Net || !Net.isClient()) siren.hearNoise(pos, 45);
       else Net.sendToHost({ type: 'noise_evt', x: pos.x, y: pos.y || 0, z: pos.z, radius: 45, kind: 'rock' });
+      if (siren && siren.pos && Math.hypot(pos.x - siren.pos.x, pos.z - siren.pos.z) <= 55) {
+        completeEntityInvestigation('siren');
+      }
       if (hazards && hazards.onRockImpact) hazards.onRockImpact(pos, msg => showHint(msg, 3200));
     };
     siren.onEcho = d => {
@@ -1631,6 +1678,64 @@
     hintTimer = setTimeout(() => { el.style.opacity = 0; }, ms || 4500);
   }
   function hintOnce(key, msg, ms) { if (seenHints[key]) return; seenHints[key] = true; showHint(msg, ms || 6000); }
+
+  let entityToastTimer = null;
+  function showEntityToast(entry, mode) {
+    const el = $('entity-toast');
+    if (!el || !entry) return;
+    const isInv = mode === 'investigated';
+    el.classList.toggle('investigated', isInv);
+    el.innerHTML = '';
+    const eyebrow = document.createElement('div');
+    eyebrow.className = 'entity-toast-tag';
+    eyebrow.textContent = isInv ? 'INVESTIGATION COMPLETE' : 'ENTITY DOSSIER LOGGED';
+    const title = document.createElement('div');
+    title.className = 'entity-toast-name';
+    title.textContent = `${entry.name} · ${entry.code}`;
+    const sub = document.createElement('div');
+    sub.className = 'entity-toast-sub';
+    sub.textContent = isInv
+      ? 'Full Lore & origin archive unlocked in Bestiary'
+      : 'Field notes & survival tips unlocked in Bestiary';
+    el.append(eyebrow, title, sub);
+    el.classList.add('show');
+    clearTimeout(entityToastTimer);
+    entityToastTimer = setTimeout(() => {
+      el.classList.remove('show');
+    }, 3800);
+  }
+
+  function unlockEntityDossier(id) {
+    if (state !== 'play' && state !== 'dying') return false;
+    if (Net && Net.localHiddenAdmin) return false;
+    if (!LO.Settings || !LO.Settings.discoverEntity) return false;
+    const newlyDiscovered = LO.Settings.discoverEntity(id);
+    if (!newlyDiscovered) return false;
+    const codex = Array.isArray(LO.Settings.ENTITY_CODEX) ? LO.Settings.ENTITY_CODEX : [];
+    const entry = codex.find(e => e.id === id);
+    if (state === 'play' && entry) showEntityToast(entry, 'discovered');
+    const bestiaryPanel = $('bestiary');
+    if (bestiaryPanel && bestiaryPanel.classList.contains('active')) {
+      renderEntitiesSettings();
+    }
+    return true;
+  }
+
+  function completeEntityInvestigation(id) {
+    if (state !== 'play') return false;
+    if (Net && Net.localHiddenAdmin) return false;
+    if (!LO.Settings || !LO.Settings.investigateEntity) return false;
+    const newlyInvestigated = LO.Settings.investigateEntity(id);
+    if (!newlyInvestigated) return false;
+    const codex = Array.isArray(LO.Settings.ENTITY_CODEX) ? LO.Settings.ENTITY_CODEX : [];
+    const entry = codex.find(e => e.id === id);
+    if (entry) showEntityToast(entry, 'investigated');
+    const bestiaryPanel = $('bestiary');
+    if (bestiaryPanel && bestiaryPanel.classList.contains('active')) {
+      renderEntitiesSettings();
+    }
+    return true;
+  }
 
   // ---------- options panels ----------
   let activeKeybindCleanup = null;
@@ -1851,6 +1956,291 @@
     }
   }
 
+  function createLockedEntityIcon(id) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 48 48');
+    svg.setAttribute('width', '46');
+    svg.setAttribute('height', '46');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.classList.add('ent-locked-svg');
+    const mk = (tag, attrs) => {
+      const el = document.createElementNS(ns, tag);
+      Object.keys(attrs).forEach(k => el.setAttribute(k, attrs[k]));
+      return el;
+    };
+    if (id === 'siren') {
+      svg.append(
+        mk('line', { x1: '24', y1: '10', x2: '24', y2: '39' }),
+        mk('path', { d: 'M22 15 L10 11 L10 21 L22 18 Z' }),
+        mk('path', { d: 'M26 17 L38 13 L38 23 L26 20 Z' }),
+        mk('path', { d: 'M7 13 C4 16, 4 19, 7 22' }),
+        mk('path', { d: 'M41 15 C44 18, 44 21, 41 24' })
+      );
+    } else if (id === 'tenant') {
+      svg.append(
+        mk('rect', { x: '13', y: '8', width: '22', height: '32', rx: '1' }),
+        mk('ellipse', { cx: '24', cy: '23', rx: '7.5', ry: '4.5' }),
+        mk('circle', { cx: '24', cy: '23', r: '2.2' })
+      );
+    } else if (id === 'silent') {
+      svg.append(
+        mk('ellipse', { cx: '24', cy: '14', rx: '4.5', ry: '6' }),
+        mk('path', { d: 'M17 24 L31 24 L29 40 L19 40 Z' }),
+        mk('line', { x1: '11', y1: '11', x2: '37', y2: '37' })
+      );
+    } else if (id === 'moth') {
+      svg.append(
+        mk('path', { d: 'M24 22 C16 12, 6 14, 7 23 C8 29, 17 29, 24 26' }),
+        mk('path', { d: 'M24 22 C32 12, 42 14, 41 23 C40 29, 31 29, 24 26' }),
+        mk('ellipse', { cx: '24', cy: '25', rx: '2.6', ry: '8' }),
+        mk('path', { d: 'M22 16 L18 11' }),
+        mk('path', { d: 'M26 16 L30 11' })
+      );
+    } else if (id === 'sneaky') {
+      svg.append(
+        mk('ellipse', { cx: '17', cy: '20', rx: '4.5', ry: '2.2' }),
+        mk('ellipse', { cx: '31', cy: '20', rx: '4.5', ry: '2.2' }),
+        mk('path', { d: 'M11 28 Q24 38 37 28' })
+      );
+    } else if (id === 'exposure') {
+      svg.append(
+        mk('path', { d: 'M10 16 L10 10 L16 10' }),
+        mk('path', { d: 'M32 10 L38 10 L38 16' }),
+        mk('path', { d: 'M10 32 L10 38 L16 38' }),
+        mk('path', { d: 'M32 38 L38 38 L38 32' }),
+        mk('circle', { cx: '24', cy: '20', r: '4.2' }),
+        mk('path', { d: 'M18 33 C18 26, 30 26, 30 33' })
+      );
+    } else {
+      svg.append(
+        mk('path', { d: 'M11 31 L20 20 L34 19 L39 24 L31 28 L27 36' }),
+        mk('path', { d: 'M19 20 L16 14 L23 18' }),
+        mk('line', { x1: '7', y1: '24', x2: '15', y2: '24' }),
+        mk('line', { x1: '6', y1: '29', x2: '13', y2: '29' })
+      );
+    }
+    return svg;
+  }
+
+  function renderEntitiesSettings() {
+    const container = $('entities-list');
+    if (!container || !LO.Settings) return;
+    const codex = Array.isArray(LO.Settings.ENTITY_CODEX) ? LO.Settings.ENTITY_CODEX : [];
+    const discoveredMap = LO.Settings.getDiscoveredEntities ? LO.Settings.getDiscoveredEntities() : {};
+    const investigatedMap = LO.Settings.getInvestigatedEntities ? LO.Settings.getInvestigatedEntities() : {};
+    const total = codex.length;
+    const unlockedCount = codex.filter(e => !!discoveredMap[e.id]).length;
+    const investigatedCount = codex.filter(e => !!investigatedMap[e.id]).length;
+    const pctDisc = total > 0 ? Math.round((unlockedCount / total) * 100) : 0;
+    const pctInv = total > 0 ? Math.round((investigatedCount / total) * 100) : 0;
+
+    container.innerHTML = '';
+
+    // Collection progress header + dual progress bar
+    const summary = document.createElement('div');
+    summary.className = 'ent-summary';
+
+    const sumTop = document.createElement('div');
+    sumTop.className = 'ent-summary-top';
+
+    const sumText = document.createElement('div');
+    sumText.className = 'ent-summary-text';
+    const sumLabel = document.createElement('span');
+    sumLabel.className = 'ent-summary-title';
+    sumLabel.textContent = 'HOLLOW CREEK BESTIARY';
+    const sumCount = document.createElement('span');
+    sumCount.className = 'ent-summary-count';
+    sumCount.textContent = `${unlockedCount} / ${total} DISCOVERED (${pctDisc}%) · ${investigatedCount} / ${total} INVESTIGATED`;
+    sumText.append(sumLabel, sumCount);
+    sumTop.appendChild(sumText);
+
+    if ((unlockedCount > 0 || investigatedCount > 0) && LO.Settings.resetDiscoveredEntities) {
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'ent-reset-btn';
+      resetBtn.textContent = 'RESET DOSSIER';
+      resetBtn.addEventListener('click', () => {
+        A.click(true);
+        LO.Settings.resetDiscoveredEntities();
+        renderEntitiesSettings();
+      });
+      sumTop.appendChild(resetBtn);
+    }
+
+    const track = document.createElement('div');
+    track.className = 'ent-progress-track';
+    track.setAttribute('role', 'progressbar');
+    track.setAttribute('aria-label', 'Entities encountered and investigated progress');
+    track.setAttribute('aria-valuemin', '0');
+    track.setAttribute('aria-valuemax', String(total));
+    track.setAttribute('aria-valuenow', String(unlockedCount));
+
+    const fillDisc = document.createElement('div');
+    fillDisc.className = 'ent-progress-fill discovered';
+    fillDisc.style.width = `${pctDisc}%`;
+
+    const fillInv = document.createElement('div');
+    fillInv.className = 'ent-progress-fill investigated' + (investigatedCount >= total && total > 0 ? ' complete' : '');
+    fillInv.style.width = `${pctInv}%`;
+
+    track.append(fillDisc, fillInv);
+
+    const subNote = document.createElement('div');
+    subNote.className = 'ent-summary-note';
+    subNote.textContent = investigatedCount >= total && total > 0
+      ? 'Full Hollow Creek Bestiary & Lore archives recovered.'
+      : 'Encounter entities to log survival notes, then survive or counter them in the field to unlock full Lore.';
+
+    summary.append(sumTop, track, subNote);
+    container.appendChild(summary);
+
+    const grid = document.createElement('div');
+    grid.className = 'ent-grid';
+
+    codex.forEach(entry => {
+      const unlocked = !!discoveredMap[entry.id];
+      const investigated = !!investigatedMap[entry.id];
+      const card = document.createElement('div');
+      card.className = 'ent-card' + (unlocked ? ' unlocked' : ' locked') + (investigated ? ' investigated' : '');
+
+      if (unlocked) {
+        const sketchWrap = document.createElement('div');
+        sketchWrap.className = 'ent-sketch-wrap';
+        const canvas = document.createElement('canvas');
+        canvas.className = 'ent-sketch';
+        canvas.width = 132;
+        canvas.height = 176;
+        if (LO.renderEntitySketch) LO.renderEntitySketch(entry.id, canvas);
+        sketchWrap.appendChild(canvas);
+
+        const info = document.createElement('div');
+        info.className = 'ent-info';
+
+        const head = document.createElement('div');
+        head.className = 'ent-card-head';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'ent-name';
+        nameEl.textContent = entry.name;
+        const codeEl = document.createElement('div');
+        codeEl.className = 'ent-code' + (investigated ? ' investigated' : '');
+        codeEl.textContent = investigated
+          ? `${entry.num} · ${entry.code} · FULLY INVESTIGATED`
+          : `${entry.num} · ${entry.code}`;
+        head.append(nameEl, codeEl);
+
+        const threatEl = document.createElement('div');
+        threatEl.className = 'ent-threat';
+        threatEl.textContent = entry.threat;
+
+        const descEl = document.createElement('p');
+        descEl.className = 'ent-desc';
+        descEl.textContent = entry.summary;
+
+        const tipsHead = document.createElement('div');
+        tipsHead.className = 'ent-tips-head';
+        tipsHead.textContent = 'SURVIVAL NOTES';
+
+        const tipsList = document.createElement('ul');
+        tipsList.className = 'ent-tips';
+        (entry.tips || []).forEach(tipText => {
+          const li = document.createElement('li');
+          li.textContent = tipText;
+          tipsList.appendChild(li);
+        });
+
+        const loreBox = document.createElement('div');
+        loreBox.className = 'ent-lore-box ' + (investigated ? 'unlocked' : 'locked');
+
+        if (investigated) {
+          const loreHead = document.createElement('div');
+          loreHead.className = 'ent-lore-head';
+          loreHead.textContent = 'LORE & ORIGINS';
+
+          const loreBody = document.createElement('p');
+          loreBody.className = 'ent-lore-text';
+          loreBody.textContent = entry.lore || '';
+
+          const loreInsp = document.createElement('div');
+          loreInsp.className = 'ent-lore-insp';
+          loreInsp.textContent = entry.loreInspirations || '';
+
+          loreBox.append(loreHead, loreBody);
+          if (entry.loreInspirations) loreBox.appendChild(loreInsp);
+        } else {
+          const loreHead = document.createElement('div');
+          loreHead.className = 'ent-lore-head locked';
+          loreHead.textContent = 'LORE · SEALED';
+
+          const loreLockedText = document.createElement('div');
+          loreLockedText.className = 'ent-lore-locked-msg';
+          const goal = entry.investigationGoal || 'Survive and counter this entity in the field.';
+          loreLockedText.textContent = `Complete full field investigation to unlock Lore — ${goal}`;
+
+          loreBox.append(loreHead, loreLockedText);
+        }
+
+        info.append(head, threatEl, descEl, tipsHead, tipsList, loreBox);
+        card.append(sketchWrap, info);
+      } else {
+        const hintText = entry.lockedTooltip || 'Origin: Unknown disturbance reported in Hollow Creek.';
+        const iconBox = document.createElement('div');
+        iconBox.className = 'ent-sketch-wrap locked';
+        iconBox.tabIndex = 0;
+        iconBox.setAttribute('role', 'img');
+        iconBox.setAttribute('aria-label', `Locked Entity ${entry.num}. ${hintText}`);
+        iconBox.setAttribute('title', hintText);
+
+        const qMark = document.createElement('div');
+        qMark.className = 'ent-locked-badge';
+        qMark.textContent = '?';
+
+        const svgIcon = createLockedEntityIcon(entry.id);
+
+        const hintFoot = document.createElement('div');
+        hintFoot.className = 'ent-locked-hover-cue';
+        hintFoot.textContent = 'HOVER FOR CLUE';
+
+        const tooltip = document.createElement('div');
+        tooltip.className = 'ent-tooltip';
+        tooltip.setAttribute('role', 'tooltip');
+        const tipTitle = document.createElement('div');
+        tipTitle.className = 'ent-tooltip-head';
+        tipTitle.textContent = `FILE ${entry.num} · ORIGIN INTEL`;
+        const tipBody = document.createElement('div');
+        tipBody.className = 'ent-tooltip-body';
+        tipBody.textContent = hintText;
+        tooltip.append(tipTitle, tipBody);
+
+        iconBox.append(qMark, svgIcon, hintFoot, tooltip);
+
+        const info = document.createElement('div');
+        info.className = 'ent-info';
+
+        const head = document.createElement('div');
+        head.className = 'ent-card-head';
+        const nameEl = document.createElement('div');
+        nameEl.className = 'ent-name';
+        nameEl.textContent = 'UNIDENTIFIED ENTITY';
+        const codeEl = document.createElement('div');
+        codeEl.className = 'ent-code';
+        codeEl.textContent = `ENTRY ${entry.num} · [CLASSIFIED]`;
+        head.append(nameEl, codeEl);
+
+        const descEl = document.createElement('p');
+        descEl.className = 'ent-desc';
+        descEl.textContent = 'Encounter this creature in Hollow Creek to unlock its field sketch, classification, and survival notes.';
+
+        info.append(head, descEl);
+        card.append(iconBox, info);
+      }
+
+      grid.appendChild(card);
+    });
+
+    container.appendChild(grid);
+  }
+
   let settingsTab = 'all';
   function setSettingsTab(tab) {
     settingsTab = tab || 'all';
@@ -2029,6 +2419,7 @@
       id = 'settings';
       renderUnifiedSettings();
     }
+    if (id === 'bestiary') renderEntitiesSettings();
     if (id === 'versions') renderVersions();
     if (id === 'updates') syncVersionUI();
     if (id === 'coop-join' || id === 'coop-lobby') {
@@ -2044,7 +2435,6 @@
         const hs = $('coop-host-status');
         if (hs) { hs.textContent = ''; hs.classList.remove('err'); }
         if (mpRoomsHooks && mpRoomsHooks.hidePassPrompt) mpRoomsHooks.hidePassPrompt();
-        if (mpRoomsHooks && mpRoomsHooks.syncHostAutoKickUI) mpRoomsHooks.syncHostAutoKickUI();
       }
       syncCoopVersionBadge();
       if (id === 'coop-lobby') {
@@ -2871,6 +3261,11 @@
   }
 
   function dieBy(cause) {
+    if (cause === 'tenant') _invState.tenantThreat = false;
+    if (cause === 'silent') _invState.silentWarned = false;
+    if (cause === 'fastone') _invState.fastoneActive = false;
+    if (cause === 'exposure') _invState.exposureWarn = false;
+    unlockEntityDossier(cause);
     clearGlitch();
     clearFlashStrobe();
     clearFallFx();
@@ -2903,6 +3298,7 @@
     A.setMothFlutter(0);
   }
   function onCaught() {
+    unlockEntityDossier('siren');
     clearGlitch();
     clearFlashStrobe();
     clearFallFx();
@@ -3654,7 +4050,27 @@
       if (vfFilm !== _hc.vfFilm) { _hc.vfFilm = vfFilm; hudEl('vfFilm', () => $('vf-film')).textContent = vfFilm; }
     }
     updateViewfinderFlare(dt, !!(vfOpen && verNow.viewfinderFlare));
-    // dynamic subtitle placement + intense readability mode
+    // dynamic subtitle placement + intense readability mode + dossier encounter & investigation triggers
+    if (tenantEye > 0.05) unlockEntityDossier('tenant');
+    if (tenantEye > 0.2) _invState.tenantThreat = true;
+    else if (_invState.tenantThreat && !player.hidden && !player.hideAnim && player.alive !== false) {
+      _invState.tenantThreat = false;
+      completeEntityInvestigation('tenant');
+    }
+    if (vfOpen && player.exposure >= LO.EXPO.SHOW) {
+      unlockEntityDossier('exposure');
+      _invState.exposureWarn = true;
+    } else if (_invState.exposureWarn && !vfOpen && player.exposure < 0.05 && player.alive !== false) {
+      _invState.exposureWarn = false;
+      completeEntityInvestigation('exposure');
+    }
+    if (st2 >= W2) {
+      unlockEntityDossier('silent');
+      _invState.silentWarned = true;
+    } else if (_invState.silentWarned && st2 < 0.8 && player.alive !== false) {
+      _invState.silentWarned = false;
+      completeEntityInvestigation('silent');
+    }
     if (A.setSubMode) {
       const intense = siren.state === 'hunt' || d < 42 ||
         (fastone && fastone.state !== 'idle') ||
@@ -3935,6 +4351,25 @@
           // music & heartbeat follow the danger
           const d = siren.distToPlayer || 999;
           const near = Math.max(0, 1 - d / 70);
+          if (d < 48 || (siren.state !== 'wander' && d < 85)) unlockEntityDossier('siren');
+          if (siren.state === 'hunt' && d < 95) _invState.sirenHunted = true;
+          else if (_invState.sirenHunted && siren.state !== 'hunt' && player.alive !== false) {
+            _invState.sirenHunted = false;
+            completeEntityInvestigation('siren');
+          }
+          if (fastone && fastone.state !== 'idle') {
+            unlockEntityDossier('fastone');
+            _invState.fastoneActive = true;
+          } else if (_invState.fastoneActive && fastone && fastone.state === 'idle' && player.alive !== false) {
+            _invState.fastoneActive = false;
+            completeEntityInvestigation('fastone');
+          }
+          if (moths && moths.maxLit > 0.15 && player.flashOn) unlockEntityDossier('moth');
+          if (moths && moths.maxLit >= 0.35 && player.flashOn) _invState.mothLitHigh = true;
+          else if (_invState.mothLitHigh && (!moths || moths.maxLit < 0.08) && player.alive !== false) {
+            _invState.mothLitHigh = false;
+            completeEntityInvestigation('moth');
+          }
           // entity proximity layer: rustling forest + wind chimes grow in frequency and volume when any entity is nearby
           let entNear = Math.max(0, 1 - d / 46);
           if (fastone && fastone.state !== 'idle' && fastone.root) {
@@ -4251,29 +4686,12 @@
             const rawName = nameEl ? nameEl.value : loadSavedCallsign();
             const clean = saveCallsign(rawName);
             syncCallsignInputs(clean);
-            const akWordsInp = $('coop-autokick-words');
-            const akDefList = (LO.Settings && LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST)
-              ? LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST
-              : ['fuck', 'shit', 'bitch', 'asshole', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'kys', 'kill yourself'];
-            const akRawList = akWordsInp ? akWordsInp.value : (Array.isArray(S.autoKickBlocklist) ? S.autoKickBlocklist : akDefList);
-            const akList = (LO.Settings && LO.Settings.normalizeAutoKickList)
-              ? LO.Settings.normalizeAutoKickList(akRawList)
-              : akDefList.slice();
-            const akThresh = (LO.Settings && LO.Settings.clampAutoKickThreshold)
-              ? LO.Settings.clampAutoKickThreshold(S.autoKickThreshold)
-              : 3;
-            if (LO.Settings && LO.Settings.set) LO.Settings.set('autoKickBlocklist', akList);
             stopMpRoomsPoll();
             openPanel('coop-lobby', 'title');
             LO.Net.host(clean, LO.settings && LO.settings.gameVersion, {
               visibility: mpHostVisibility,
               password: mpHostPassRequired ? rawPass : '',
               roomName: roomNameInp ? roomNameInp.value : '',
-              autoKick: {
-                enabled: !!S.autoKickEnabled,
-                threshold: akThresh,
-                blocklist: akList,
-              },
             }).catch(() => {});
           }
           break;
@@ -4313,6 +4731,7 @@
           restoreLocalVersion();
           closePanel();
           break;
+        case 'bestiary': openPanel('bestiary', inPause ? 'pause' : 'title'); break;
         case 'settings': settingsTab = 'all'; openPanel('settings', inPause ? 'pause' : 'title'); break;
         case 'graphics': openPanel('graphics', inPause ? 'pause' : 'title'); break;
         case 'audio': openPanel('audio', inPause ? 'pause' : 'title'); break;
@@ -5143,12 +5562,6 @@
             Net.broadcastAdminFx({ kind: 'announce', text, durationMs }, targetId);
             recordAudit('MODERATION', 'ANNOUNCE', `Broadcast "${text}" (${Math.round(durationMs / 1000)}s)`);
           }
-        } else if (cmd === 'set_autokick') {
-          if (Net.setAutoKickConfig) {
-            const cfg = Net.setAutoKickConfig(extra, senderId === 'host');
-            const summary = `${cfg.enabled ? 'ENABLED' : 'DISABLED'} (${cfg.threshold} strike${cfg.threshold === 1 ? '' : 's'}, ${cfg.blocklist.length} terms)`;
-            recordAudit('MODERATION', 'AUTO-KICK CONFIG', `Chat Auto-Kick ${summary}`, 'Room Filter');
-          }
         } else if (cmd === 'clear_strikes') {
           const strikeKey = extra.key || (targetId !== 'all' ? targetId : '');
           if (Net.clearChatStrikes && Net.clearChatStrikes(strikeKey)) {
@@ -5264,13 +5677,6 @@
       const hostPassToggle = $('coop-host-pass-toggle');
       const hostPassHint = $('coop-host-pass-hint');
       const hostVerBtn = $('coop-host-ver-btn');
-      const autoKickSeg = $('coop-autokick-seg');
-      const autoKickHint = $('coop-autokick-hint');
-      const autoKickWrap = $('coop-autokick-wrap');
-      const autoKickThreshSeg = $('coop-autokick-thresh-seg');
-      const autoKickCount = $('coop-autokick-count');
-      const autoKickReset = $('coop-autokick-reset');
-      const autoKickWords = $('coop-autokick-words');
 
       let pendingPassCode = '';
       let pendingPassTitle = '';
@@ -5415,48 +5821,10 @@
         }
       };
 
-      const defBlocklist = (LO.Settings && LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST)
-        ? LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST
-        : ['fuck', 'shit', 'bitch', 'asshole', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'kys', 'kill yourself'];
-      const syncHostAutoKickUI = preserveWordsText => {
-        const enabled = !!(S && S.autoKickEnabled);
-        const thresh = (LO.Settings && LO.Settings.clampAutoKickThreshold)
-          ? LO.Settings.clampAutoKickThreshold(S && S.autoKickThreshold)
-          : 3;
-        const rawList = (S && Array.isArray(S.autoKickBlocklist)) ? S.autoKickBlocklist : defBlocklist;
-        const list = (LO.Settings && LO.Settings.normalizeAutoKickList)
-          ? LO.Settings.normalizeAutoKickList(rawList)
-          : defBlocklist.slice();
-        if (autoKickSeg) {
-          autoKickSeg.querySelectorAll('button[data-autokick]').forEach(btn => {
-            btn.classList.toggle('active', (btn.dataset.autokick === 'on') === enabled);
-          });
-        }
-        if (autoKickWrap) autoKickWrap.hidden = !enabled;
-        if (autoKickHint) {
-          autoKickHint.textContent = enabled
-            ? `Active — warns players and auto-kicks after ${thresh} chat violation${thresh === 1 ? '' : 's'} (${list.length} blocked term${list.length === 1 ? '' : 's'}).`
-            : 'Warn and auto-kick players who violate your room chat blocklist.';
-        }
-        if (autoKickThreshSeg) {
-          autoKickThreshSeg.querySelectorAll('button[data-akthresh]').forEach(btn => {
-            btn.classList.toggle('active', parseInt(btn.dataset.akthresh, 10) === thresh);
-          });
-        }
-        if (autoKickWords && !preserveWordsText && document.activeElement !== autoKickWords) {
-          autoKickWords.value = list.join(', ');
-        }
-        if (autoKickCount) {
-          autoKickCount.textContent = `${list.length} blocked term${list.length === 1 ? '' : 's'}`;
-        }
-      };
-      syncHostAutoKickUI();
-
       mpRoomsHooks = {
         refresh: refreshPublicRooms,
         hidePassPrompt,
         connectByCode: joinRoomWithPassSupport,
-        syncHostAutoKickUI,
       };
 
       document.querySelectorAll('#mp-tabs button[data-mptab]').forEach(tabBtn => {
@@ -5603,65 +5971,6 @@
         });
       }
 
-      if (autoKickSeg) {
-        autoKickSeg.querySelectorAll('button[data-autokick]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            A.click && A.click(true);
-            const on = btn.dataset.autokick === 'on';
-            if (LO.Settings && LO.Settings.set) LO.Settings.set('autoKickEnabled', on);
-            syncHostAutoKickUI();
-            if (LO.Net && LO.Net.isHost && LO.Net.isHost() && LO.Net.setAutoKickConfig) {
-              LO.Net.setAutoKickConfig({ enabled: on }, true);
-            }
-          });
-        });
-      }
-
-      if (autoKickThreshSeg) {
-        autoKickThreshSeg.querySelectorAll('button[data-akthresh]').forEach(btn => {
-          btn.addEventListener('click', () => {
-            A.click && A.click(true);
-            const thresh = (LO.Settings && LO.Settings.clampAutoKickThreshold)
-              ? LO.Settings.clampAutoKickThreshold(btn.dataset.akthresh)
-              : 3;
-            if (LO.Settings && LO.Settings.set) LO.Settings.set('autoKickThreshold', thresh);
-            syncHostAutoKickUI();
-            if (LO.Net && LO.Net.isHost && LO.Net.isHost() && LO.Net.setAutoKickConfig) {
-              LO.Net.setAutoKickConfig({ threshold: thresh }, true);
-            }
-          });
-        });
-      }
-
-      if (autoKickWords) {
-        const applyWords = commitFormat => {
-          const list = (LO.Settings && LO.Settings.normalizeAutoKickList)
-            ? LO.Settings.normalizeAutoKickList(autoKickWords.value)
-            : [];
-          if (LO.Settings && LO.Settings.set) LO.Settings.set('autoKickBlocklist', list);
-          if (commitFormat) autoKickWords.value = list.join(', ');
-          syncHostAutoKickUI(!commitFormat);
-          if (LO.Net && LO.Net.isHost && LO.Net.isHost() && LO.Net.setAutoKickConfig) {
-            LO.Net.setAutoKickConfig({ blocklist: list }, true);
-          }
-        };
-        autoKickWords.addEventListener('input', () => applyWords(false));
-        autoKickWords.addEventListener('change', () => applyWords(true));
-      }
-
-      if (autoKickReset) {
-        autoKickReset.addEventListener('click', () => {
-          A.click && A.click(true);
-          const list = defBlocklist.slice();
-          if (LO.Settings && LO.Settings.set) LO.Settings.set('autoKickBlocklist', list);
-          if (autoKickWords) autoKickWords.value = list.join(', ');
-          syncHostAutoKickUI(true);
-          if (LO.Net && LO.Net.isHost && LO.Net.isHost() && LO.Net.setAutoKickConfig) {
-            LO.Net.setAutoKickConfig({ blocklist: list }, true);
-          }
-        });
-      }
-
       if (lobbyVisBtn) {
         lobbyVisBtn.addEventListener('click', () => {
           if (!LO.Net || !LO.Net.isHost || !LO.Net.isHost() || LO.Net.inGame) return;
@@ -5678,9 +5987,7 @@
           const visLabel = LO.Net.hostVisibility === 'private' ? 'Private' : 'Public';
           const lockLabel = (LO.Net.hostHasPassword || !!LO.Net.hostPassword) ? 'Password Protected' : 'Open';
           const namePart = LO.Net.hostRoomName ? `${LO.Net.hostRoomName} · ` : '';
-          const akCfg = (LO.Net.getAutoKickConfig && LO.Net.isHost && LO.Net.isHost()) ? LO.Net.getAutoKickConfig() : null;
-          const akPart = (akCfg && akCfg.enabled) ? ` · Auto-Kick (${akCfg.threshold})` : '';
-          lobbyRoomMeta.textContent = roomCode ? `${namePart}${visLabel} · ${lockLabel}${akPart}` : '';
+          lobbyRoomMeta.textContent = roomCode ? `${namePart}${visLabel} · ${lockLabel}` : '';
         }
         if (lobbyVisBtn) {
           const canToggleVis = !!(LO.Net.isHost && LO.Net.isHost() && !LO.Net.inGame);
@@ -5970,6 +6277,7 @@
           else if (msg.kind === 'tindebris' && A.hazardTinClatter) A.hazardTinClatter(pos);
         } else if (msg.type === 'moth_shriek') {
           const pos = { x: msg.x || 0, y: msg.y || 2, z: msg.z || 0 };
+          if (state === 'play') unlockEntityDossier('moth');
           if (A.mothShriek) A.mothShriek(pos);
           if (player && player.alive) player.shake = Math.max(player.shake, 0.5);
           if (msg.targetId === Net.localId && player && player.alive && player.damage) {
@@ -6342,8 +6650,7 @@ function boot() {
       },
       getBannedCount: () => (Net && Net.getBannedCount ? Net.getBannedCount() : 0),
       getBanList: () => (Net && Net.getBanList ? Net.getBanList() : []),
-      getAutoKickState: () => (Net && Net.getAutoKickState ? Net.getAutoKickState() : { config: { enabled: false, threshold: 3, blocklist: [] }, strikes: [] }),
-      setAutoKickConfig: (cfg, persist) => (Net && Net.setAutoKickConfig ? Net.setAutoKickConfig(cfg, persist) : null),
+      getAutoKickState: () => (Net && Net.getAutoKickState ? Net.getAutoKickState() : { config: { enabled: true, threshold: 3, blocklist: [] }, strikes: [] }),
       clearChatStrikes: key => (Net && Net.clearChatStrikes ? Net.clearChatStrikes(key) : false),
       getAdminLogs: () => (Net && Net.getAdminLogs ? Net.getAdminLogs() : []),
       addLocalAdminLog: entry => (Net && Net.addLocalAdminLog ? Net.addLocalAdminLog(entry) : null),

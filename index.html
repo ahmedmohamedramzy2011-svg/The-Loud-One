@@ -39,13 +39,20 @@
     <nav class="menu" id="main-menu">
       <button data-action="play">PLAY</button>
       <button data-action="multiplayer">MULTIPLAYER</button>
-      <button data-action="settings">SETTINGS</button>
+      <button data-action="bestiary">BESTIARY</button>
       <button data-action="updates">UPDATE LOG</button>
       <button data-action="credits-panel">CREDITS</button>
     </nav>
   </div>
   <div class="title-footer">
     <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.8.4</button>
+    <span class="ver-sep" aria-hidden="true">&nbsp;·&nbsp;</span>
+    <button type="button" id="footer-settings-btn" class="footer-settings-btn" data-action="settings" title="Open Settings" aria-label="Settings">
+      <svg class="footer-cog" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
+        <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54a7.03 7.03 0 0 0-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.26.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.24 1.12-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/>
+      </svg>
+      <span>SETTINGS</span>
+    </button>
     <span class="ver-sep">&nbsp;·&nbsp; stay quiet</span>
     <span class="ver-sep admin-only">&nbsp;·&nbsp;</span>
     <span class="testing-badge admin-only">ADMIN</span>
@@ -119,33 +126,6 @@
               <button type="button" id="coop-host-pass-toggle" class="mp-mini-btn" aria-label="Show or hide password">SHOW</button>
             </div>
             <div id="coop-host-pass-hint" class="mp-field-hint">Anyone with access can join without a password.</div>
-          </div>
-          <div class="mp-field">
-            <div class="coop-label">AUTO-KICK CHAT FILTER</div>
-            <div class="mp-seg" id="coop-autokick-seg" role="group" aria-label="Auto-Kick Chat Filter">
-              <button type="button" data-autokick="off" class="active">OFF</button>
-              <button type="button" data-autokick="on">ON</button>
-            </div>
-            <div id="coop-autokick-hint" class="mp-field-hint">Warn and auto-kick players who violate your room chat blocklist.</div>
-            <div id="coop-autokick-wrap" class="mp-autokick-wrap" hidden>
-              <div class="mp-field-head">
-                <span class="coop-label">STRIKE LIMIT BEFORE KICK</span>
-              </div>
-              <div class="mp-seg mp-seg-4" id="coop-autokick-thresh-seg" role="group" aria-label="Strike Limit">
-                <button type="button" data-akthresh="1">1</button>
-                <button type="button" data-akthresh="2">2</button>
-                <button type="button" data-akthresh="3" class="active">3</button>
-                <button type="button" data-akthresh="5">5</button>
-              </div>
-              <div class="mp-field-head">
-                <label class="coop-label" for="coop-autokick-words">BLOCKLIST TERMS (COMMA-SEPARATED)</label>
-                <div class="mp-field-head-actions">
-                  <span id="coop-autokick-count" class="mp-term-count">0 blocked terms</span>
-                  <button type="button" id="coop-autokick-reset" class="mp-mini-btn">RESET DEFAULTS</button>
-                </div>
-              </div>
-              <textarea id="coop-autokick-words" class="coop-input mp-textarea" rows="3" maxlength="1400" placeholder="Enter blocked words or phrases separated by commas..." spellcheck="false" autocomplete="off"></textarea>
-            </div>
           </div>
           <div class="mp-field mp-ver-row">
             <div>
@@ -270,6 +250,19 @@
   </div>
 </div>
 
+<!-- Bestiary (Entity Field Dossier) -->
+<div id="bestiary" class="screen panel-screen">
+  <div class="panel">
+    <div class="panel-head">
+      <h2>BESTIARY</h2>
+      <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
+    </div>
+    <div class="panel-body">
+      <div id="entities-list"></div>
+    </div>
+  </div>
+</div>
+
 <!-- Update log -->
 <div id="updates" class="screen panel-screen">
   <div class="panel howto updates">
@@ -282,7 +275,7 @@
           <li>Revamped Multiplayer screen with side-by-side JOIN &amp; HOST tabs</li>
           <li>Added live Public Room Browser &amp; Find Random Room matchmaking alongside 5-character room codes</li>
           <li>Added Public/Private visibility, optional Room Names &amp; Room Password protection when hosting</li>
-          <li>Added configurable Auto-Kick chat moderation filter with custom blocklists &amp; strike limits</li>
+          <li>Added always-on 3-strike chat moderation filter &amp; dynamic Bestiary entity field dossier</li>
           <li>Added Admin Moderation Audit Logs tab &amp; per-player Teleport camera warp in the Admin Panel</li>
         </ul></div>
       <div class="upd" data-ver="2.8.3"><h3>v2.8.3</h3><ul>
@@ -449,9 +442,10 @@
 <!-- Subtitles (shared between cutscenes and gameplay) -->
 <div id="subtitles"></div>
 
-<!-- Multiplayer Match ID watermark & AFK warning -->
+<!-- Multiplayer Match ID watermark, AFK warning & Entity Dossier unlock toast -->
 <button type="button" id="coop-match-id" class="coop-match-id" title="Click to copy Match ID">ID: -----</button>
 <div id="afk-warning" role="status" aria-live="assertive"></div>
+<div id="entity-toast" role="status" aria-live="polite"></div>
 
 <!-- In-game HUD -->
 <div id="hud" class="screen">

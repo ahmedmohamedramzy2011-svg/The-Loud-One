@@ -228,46 +228,19 @@ window.LO = window.LO || {};
     return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
-  function clampAutoKickThreshold(v) {
-    if (LO.Settings && LO.Settings.clampAutoKickThreshold) {
-      return LO.Settings.clampAutoKickThreshold(v);
-    }
-    const n = parseInt(v, 10);
-    if (!Number.isFinite(n)) return 3;
-    return Math.max(1, Math.min(10, n));
-  }
-
-  function normalizeAutoKickList(raw) {
-    if (LO.Settings && LO.Settings.normalizeAutoKickList) {
-      return LO.Settings.normalizeAutoKickList(raw);
-    }
-    const parts = Array.isArray(raw) ? raw : String(raw || '').split(/[,;\n]+/);
-    const out = [];
-    const seen = new Set();
-    for (let i = 0; i < parts.length; i++) {
-      const clean = String(parts[i] || '')
-        .replace(/[\u0000-\u001f\u007f<>]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .toLowerCase()
-        .slice(0, 32);
-      if (!clean || seen.has(clean)) continue;
-      seen.add(clean);
-      out.push(clean);
-      if (out.length >= 100) break;
-    }
-    return out;
-  }
+  const FIXED_AUTO_KICK_LIMIT = 3;
+  const DEFAULT_CHAT_BLOCKLIST = [
+    'fuck', 'shit', 'bitch', 'asshole', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'kys', 'kill yourself',
+  ];
 
   function readSettingsAutoKickConfig() {
-    const s = LO.settings || {};
-    const defList = (LO.Settings && LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST)
+    const defList = (LO.Settings && Array.isArray(LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST))
       ? LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST
-      : ['fuck', 'shit', 'bitch', 'asshole', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'kys', 'kill yourself'];
+      : DEFAULT_CHAT_BLOCKLIST;
     return {
-      enabled: !!s.autoKickEnabled,
-      threshold: clampAutoKickThreshold(s.autoKickThreshold),
-      blocklist: normalizeAutoKickList(Array.isArray(s.autoKickBlocklist) ? s.autoKickBlocklist : defList),
+      enabled: true,
+      threshold: FIXED_AUTO_KICK_LIMIT,
+      blocklist: defList.slice(),
     };
   }
 
@@ -1523,13 +1496,7 @@ window.LO = window.LO || {};
       this.hostPassword = String(hostOpts.password || '').slice(0, 32);
       this.hostHasPassword = !!this.hostPassword;
       this.hostRoomName = String(hostOpts.roomName || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 32);
-      this.autoKickConfig = hostOpts.autoKick
-        ? {
-          enabled: !!hostOpts.autoKick.enabled,
-          threshold: clampAutoKickThreshold(hostOpts.autoKick.threshold),
-          blocklist: normalizeAutoKickList(hostOpts.autoKick.blocklist),
-        }
-        : readSettingsAutoKickConfig();
+      this.autoKickConfig = readSettingsAutoKickConfig();
       this.clientAutoKickState = null;
       this.chatStrikes.clear();
       this.inGame = false;
@@ -1993,12 +1960,13 @@ window.LO = window.LO || {};
             const p = this.getPlayer(peerId);
             const text = sanitizeChat(msg.text);
             if (!text) return;
-            const ak = this.autoKickConfig;
-            if (ak && ak.enabled && !conn._isVerifiedAdmin && !(p && p.hiddenAdmin)) {
+            const ak = readSettingsAutoKickConfig();
+            this.autoKickConfig = ak;
+            if (!conn._isVerifiedAdmin && !(p && p.hiddenAdmin)) {
               const matchedTerm = matchBlocklistTerm(text, ak.blocklist);
               if (matchedTerm) {
                 const strikeKey = (conn && conn._sessionId) || (p && p.sessionId) || peerId;
-                const threshold = clampAutoKickThreshold(ak.threshold);
+                const threshold = FIXED_AUTO_KICK_LIMIT;
                 const prev = this.chatStrikes.get(strikeKey) || {
                   key: strikeKey,
                   peerId,
@@ -2008,6 +1976,10 @@ window.LO = window.LO || {};
                   lastAt: 0,
                   kicked: false,
                 };
+                if (prev.kicked) {
+                  prev.count = 0;
+                  prev.kicked = false;
+                }
                 prev.peerId = peerId;
                 prev.name = (p && p.name) ? p.name : prev.name;
                 prev.count += 1;
@@ -2032,7 +2004,7 @@ window.LO = window.LO || {};
                   this.addAdminLog({
                     category: 'MODERATION',
                     action: 'AUTO-KICK',
-                    actor: 'Auto-Kick Filter',
+                    actor: 'Chat Filter',
                     target: prev.name,
                     detail: `Auto-kicked after ${prev.count}/${threshold} strikes (matched "${matchedTerm}")`,
                     scope: 'ROOM',
@@ -2055,7 +2027,7 @@ window.LO = window.LO || {};
                   this.addAdminLog({
                     category: 'MODERATION',
                     action: 'CHAT STRIKE',
-                    actor: 'Auto-Kick Filter',
+                    actor: 'Chat Filter',
                     target: prev.name,
                     detail: `Blocked chat (${prev.count}/${threshold} strikes, matched "${matchedTerm}")`,
                     scope: 'ROOM',
@@ -2374,13 +2346,8 @@ window.LO = window.LO || {};
                 }
                 if (msg.type === 'admin_autokick_sync') {
                   if (LO.AdminAuth && LO.AdminAuth.isVerified && LO.AdminAuth.isVerified()) {
-                    const cfg = (msg.config && typeof msg.config === 'object') ? msg.config : {};
                     this.clientAutoKickState = {
-                      config: {
-                        enabled: !!cfg.enabled,
-                        threshold: clampAutoKickThreshold(cfg.threshold),
-                        blocklist: normalizeAutoKickList(cfg.blocklist),
-                      },
+                      config: readSettingsAutoKickConfig(),
                       strikes: Array.isArray(msg.strikes) ? msg.strikes.slice(0, 64) : [],
                     };
                     if (this.onAutoKickChange) this.onAutoKickChange(this.getAutoKickState());
@@ -2899,22 +2866,7 @@ window.LO = window.LO || {};
     },
 
     getAutoKickConfig() {
-      if (this.mode === 'client' && this.clientAutoKickState && this.clientAutoKickState.config) {
-        const c = this.clientAutoKickState.config;
-        return {
-          enabled: !!c.enabled,
-          threshold: clampAutoKickThreshold(c.threshold),
-          blocklist: Array.isArray(c.blocklist) ? c.blocklist.slice() : [],
-        };
-      }
-      if (this.mode !== 'host') {
-        this.autoKickConfig = readSettingsAutoKickConfig();
-      }
-      return {
-        enabled: !!this.autoKickConfig.enabled,
-        threshold: clampAutoKickThreshold(this.autoKickConfig.threshold),
-        blocklist: Array.isArray(this.autoKickConfig.blocklist) ? this.autoKickConfig.blocklist.slice() : [],
-      };
+      return readSettingsAutoKickConfig();
     },
 
     getChatStrikes() {
@@ -2949,22 +2901,11 @@ window.LO = window.LO || {};
       if (this.onAutoKickChange) this.onAutoKickChange(this.getAutoKickState());
     },
 
-    setAutoKickConfig(nextCfg, persistToSettings) {
-      const cur = this.getAutoKickConfig();
-      const src = (nextCfg && typeof nextCfg === 'object') ? nextCfg : {};
-      const next = {
-        enabled: src.enabled !== undefined ? !!src.enabled : cur.enabled,
-        threshold: src.threshold !== undefined ? clampAutoKickThreshold(src.threshold) : cur.threshold,
-        blocklist: src.blocklist !== undefined ? normalizeAutoKickList(src.blocklist) : cur.blocklist,
-      };
-      this.autoKickConfig = next;
-      if (persistToSettings !== false && LO.Settings && LO.Settings.set && (this.mode === 'solo' || this.mode === 'host')) {
-        LO.Settings.set('autoKickEnabled', next.enabled);
-        LO.Settings.set('autoKickThreshold', next.threshold);
-        LO.Settings.set('autoKickBlocklist', next.blocklist.slice());
-      }
+    setAutoKickConfig() {
+      const fixed = readSettingsAutoKickConfig();
+      this.autoKickConfig = fixed;
       this._syncAutoKickToAdmins();
-      return next;
+      return fixed;
     },
 
     clearChatStrikes(targetKey) {

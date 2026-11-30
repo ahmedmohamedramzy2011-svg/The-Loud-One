@@ -62,9 +62,6 @@
     manualBanInput: '',
     manualBanReason: '',
     quickRoomCode: '',
-    akBlocklistDraft: null,
-    akSyncedBlocklist: '',
-    akDraftRoom: '',
     logFilter: 'ALL',
     // multiplayer admin controls
     adminJoinHidden: true,
@@ -1735,131 +1732,22 @@
       dirCard.append(dirH, gmBtn, dirGrid);
       body.appendChild(dirCard);
 
-      // ---- Auto-Kick Chat Filter & Moderation ----
+      // ---- Active 3-Strike Chat Filter Violations (read-only when strikes exist) ----
       const akState = (H && H.getAutoKickState)
         ? H.getAutoKickState()
-        : ((Net && Net.getAutoKickState) ? Net.getAutoKickState() : { config: { enabled: false, threshold: 3, blocklist: [] }, strikes: [] });
-      const akCfg = (akState && akState.config) ? akState.config : { enabled: false, threshold: 3, blocklist: [] };
+        : ((Net && Net.getAutoKickState) ? Net.getAutoKickState() : { strikes: [] });
       const akStrikes = (akState && Array.isArray(akState.strikes)) ? akState.strikes : [];
-      const curAkRoomKey = inCoop ? (Net.roomCode || 'coop') : 'solo';
-      const syncedWordsStr = (akCfg.blocklist || []).join(', ');
-      if (admin.akDraftRoom !== curAkRoomKey || admin.akBlocklistDraft === null || (admin.akBlocklistDraft === admin.akSyncedBlocklist && admin.akSyncedBlocklist !== syncedWordsStr)) {
-        admin.akDraftRoom = curAkRoomKey;
-        admin.akBlocklistDraft = syncedWordsStr;
-        admin.akSyncedBlocklist = syncedWordsStr;
-      } else {
-        admin.akSyncedBlocklist = syncedWordsStr;
-      }
-      const applyAutoKickPatch = (patch, msg) => {
-        if (inCoop) {
-          runCmd('set_autokick', 'all', patch, msg);
-        } else if (H && H.setAutoKickConfig) {
-          H.setAutoKickConfig(patch, true);
-          setStatus(msg);
-          renderBody();
-        }
-      };
-
-      const akCard = document.createElement('div');
-      akCard.className = 'adm-card';
-      const akHead = document.createElement('div');
-      akHead.className = 'adm-sess-head';
-      const akTitle = document.createElement('div');
-      akTitle.className = 'adm-card-title';
-      akTitle.style.marginBottom = '0';
-      akTitle.style.borderBottom = 'none';
-      akTitle.style.paddingBottom = '0';
-      akTitle.textContent = inCoop ? 'AUTO-KICK CHAT FILTER (LIVE ROOM)' : 'AUTO-KICK CHAT FILTER (HOST DEFAULTS)';
-      const akMeta = document.createElement('span');
-      akMeta.className = 'adm-muted';
-      const termCnt = Array.isArray(akCfg.blocklist) ? akCfg.blocklist.length : 0;
-      akMeta.textContent = `${termCnt} blocked term${termCnt === 1 ? '' : 's'} · ${akCfg.threshold || 3} strike${(akCfg.threshold || 3) === 1 ? '' : 's'}`;
-      akHead.append(akTitle, akMeta);
-
-      const akToggle = document.createElement('button');
-      akToggle.type = 'button';
-      akToggle.className = 'adm-toggle' + (akCfg.enabled ? ' on' : '');
-      akToggle.style.width = '100%';
-      akToggle.style.marginBottom = '8px';
-      const akLbl = document.createElement('span');
-      akLbl.appendChild(document.createTextNode('Auto-Kick Offensive Chat Filter'));
-      const akSmall = document.createElement('small');
-      akSmall.textContent = akCfg.enabled
-        ? `Enabled — warns offenders and auto-kicks after ${akCfg.threshold || 3} strike${(akCfg.threshold || 3) === 1 ? '' : 's'}`
-        : 'Disabled — click to enforce chat blocklist filtering';
-      akLbl.appendChild(akSmall);
-      const akBadge = document.createElement('b');
-      akBadge.textContent = akCfg.enabled ? 'ON' : 'OFF';
-      akToggle.append(akLbl, akBadge);
-      akToggle.onclick = () => {
-        LO.audio && LO.audio.click(true);
-        const nextOn = !akCfg.enabled;
-        applyAutoKickPatch({ enabled: nextOn }, nextOn ? 'Auto-Kick Chat Filter ENABLED.' : 'Auto-Kick Chat Filter DISABLED.');
-      };
-
-      const akThreshRow = document.createElement('div');
-      akThreshRow.className = 'adm-row-pills';
-      akThreshRow.style.alignItems = 'center';
-      akThreshRow.style.marginBottom = '8px';
-      const akThreshLbl = document.createElement('span');
-      akThreshLbl.className = 'adm-muted';
-      akThreshLbl.textContent = 'Strike Limit:';
-      akThreshRow.appendChild(akThreshLbl);
-      [1, 2, 3, 5].forEach(num => {
-        const tb = document.createElement('button');
-        tb.type = 'button';
-        tb.className = 'adm-mini-btn' + ((akCfg.threshold || 3) === num ? ' active' : '');
-        tb.textContent = `${num} Strike${num === 1 ? '' : 's'}`;
-        tb.onclick = () => {
-          LO.audio && LO.audio.click(true);
-          applyAutoKickPatch({ threshold: num }, `Auto-Kick strike limit set to ${num}.`);
-        };
-        akThreshRow.appendChild(tb);
-      });
-
-      const akText = document.createElement('textarea');
-      akText.className = 'adm-input adm-textarea';
-      akText.rows = 2;
-      akText.maxLength = 1400;
-      akText.spellcheck = false;
-      akText.placeholder = 'Comma-separated blocked words or phrases...';
-      akText.value = admin.akBlocklistDraft;
-      akText.oninput = () => { admin.akBlocklistDraft = akText.value; };
-
-      const akBtns = document.createElement('div');
-      akBtns.className = 'adm-row-pills';
-      akBtns.style.marginTop = '8px';
-      const akSaveBtn = document.createElement('button');
-      akSaveBtn.type = 'button';
-      akSaveBtn.className = 'adm-btn primary';
-      akSaveBtn.textContent = 'Save Blocklist';
-      akSaveBtn.onclick = () => {
-        LO.audio && LO.audio.click(true);
-        const norm = (LO.Settings && LO.Settings.normalizeAutoKickList)
-          ? LO.Settings.normalizeAutoKickList(akText.value)
-          : String(akText.value || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
-        admin.akBlocklistDraft = norm.join(', ');
-        admin.akSyncedBlocklist = admin.akBlocklistDraft;
-        akText.value = admin.akBlocklistDraft;
-        applyAutoKickPatch({ blocklist: norm }, `Saved ${norm.length} blocked term${norm.length === 1 ? '' : 's'} to Auto-Kick filter.`);
-      };
-      const akResetBtn = document.createElement('button');
-      akResetBtn.type = 'button';
-      akResetBtn.className = 'adm-btn';
-      akResetBtn.textContent = 'Reset Defaults';
-      akResetBtn.onclick = () => {
-        LO.audio && LO.audio.click(true);
-        const def = (LO.Settings && LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST)
-          ? LO.Settings.DEFAULT_AUTO_KICK_BLOCKLIST.slice()
-          : ['fuck', 'shit', 'bitch', 'asshole', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'kys', 'kill yourself'];
-        admin.akBlocklistDraft = def.join(', ');
-        admin.akSyncedBlocklist = admin.akBlocklistDraft;
-        akText.value = admin.akBlocklistDraft;
-        applyAutoKickPatch({ blocklist: def }, 'Reset Auto-Kick blocklist to defaults.');
-      };
-      akBtns.append(akSaveBtn, akResetBtn);
-
       if (inCoop && akStrikes.length > 0) {
+        const akCard = document.createElement('div');
+        akCard.className = 'adm-card';
+        const akHead = document.createElement('div');
+        akHead.className = 'adm-sess-head';
+        const akTitle = document.createElement('div');
+        akTitle.className = 'adm-card-title';
+        akTitle.style.marginBottom = '0';
+        akTitle.style.borderBottom = 'none';
+        akTitle.style.paddingBottom = '0';
+        akTitle.textContent = `CHAT FILTER STRIKES (${akStrikes.length} · 3-STRIKE AUTO-KICK)`;
         const akClrAllBtn = document.createElement('button');
         akClrAllBtn.type = 'button';
         akClrAllBtn.className = 'adm-btn danger';
@@ -1868,49 +1756,35 @@
           LO.audio && LO.audio.click(true);
           runCmd('clear_strikes', 'all', {}, 'Cleared all chat filter strikes.');
         };
-        akBtns.appendChild(akClrAllBtn);
-      }
-
-      akCard.append(akHead, akToggle, akThreshRow, akText, akBtns);
-
-      if (inCoop) {
+        akHead.append(akTitle, akClrAllBtn);
         const sWrap = document.createElement('div');
         sWrap.className = 'adm-strike-list';
-        if (!akStrikes.length) {
-          const emp = document.createElement('div');
-          emp.className = 'adm-muted';
-          emp.textContent = akCfg.enabled
-            ? 'No chat rule violations recorded in this room.'
-            : 'Filter is currently OFF — enable above to monitor and auto-kick offensive chat.';
-          sWrap.appendChild(emp);
-        } else {
-          akStrikes.forEach(st => {
-            const sRow = document.createElement('div');
-            sRow.className = 'adm-strike-row';
-            const sInfo = document.createElement('div');
-            sInfo.className = 'adm-strike-info';
-            const sName = document.createElement('span');
-            sName.className = 'adm-player-name';
-            sName.textContent = st.name || st.peerId || 'Investigator';
-            const sDetail = document.createElement('span');
-            sDetail.className = 'adm-muted';
-            sDetail.textContent = `Strikes: ${st.count || 0}/${akCfg.threshold || 3}${st.kicked ? ' [AUTO-KICKED]' : ''}${st.lastTerm ? ` · Matched "${st.lastTerm}"` : ''}`;
-            sInfo.append(sName, sDetail);
-            const clrBtn = document.createElement('button');
-            clrBtn.type = 'button';
-            clrBtn.className = 'adm-mini-btn';
-            clrBtn.textContent = 'Clear';
-            clrBtn.onclick = () => {
-              LO.audio && LO.audio.click(true);
-              runCmd('clear_strikes', 'all', { key: st.key }, `Cleared chat strikes for ${st.name || st.key}.`);
-            };
-            sRow.append(sInfo, clrBtn);
-            sWrap.appendChild(sRow);
-          });
-        }
-        akCard.appendChild(sWrap);
+        akStrikes.forEach(st => {
+          const sRow = document.createElement('div');
+          sRow.className = 'adm-strike-row';
+          const sInfo = document.createElement('div');
+          sInfo.className = 'adm-strike-info';
+          const sName = document.createElement('span');
+          sName.className = 'adm-player-name';
+          sName.textContent = st.name || st.peerId || 'Investigator';
+          const sDetail = document.createElement('span');
+          sDetail.className = 'adm-muted';
+          sDetail.textContent = `Strikes: ${st.count || 0}/3${st.kicked ? ' [AUTO-KICKED]' : ''}${st.lastTerm ? ` · Matched "${st.lastTerm}"` : ''}`;
+          sInfo.append(sName, sDetail);
+          const clrBtn = document.createElement('button');
+          clrBtn.type = 'button';
+          clrBtn.className = 'adm-mini-btn';
+          clrBtn.textContent = 'Clear';
+          clrBtn.onclick = () => {
+            LO.audio && LO.audio.click(true);
+            runCmd('clear_strikes', 'all', { key: st.key }, `Cleared chat strikes for ${st.name || st.key}.`);
+          };
+          sRow.append(sInfo, clrBtn);
+          sWrap.appendChild(sRow);
+        });
+        akCard.append(akHead, sWrap);
+        body.appendChild(akCard);
       }
-      body.appendChild(akCard);
 
       // ---- Connected Players Roster with Kick / Ban / Mute / Moderation ----
       if (inCoop) {

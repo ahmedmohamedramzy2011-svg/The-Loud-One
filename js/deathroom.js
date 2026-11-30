@@ -953,4 +953,27 @@
   DeathRoom.prototype.render = function (renderer) {
     renderer.render(this.scene, this.camera);
   };
+
+  LO.renderEntitySketch = function (id, canvas) {
+    if (!canvas || !canvas.getContext || typeof document === 'undefined') return false;
+    const dst = canvas.getContext('2d');
+    if (!dst) return false;
+    const buf = document.createElement('canvas');
+    buf.width = 512;
+    buf.height = 680;
+    const g = buf.getContext('2d');
+    paper(g, 512, 680);
+    g.save();
+    g.translate(26, 60);
+    g.strokeStyle = 'rgba(25,25,25,0.95)';
+    g.lineWidth = 4;
+    g.lineCap = 'round';
+    try {
+      (SKETCH[id] || SKETCH.siren)(g, 460, 560);
+    } catch (e) {}
+    g.restore();
+    dst.clearRect(0, 0, canvas.width, canvas.height);
+    dst.drawImage(buf, 0, 0, canvas.width, canvas.height);
+    return true;
+  };
 })();

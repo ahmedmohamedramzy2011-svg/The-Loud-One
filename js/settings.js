@@ -29,17 +29,16 @@ window.LO = window.LO || {};
     micMutedPref: false,
     voiceAutoJoin: false,
     fastDeath: false,
-    // multiplayer moderation
-    autoKickEnabled: false,
-    autoKickThreshold: 3,
-    autoKickBlocklist: ['fuck', 'shit', 'bitch', 'asshole', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'kys', 'kill yourself'],
+    // entity field dossier (unlocked per encountered & fully investigated monster)
+    discoveredEntities: {},
+    investigatedEntities: {},
     // playable version
     gameVersion: '2.8.4',
     autoLatest: '2.8.4',
   }, PRESETS.medium);
 
   const VERSIONS = [
-    { id: '2.8.4', label: 'v2.8.4', era: 'Revamped Multiplayer browser, Random Matchmaking, Public/Private rooms & passwords' },
+    { id: '2.8.4', label: 'v2.8.4', era: 'Revamped Multiplayer browser, Public/Private rooms, 3-strike chat filter & Bestiary' },
     { id: '2.8.3', label: 'v2.8.3', era: 'Location reverb, unified Multiplayer, 3D proximity voice & text chat' },
     { id: '2.8.2', label: 'v2.8.2', era: 'Co-op disconnect/spectate fixes & synchronized Sneaky/Fast One waves' },
     { id: '2.8.1', label: 'v2.8.1', era: 'Rebalanced fall damage, falling HUD/camera telegraph & hazard death transition' },
@@ -174,40 +173,218 @@ window.LO = window.LO || {};
   }
   S.micThreshold = clampMicThreshold(S.micThreshold);
 
-  const DEFAULT_AUTO_KICK_BLOCKLIST = DEFAULTS.autoKickBlocklist.slice();
-  function clampAutoKickThreshold(v) {
-    const n = parseInt(v, 10);
-    if (!Number.isFinite(n)) return 3;
-    return Math.max(1, Math.min(10, n));
-  }
-  function normalizeAutoKickList(raw) {
-    const parts = Array.isArray(raw)
-      ? raw
-      : String(raw || '').split(/[,;\n]+/);
-    const out = [];
-    const seen = new Set();
-    for (let i = 0; i < parts.length; i++) {
-      const clean = String(parts[i] || '')
-        .replace(/[\u0000-\u001f\u007f<>]/g, '')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .toLowerCase()
-        .slice(0, 32);
-      if (!clean || seen.has(clean)) continue;
-      seen.add(clean);
-      out.push(clean);
-      if (out.length >= 100) break;
+  const DEFAULT_AUTO_KICK_BLOCKLIST = [
+    'fuck', 'shit', 'bitch', 'asshole', 'cunt', 'nigger', 'nigga', 'faggot', 'retard', 'kys', 'kill yourself',
+  ];
+  const AUTO_KICK_STRIKE_LIMIT = 3;
+  // Clean up legacy configurable chat-filter settings if previously persisted
+  delete S.autoKickEnabled;
+  delete S.autoKickThreshold;
+  delete S.autoKickBlocklist;
+
+  const ENTITY_ORDER = ['siren', 'tenant', 'silent', 'moth', 'sneaky', 'exposure', 'fastone'];
+  const ENTITY_CODEX = [
+    {
+      id: 'siren',
+      num: '01',
+      name: 'SIREN HEAD',
+      code: 'THE LOUD ONE',
+      threat: 'APEX ACOUSTIC PREDATOR',
+      lockedTooltip: 'Origin: Pinewood perimeter & utility poles — acoustic apex predator drawn to every loud sound.',
+      investigationGoal: 'Survive a Siren Head hunt or lure it with a thrown rock.',
+      summary: 'A towering, skeletal silhouette crowned with rusted twin sirens. It stalks Hollow Creek almost entirely by sound and pulses echolocation pings to pinpoint footsteps.',
+      tips: [
+        'Crouch with [C] or [Ctrl] to dampen footsteps; sprinting and jumping carry across town.',
+        'Throw rocks with [G] to lure it away from evidence buildings before entering.',
+        'When an echolocation ring flares nearby, freeze and stay completely silent.',
+      ],
+      lore: 'Standing forty feet above Hollow Creek’s utility poles, the apex predator broadcasts distorted emergency chatter from twin corroded horns while hunting almost purely by acoustics. Investigators who crouch with [C]/[Ctrl], hold position during echolocation pings, and toss decoy rocks with [G] can pull its search away from evidence sites and outlast full hunts.',
+      loreInspirations: 'Inspired by Trevor Henderson’s original Siren Head cryptid design, siren-broadcast lore, and sound-mimicry horror.',
+    },
+    {
+      id: 'tenant',
+      num: '02',
+      name: 'THE TENANT',
+      code: 'PHENOMENON-225',
+      threat: 'ENCLOSURE STALKER',
+      lockedTooltip: 'Origin: Darkened lockers & sealed dumpsters — manifests when you hide inside cramped spaces too long.',
+      investigationGoal: 'Blind it with [F] inside cover or exit safely after its red eye appears.',
+      summary: 'A single bloodshot eye waiting inside dark lockers and exterior dumpsters. Staying hidden inside any enclosure for more than ~14 seconds draws it right up to the slats.',
+      tips: [
+        'Never stay tucked inside a locker or dumpster past ~14 seconds.',
+        'Watch for the creeping red eye in the slats and press [E] to slip out before it strikes.',
+        'In an emergency while hidden, tap [F] to blind it at the cost of 90% flashlight battery.',
+      ],
+      lore: 'A territorial presence infesting cramped lockers and exterior dumpsters across Hollow Creek. Brief shelter keeps you hidden from roaming threats, but lingering past ~14 seconds draws its bloodshot eye up to the slats—forcing you to slip out with [E] in time or discharge 90% of your flashlight battery with [F] to drive it back.',
+      loreInspirations: 'Inspired by Hide from DOORS (by LSPLASH, Roblox), punishing overstaying inside hiding spots.',
+    },
+    {
+      id: 'silent',
+      num: '03',
+      name: 'THE SILENT ONE',
+      code: 'PHENOMENON-249',
+      threat: 'STILLNESS STALKER',
+      lockedTooltip: 'Origin: Sudden dead-calm pockets — preys on investigators who stay motionless and silent for too long.',
+      investigationGoal: 'Break a stillness warning alive when the wind cuts out.',
+      summary: 'A tall, faceless figure drawn to total quiet. When the town wind abruptly dies out and the air goes still, it begins closing in around 20 to 30 seconds of silence.',
+      tips: [
+        'Avoid staying completely silent for more than 20–30 seconds.',
+        'If the wind cuts out and warning text fades in, walk, jump, or speak on proximity voice.',
+        'A brief footstep or rock throw breaks its hold without summoning Siren Head across town.',
+      ],
+      lore: 'Unlike the acoustic predators prowling Hollow Creek, Phenomenon-249 manifests only when every breeze dies and an unnatural dead calm settles over the streets. Remaining silent past 20 to 30 seconds lets the faceless figure close in, until a soft step, tossed rock, or quiet voice check breaks the vacuum.',
+      loreInspirations: 'Original Loud One Project stillness stalker, paired with post-defeat field tips and death-room notebooks inspired by DOORS (LSPLASH) and Rooms & Doors (Roblox).',
+    },
+    {
+      id: 'moth',
+      num: '04',
+      name: 'THE MOTHS',
+      code: 'PHENOMENON-250',
+      threat: 'PHOTOTROPIC SWARM',
+      lockedTooltip: 'Origin: Shadowed corners & dim alleys — nocturnal mimics invisible until caught in direct light.',
+      investigationGoal: 'Illuminate a Moth and cut or sweep your light away before it shrieks.',
+      summary: 'Pale, furred moth-like humanoids with giant black compound eyes that stand motionless in dark corners until your flashlight beam rests on them.',
+      tips: [
+        'Keep your flashlight sweeping — never hold your beam fixed on a motionless silhouette.',
+        'Staring directly at a lit Moth triggers a piercing shriek that enrages Siren Head.',
+        'When muffled wing flutters start up or huge dark eyes catch your beam, flick [F] off or look away.',
+      ],
+      lore: 'Pale, furred mimics perched lifelessly inside dark corners and overgrown alleys around Hollow Creek. Practically invisible until touched by artificial light, holding your beam steady on their compound eyes triggers rapid wing quivers and a town-wide shriek that enrages Siren Head unless you snap [F] off or look away.',
+      loreInspirations: 'Inspired by classic Mothman cryptid folklore and light-reactive ambush horror.',
+    },
+    {
+      id: 'sneaky',
+      num: '05',
+      name: 'THE SNEAKY ONE',
+      code: 'PHENOMENON-241',
+      threat: 'BLINDSPOT AMBUSH',
+      lockedTooltip: 'Origin: Directly behind your shoulders — an ambush stalker heralded by flickering bulbs and ragged breathing.',
+      investigationGoal: 'Turn around within ~2.5 seconds during an ambush to banish it.',
+      summary: 'Two pale eyes and a stretched grin that materialize silently right behind your neck while your attention is fixed ahead.',
+      tips: [
+        'Listen for sudden breathing directly behind you and watch for flashlight or viewfinder glitches.',
+        'Turn around within ~2.5 seconds and shine your sightline at its face to banish it.',
+        'Stop walking forward the instant your equipment begins flickering unexpectedly.',
+      ],
+      lore: 'An opportunistic blindspot stalker that slips directly behind an investigator’s neck while their focus is locked down a hallway or street. Subtle flashlight glitches and sudden breathing give roughly 2.5 seconds to whirl around and lock eyes with its grin before it strikes.',
+      loreInspirations: 'Inspired by Screech from DOORS (by LSPLASH, Roblox), combining equipment-flicker cues with rapid turn-around counterplay.',
+    },
+    {
+      id: 'exposure',
+      num: '06',
+      name: 'THE EXPOSURE',
+      code: 'PHENOMENON-237',
+      threat: 'OPTICAL PARASITE',
+      lockedTooltip: 'Origin: Inside camera viewfinders — exists only on film and creeps forward while recording.',
+      investigationGoal: 'Banish it with a camera flash or lower your viewfinder in time.',
+      summary: 'A blurred figure trapped inside your camera viewfinder. Every second spent staring through the lens brings the silhouette closer until it lunges.',
+      tips: [
+        'Lower your camera with [Right Click] or [Q] immediately if a smeared figure forms in the frame.',
+        'Navigate town using your flashlight [F] and only raise the camera to capture confirmed evidence.',
+        'Holding the viewfinder open continuously for ~10 seconds guarantees a close-range ambush.',
+      ],
+      lore: 'An optical parasite that exists strictly inside camera sensors and viewfinder optics, unseen by the naked eye. Every consecutive second spent framing shots through [Right Click] or [Q] drags the blurred silhouette nearer—leaving investigators to drop the lens immediately or fire a desperate shutter flash to banish it.',
+      loreInspirations: 'Inspired by Fatal Frame, Outlast, Phasmophobia, Slender: The Eight Pages, and analog VHS found-footage horror.',
+    },
+    {
+      id: 'fastone',
+      num: '07',
+      name: 'THE FAST ONE',
+      code: 'PHENOMENON-242',
+      threat: 'PERIMETER BREACHER',
+      lockedTooltip: 'Origin: Beyond the town perimeter fences — a high-speed crimson hound that smashes through barricades.',
+      investigationGoal: 'Survive a perimeter fence breach and wait out its sweep inside cover.',
+      summary: 'A gaunt, spiked hound leaving red afterimages in its wake. It shatters a distant perimeter fence before charging down survivors at lethal speed.',
+      tips: [
+        'At the thunderous fence crash, sprint immediately toward the highlighted blue-lit locker or dumpster.',
+        'Use the sudden adrenaline surge to dive into cover within 6 seconds.',
+        'Do not try to outrun it across open pavement — seal yourself inside cover with [E] until it passes.',
+      ],
+      lore: 'A spiked crimson hound that patrols outside Hollow Creek’s fenced boundary before slamming straight through wooden barricades. That shattering breach grants a brief adrenaline surge and roughly 6 seconds to sprint toward a blue-lit locker or dumpster and latch the door with [E] before it sweeps the block.',
+      loreInspirations: 'Inspired by A-60 from Rooms & Doors (Roblox) and Rush / Ambush from DOORS (LSPLASH, Roblox), pairing audio telegraphs with locker-dive survival.',
+    },
+  ];
+  const VALID_ENTITY_SET = new Set(ENTITY_ORDER);
+
+  function sanitizeEntityRecordMap(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    for (let i = 0; i < ENTITY_ORDER.length; i++) {
+      const id = ENTITY_ORDER[i];
+      if (Object.prototype.hasOwnProperty.call(raw, id) && raw[id]) {
+        const ts = Number(raw[id]);
+        out[id] = Number.isFinite(ts) && ts > 0 ? Math.round(ts) : 1;
+      }
     }
     return out;
   }
-  S.autoKickEnabled = !!S.autoKickEnabled;
-  S.autoKickThreshold = clampAutoKickThreshold(S.autoKickThreshold);
-  S.autoKickBlocklist = normalizeAutoKickList(
-    Array.isArray(S.autoKickBlocklist) ? S.autoKickBlocklist : DEFAULT_AUTO_KICK_BLOCKLIST
-  );
+  S.discoveredEntities = sanitizeEntityRecordMap(S.discoveredEntities);
+  S.investigatedEntities = sanitizeEntityRecordMap(S.investigatedEntities);
 
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ }
+  }
+
+  function isEntityDiscovered(id) {
+    if (!VALID_ENTITY_SET.has(id)) return false;
+    return !!(S.discoveredEntities && S.discoveredEntities[id]);
+  }
+
+  function getDiscoveredEntities() {
+    return Object.assign({}, sanitizeEntityRecordMap(S.discoveredEntities));
+  }
+
+  function discoverEntity(id) {
+    if (!VALID_ENTITY_SET.has(id)) return false;
+    if (!S.discoveredEntities || typeof S.discoveredEntities !== 'object') {
+      S.discoveredEntities = {};
+    }
+    if (S.discoveredEntities[id]) return false;
+    S.discoveredEntities[id] = Date.now();
+    save();
+    if (LO.events && typeof LO.events.dispatchEvent === 'function') {
+      LO.events.dispatchEvent(new CustomEvent('entity-discovered', { detail: { id } }));
+    }
+    return true;
+  }
+
+  function isEntityInvestigated(id) {
+    if (!VALID_ENTITY_SET.has(id)) return false;
+    return !!(S.investigatedEntities && S.investigatedEntities[id]);
+  }
+
+  function getInvestigatedEntities() {
+    return Object.assign({}, sanitizeEntityRecordMap(S.investigatedEntities));
+  }
+
+  function investigateEntity(id) {
+    if (!VALID_ENTITY_SET.has(id)) return false;
+    if (!S.discoveredEntities || typeof S.discoveredEntities !== 'object') {
+      S.discoveredEntities = {};
+    }
+    if (!S.investigatedEntities || typeof S.investigatedEntities !== 'object') {
+      S.investigatedEntities = {};
+    }
+    if (S.investigatedEntities[id]) return false;
+    const now = Date.now();
+    if (!S.discoveredEntities[id]) {
+      S.discoveredEntities[id] = now;
+    }
+    S.investigatedEntities[id] = now;
+    save();
+    if (LO.events && typeof LO.events.dispatchEvent === 'function') {
+      LO.events.dispatchEvent(new CustomEvent('entity-investigated', { detail: { id } }));
+    }
+    return true;
+  }
+
+  function resetDiscoveredEntities() {
+    S.discoveredEntities = {};
+    S.investigatedEntities = {};
+    save();
+    if (LO.events && typeof LO.events.dispatchEvent === 'function') {
+      LO.events.dispatchEvent(new CustomEvent('entity-discovered', { detail: { reset: true } }));
+    }
   }
 
   // Option definitions drive the menu UI.
@@ -341,9 +518,17 @@ window.LO = window.LO || {};
     clampMicThreshold,
     rmsToMicPct,
     micPctToRms,
-    clampAutoKickThreshold,
-    normalizeAutoKickList,
     DEFAULT_AUTO_KICK_BLOCKLIST,
+    AUTO_KICK_STRIKE_LIMIT,
+    ENTITY_ORDER,
+    ENTITY_CODEX,
+    discoverEntity,
+    isEntityDiscovered,
+    getDiscoveredEntities,
+    investigateEntity,
+    isEntityInvestigated,
+    getInvestigatedEntities,
+    resetDiscoveredEntities,
     PRESETS,
     DEFAULTS,
     GRAPHICS_OPTIONS,
