@@ -47,7 +47,7 @@
     const W = {
       root: new THREE.Group(),
       colliders: [], occluders: [], baseOccluders: [], hideSpots: [], pickups: [], evidence: [],
-      interiors: [], walkSurfaces: [], flickers: [], animated: [], STREETS, HALF,
+      interiors: [], walkSurfaces: [], flickers: [], interiorLamps: [], interiorPool: [], animated: [], STREETS, HALF,
       enterables: [], closedFronts: [], openLots: [], fixedEvidence: [],
       evColliders: [], evOccluders: [], buildings: [], flyingDebris: [],
       debrisGroup: new THREE.Group(),
@@ -142,7 +142,10 @@
       pole: mat({ color: 0x3a3a3a, roughness: 0.6, metalness: 0.5 }),
       iron: mat({ color: 0x222528, roughness: 0.68, metalness: 0.45 }),
       lampOff: mat({ color: 0x555544, emissive: 0x000000 }),
+      lampEmber: new THREE.MeshBasicMaterial({ color: 0x7a471b }),
       lampOn: new THREE.MeshBasicMaterial({ color: 0xffd9a0 }),
+      lampFluoroDim: new THREE.MeshBasicMaterial({ color: 0x5a6959 }),
+      lampFluoro: new THREE.MeshBasicMaterial({ color: 0xd8ebd4 }),
       glass: mat({ color: 0x10161e, roughness: 0.22, metalness: 0.55 }),
       windowLit: new THREE.MeshLambertMaterial({ color: 0x4b381a, emissive: 0x1a1206 }),
       rubble: mat({ map: T('concrete', { color: '#5b574f' }) }),
@@ -702,6 +705,63 @@
         head.userData.keepDynamic = true; light.userData.keepDynamic = true; glow.userData.keepDynamic = true;
         W.flickers.push({ light, head, glow, base: 1.4, mode: state, t: rand() * 10, on: true });
       }
+    }
+
+    // ---------- interior dying-bulb ceiling fixtures & fixed 3-light pool ----------
+    const _bulbTungstenGeo = new THREE.SphereGeometry(0.088, 8, 6);
+    const _bulbFluoroGeo = new THREE.SphereGeometry(0.115, 8, 6);
+    const _intTungstenGlowTex = glowTex('rgba(255,196,122,0.58)');
+    const _intFluoroGlowTex = glowTex('rgba(206,238,205,0.52)');
+    for (let pi = 0; pi < 3; pi++) {
+      const pLight = new THREE.PointLight(0xffb86c, 0, 13.5, 1.65);
+      pLight.userData.keepDynamic = true;
+      W.root.add(pLight);
+      const pGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: _intTungstenGlowTex,
+        depthWrite: false,
+        transparent: true,
+        opacity: 0,
+      }));
+      pGlow.visible = false;
+      pGlow.userData.keepDynamic = true;
+      W.root.add(pGlow);
+      W.interiorPool.push({
+        light: pLight,
+        glow: pGlow,
+        tungstenTex: _intTungstenGlowTex,
+        fluoroTex: _intFluoroGlowTex,
+      });
+    }
+
+    function addInteriorLamp(x, ceilY, z, styleOverride) {
+      const style = styleOverride || 'tungsten';
+      decoCyl(M.pole, 0.018, 0.018, 0.44, x, ceilY - 0.22, z, 6);
+      decoCyl(M.trim, 0.16, 0.30, 0.14, x, ceilY - 0.45, z, 10);
+      const bulb = new THREE.Mesh(style === 'fluoro' ? _bulbFluoroGeo : _bulbTungstenGeo, M.lampOff);
+      bulb.position.set(x, ceilY - 0.50, z);
+      if (style === 'fluoro') bulb.scale.set(1.15, 0.55, 1.15);
+      bulb.castShadow = false;
+      bulb.receiveShadow = false;
+      bulb.userData.keepDynamic = true;
+      (curB ? curB.group : W.root).add(bulb);
+      W.interiorLamps.push({
+        x,
+        y: ceilY - 0.52,
+        z,
+        building: curB || null,
+        mesh: bulb,
+        style,
+        level: 0,
+        target: 0,
+        phase: 'pause',
+        timer: R(0.15, 1.35),
+        burstLeft: 0,
+        soundCd: R(0.2, 0.8),
+        seed: rand() * 100,
+        deadBias: R(0.75, 1.35),
+        wasNear: false,
+        distSq: 9e9,
+      });
     }
 
     // dumpster: a bin on wheels with a slightly propped hinged lid so you can peer through the rim gap
@@ -1695,6 +1755,11 @@
         placeAlongLegacy(pb + 0.3, hd - t - 1.2, 1);
         placeAlongLegacy(-hd + t, pb - 0.3, -1);
         placeAlongLegacy(-hd + t, pb - 0.3, 1);
+        const legStyle = (kind === 'shop' || kind === 'office' || kind === 'police') ? 'fluoro' : 'tungsten';
+        const legFrontP = F.point(0, (pb + hd - t) * 0.5);
+        addInteriorLamp(legFrontP.x, ceil1, legFrontP.z, legStyle);
+        const legBackP = F.point(0, (-hd + t + pb) * 0.5);
+        addInteriorLamp(legBackP.x, ceil1, legBackP.z, legStyle);
         W.enterables.push(info);
       } else {
         // ============================================================
@@ -1924,8 +1989,8 @@
           },
           placeLamp(a, bPos, ceilY) {
             const p = F.point(a, bPos);
-            decoCyl(M.pole, 0.02, 0.02, 0.45, p.x, ceilY - 0.22, p.z, 6);
-            decoCyl(M.lampOff, 0.30, 0.18, 0.16, p.x, ceilY - 0.48, p.z, 12);
+            const lStyle = (kind === 'shop' || kind === 'office' || kind === 'police') ? 'fluoro' : 'tungsten';
+            addInteriorLamp(p.x, ceilY, p.z, lStyle);
           },
           placeBattery(a, bPos, y) {
             const p = F.point(a, bPos);
@@ -4358,6 +4423,160 @@
           f.light.intensity = f.base * (0.8 + Math.random() * 0.3);
         } else {
           f.light.intensity = f.base;
+        }
+      }
+
+      // Interior room dying-bulb animation & 3-light pool assignment
+      if (W.interiorLamps && W.interiorLamps.length && W.interiorPool && W.interiorPool.length) {
+        const ACTIVE_R = 22, ACTIVE_R2 = ACTIVE_R * ACTIVE_R;
+        const threats = birdCtx && birdCtx.threats;
+        const stillAudio = !!(birdCtx && birdCtx.still);
+        const top0 = { lamp: null, d2: 9e9 };
+        const top1 = { lamp: null, d2: 9e9 };
+        const top2 = { lamp: null, d2: 9e9 };
+        for (let i = 0; i < W.interiorLamps.length; i++) {
+          const lamp = W.interiorLamps[i];
+          if (lamp.soundCd > 0) lamp.soundCd = Math.max(0, lamp.soundCd - dt);
+          const smashed = !!(lamp.building && lamp.building.smashed);
+          let d2 = 9e9;
+          if (pPos && !smashed) {
+            const dx = pPos.x - lamp.x, dy = (pPos.y + 1.5) - lamp.y, dz = pPos.z - lamp.z;
+            d2 = dx * dx + dy * dy + dz * dz;
+          }
+          lamp.distSq = d2;
+
+          if (!pPos || smashed || d2 > ACTIVE_R2) {
+            lamp.wasNear = false;
+            lamp.target = 0;
+            if (lamp.level > 0.005) {
+              lamp.level = Math.max(0, lamp.level - dt * 5.5);
+              const isFl = lamp.style === 'fluoro';
+              lamp.mesh.material = lamp.level > 0.5 ? (isFl ? M.lampFluoro : M.lampOn) : lamp.level > 0.08 ? (isFl ? M.lampFluoroDim : M.lampEmber) : M.lampOff;
+            } else {
+              lamp.level = 0;
+              lamp.phase = 'pause';
+              if (lamp.mesh.material !== M.lampOff) lamp.mesh.material = M.lampOff;
+            }
+            continue;
+          }
+
+          // Trigger an immediate dying-bulb cough right as the player enters range
+          if (!lamp.wasNear) {
+            lamp.wasNear = true;
+            if (d2 < 14 * 14) {
+              lamp.phase = 'burst';
+              lamp.burstLeft = 3 + ((rand() * 4) | 0);
+              lamp.timer = 0.02;
+            }
+          }
+
+          let agitate = 1;
+          if (threats && threats.length) {
+            for (let ti = 0; ti < threats.length; ti++) {
+              const tp = threats[ti] && threats[ti].pos;
+              if (!tp) continue;
+              const tdx = tp.x - lamp.x, tdz = tp.z - lamp.z;
+              if (tdx * tdx + tdz * tdz < 28 * 28) { agitate = 1.48; break; }
+            }
+          }
+
+          lamp.timer -= dt * agitate;
+          if (lamp.timer <= 0) {
+            const isFl = lamp.style === 'fluoro';
+            if (lamp.phase === 'pause') {
+              lamp.phase = 'burst';
+              lamp.burstLeft = (isFl ? 4 : 3) + ((rand() * 5) | 0);
+              lamp.target = 0.72 + rand() * 0.28;
+              lamp.timer = isFl ? (0.028 + rand() * 0.055) : (0.04 + rand() * 0.085);
+              if (!stillAudio && d2 < 11 * 11 && lamp.soundCd <= 0 && LO.audio && LO.audio.bulbFlicker) {
+                const prox = Math.max(0.2, 1 - Math.sqrt(d2) / 11);
+                LO.audio.bulbFlicker(lamp, prox, lamp.style);
+                lamp.soundCd = 0.45 + rand() * 0.9;
+              }
+            } else if (lamp.phase === 'burst') {
+              lamp.burstLeft--;
+              if (lamp.burstLeft <= 0) {
+                if (rand() < (isFl ? 0.5 : 0.38)) {
+                  lamp.phase = 'catch';
+                  lamp.timer = (isFl ? 0.35 : 0.28) + rand() * 0.75;
+                  lamp.target = 0.48 + rand() * 0.26;
+                } else {
+                  lamp.phase = 'pause';
+                  lamp.target = 0;
+                  lamp.timer = (0.45 + rand() * 2.1) * lamp.deadBias;
+                }
+              } else {
+                const snapOn = lamp.target < 0.35 ? (rand() < 0.78) : (rand() < 0.26);
+                if (snapOn) {
+                  lamp.target = 0.68 + rand() * 0.32;
+                  lamp.timer = isFl ? (0.025 + rand() * 0.065) : (0.035 + rand() * 0.095);
+                  if (!stillAudio && d2 < 11 * 11 && lamp.soundCd <= 0 && LO.audio && LO.audio.bulbFlicker) {
+                    const prox = Math.max(0.2, 1 - Math.sqrt(d2) / 11);
+                    LO.audio.bulbFlicker(lamp, prox * 0.85, lamp.style);
+                    lamp.soundCd = 0.55 + rand() * 1.0;
+                  }
+                } else {
+                  lamp.target = isFl ? (rand() < 0.4 ? 0.06 : 0) : (rand() < 0.55 ? 0.14 : 0);
+                  lamp.timer = isFl ? (0.03 + rand() * 0.09) : (0.045 + rand() * 0.14);
+                }
+              }
+            } else {
+              // end of trembling brownout 'catch'
+              lamp.phase = 'pause';
+              lamp.target = 0;
+              lamp.timer = (0.55 + rand() * 2.2) * lamp.deadBias;
+            }
+          } else if (lamp.phase === 'catch') {
+            const hum = Math.sin(time * (lamp.style === 'fluoro' ? 52 : 34) + lamp.seed);
+            lamp.target = 0.42 + hum * 0.18 + (rand() - 0.5) * 0.16;
+          }
+
+          const rise = lamp.style === 'fluoro' ? 56 : 26;
+          const fall = lamp.style === 'fluoro' ? 40 : 15;
+          const k = Math.min(1, dt * (lamp.target > lamp.level ? rise : fall));
+          lamp.level += (lamp.target - lamp.level) * k;
+
+          const isFl = lamp.style === 'fluoro';
+          if (lamp.level > 0.50) lamp.mesh.material = isFl ? M.lampFluoro : M.lampOn;
+          else if (lamp.level > 0.085) lamp.mesh.material = isFl ? M.lampFluoroDim : M.lampEmber;
+          else lamp.mesh.material = M.lampOff;
+
+          if (lamp.level > 0.025) {
+            if (d2 < top0.d2) {
+              top2.lamp = top1.lamp; top2.d2 = top1.d2;
+              top1.lamp = top0.lamp; top1.d2 = top0.d2;
+              top0.lamp = lamp; top0.d2 = d2;
+            } else if (d2 < top1.d2) {
+              top2.lamp = top1.lamp; top2.d2 = top1.d2;
+              top1.lamp = lamp; top1.d2 = d2;
+            } else if (d2 < top2.d2) {
+              top2.lamp = lamp; top2.d2 = d2;
+            }
+          }
+        }
+
+        const picked = [top0.lamp, top1.lamp, top2.lamp];
+        const baseInt = simple ? 1.05 : 1.35;
+        for (let pi = 0; pi < W.interiorPool.length; pi++) {
+          const slot = W.interiorPool[pi];
+          const lamp = picked[pi];
+          if (lamp) {
+            const d = Math.sqrt(lamp.distSq);
+            const prox = d < 16 ? 1 : Math.max(0, 1 - (d - 16) / (ACTIVE_R - 16));
+            const isFl = lamp.style === 'fluoro';
+            slot.light.position.set(lamp.x, lamp.y - 0.04, lamp.z);
+            slot.light.color.setHex(isFl ? 0xd0ebd0 : 0xffb86c);
+            slot.light.intensity = lamp.level * baseInt * prox;
+            slot.glow.position.set(lamp.x, lamp.y, lamp.z);
+            slot.glow.material.map = isFl ? slot.fluoroTex : slot.tungstenTex;
+            slot.glow.material.opacity = Math.min(0.85, lamp.level * 0.85 * prox);
+            const gs = 0.95 + lamp.level * 0.72;
+            slot.glow.scale.set(gs, gs, 1);
+            slot.glow.visible = lamp.level > 0.08 && prox > 0.05;
+          } else {
+            slot.light.intensity = 0;
+            slot.glow.visible = false;
+          }
         }
       }
       const pkCullR = (!pPos || noFog) ? 9999 : (S.viewDistance === 'near' ? 68 : S.viewDistance === 'far' ? 140 : 92);

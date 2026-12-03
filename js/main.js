@@ -2660,7 +2660,7 @@
         }
       }
       siren.update(dt, null, titleT);
-      if (world.update) world.update(dt, titleT, { still: false, enabled: !!ver.forestBirds });
+      if (world.update) world.update(dt, titleT, { pos: camera.position, still: false, enabled: !!ver.forestBirds });
     } catch (err) {
       console.warn('[title] Title scene update error:', err);
       if (tf) tf.style.opacity = 0;

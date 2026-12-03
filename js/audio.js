@@ -679,6 +679,40 @@
     buzz.g.gain.setTargetAtTime(on ? (0.05 + (flicker || 0) * 0.1) : 0, ctx.currentTime, 0.03);
   };
 
+  // dying interior ceiling bulb: tiny electrical arc snap + brief 120Hz ballast/filament hum
+  A.bulbFlicker = function (pos, strength, style) {
+    if (!ctx || A.worldMuted || A.still || !pos) return;
+    const str = Math.max(0.1, Math.min(1, strength === undefined ? 0.65 : strength));
+    const t = ctx.currentTime;
+    const p = panner({ x: pos.x, y: pos.y, z: pos.z }, 3.2, 1.35);
+    p.connect(worldBus);
+
+    // electrical contact snap
+    const snap = noiseSrc(false, false);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = style === 'fluoro' ? (2900 + Math.random() * 900) : (1900 + Math.random() * 650);
+    bp.Q.value = 2.8;
+    const ng = ctx.createGain();
+    env(ng, t, 0.001, 0.055 * str, 0.024, 0.0001);
+    snap.connect(bp); bp.connect(ng); ng.connect(p);
+    snap.start(t); snap.stop(t + 0.045);
+
+    // brief 120Hz starter / filament buzz
+    const dur = style === 'fluoro' ? (0.09 + Math.random() * 0.11) : (0.06 + Math.random() * 0.08);
+    const o = ctx.createOscillator();
+    o.type = style === 'fluoro' ? 'sawtooth' : 'triangle';
+    o.frequency.setValueAtTime(119 + Math.random() * 3, t);
+    const lf = ctx.createBiquadFilter();
+    lf.type = 'bandpass';
+    lf.frequency.value = style === 'fluoro' ? 920 : 540;
+    lf.Q.value = 1.6;
+    const og = ctx.createGain();
+    env(og, t, 0.004, (style === 'fluoro' ? 0.042 : 0.028) * str, dur * 0.45, 0.012 * str, dur * 0.55, t + dur * 0.5);
+    o.connect(lf); lf.connect(og); og.connect(p);
+    o.start(t); o.stop(t + dur + 0.04);
+  };
+
   A.click = function (hi) {
     if (!ctx) return;
     const t = ctx.currentTime;
