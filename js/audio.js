@@ -415,14 +415,110 @@
   };
   A.playJumpscareSting = function (cause) {
     if (!ctx) return;
-    if (cause !== 'trailhound' && cause !== 'mimic' && cause !== 'timber' && cause !== 'crowflock') return;
+    const allowed = cause === 'trailhound' || cause === 'mimic' || cause === 'timber' || cause === 'crowflock' ||
+      cause === 'siren' || cause === 'tenant' || cause === 'silent' || cause === 'moth' ||
+      cause === 'sneaky' || cause === 'exposure' || cause === 'fastone';
+    if (!allowed) return;
     const t = ctx.currentTime;
     const vol = 0.85 * Math.min(1, S.master * 1.2) * Math.max(0.4, S.sfx) * coopScale();
     const out = ctx.createGain();
     out.gain.value = vol;
     out.connect(ctx.destination);
 
-    if (cause === 'trailhound') {
+    if (cause === 'siren') {
+      // twin-megaphone distorted EAS / air-raid blast + sub thump
+      [310, 466, 622].forEach((freq, i) => {
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(freq, t);
+        o.frequency.linearRampToValueAtTime(freq * (i === 1 ? 1.18 : 0.86), t + 0.18);
+        o.frequency.exponentialRampToValueAtTime(freq * 0.45, t + 0.88);
+        const og = ctx.createGain(); env(og, t, 0.008, 0.34, 0.85, 0.0001);
+        o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.92);
+      });
+      const sub = ctx.createOscillator(); sub.type = 'sine';
+      sub.frequency.setValueAtTime(110, t); sub.frequency.exponentialRampToValueAtTime(36, t + 0.65);
+      const sg = ctx.createGain(); env(sg, t, 0.005, 0.9, 0.62, 0.0001);
+      sub.connect(sg); sg.connect(out); sub.start(t); sub.stop(t + 0.7);
+    } else if (cause === 'tenant') {
+      // violent locker door slam + metallic grate shriek
+      const slam = ctx.createOscillator(); slam.type = 'triangle';
+      slam.frequency.setValueAtTime(160, t); slam.frequency.exponentialRampToValueAtTime(32, t + 0.55);
+      const sg = ctx.createGain(); env(sg, t, 0.003, 1.0, 0.52, 0.0001);
+      slam.connect(sg); sg.connect(out); slam.start(t); slam.stop(t + 0.6);
+      [520, 790].forEach(f => {
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f, t + 0.02); o.frequency.exponentialRampToValueAtTime(f * 1.45, t + 0.25);
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 3.5;
+        const g = ctx.createGain(); env(g, t + 0.02, 0.004, 0.42, 0.45, 0.0001);
+        o.connect(bp); bp.connect(g); g.connect(out); o.start(t + 0.02); o.stop(t + 0.52);
+      });
+    } else if (cause === 'silent') {
+      // abyssal sub void drop + high dissonant tape shriek
+      const sub = ctx.createOscillator(); sub.type = 'sine';
+      sub.frequency.setValueAtTime(84, t); sub.frequency.exponentialRampToValueAtTime(24, t + 0.85);
+      const sg = ctx.createGain(); env(sg, t, 0.005, 0.95, 0.8, 0.0001);
+      sub.connect(sg); sg.connect(out); sub.start(t); sub.stop(t + 0.9);
+      [1340, 1410, 2090].forEach(f => {
+        const o = ctx.createOscillator(); o.type = 'square';
+        o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 0.72, t + 0.72);
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2100; bp.Q.value = 2.0;
+        const g = ctx.createGain(); env(g, t, 0.01, 0.24, 0.7, 0.0001);
+        o.connect(bp); bp.connect(g); g.connect(out); o.start(t); o.stop(t + 0.76);
+      });
+    } else if (cause === 'moth') {
+      // explosive frantic wing thrash + piercing compound shriek
+      [980, 1460].forEach(f => {
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.56, t + 0.58);
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2200; bp.Q.value = 2.5;
+        const g = ctx.createGain(); env(g, t, 0.004, 0.45, 0.55, 0.0001);
+        o.connect(bp); bp.connect(g); g.connect(out); o.start(t); o.stop(t + 0.62);
+      });
+      for (let i = 0; i < 5; i++) {
+        const st = t + i * 0.07;
+        const n = noiseSrc(false, false);
+        const lp = ctx.createBiquadFilter(); lp.type = 'bandpass'; lp.frequency.value = 1400;
+        const ng = ctx.createGain(); env(ng, st, 0.004, 0.55, 0.08, 0.0001);
+        n.connect(lp); lp.connect(ng); ng.connect(out); n.start(st); n.stop(st + 0.11);
+      }
+    } else if (cause === 'sneaky') {
+      // sharp close-range hiss + jarring jaw snap + string stab
+      const n = noiseSrc(false, false);
+      const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2400;
+      const ng = ctx.createGain(); env(ng, t, 0.003, 0.82, 0.28, 0.0001);
+      n.connect(hp); hp.connect(ng); ng.connect(out); n.start(t); n.stop(t + 0.34);
+      [660, 700, 990].forEach(f => {
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f, t + 0.01); o.frequency.exponentialRampToValueAtTime(f * 0.62, t + 0.62);
+        const g = ctx.createGain(); env(g, t + 0.01, 0.004, 0.34, 0.6, 0.0001);
+        o.connect(g); g.connect(out); o.start(t + 0.01); o.stop(t + 0.66);
+      });
+    } else if (cause === 'exposure') {
+      // blinding flash capacitor pop + searing 2.4kHz tube whine
+      const pop = noiseSrc(false, false);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2800; bp.Q.value = 0.9;
+      const pg = ctx.createGain(); env(pg, t, 0.001, 0.95, 0.22, 0.0001);
+      pop.connect(bp); bp.connect(pg); pg.connect(out); pop.start(t); pop.stop(t + 0.26);
+      [2380, 1780].forEach((f, idx) => {
+        const o = ctx.createOscillator(); o.type = idx ? 'sawtooth' : 'sine';
+        o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.78, t + 0.75);
+        const g = ctx.createGain(); env(g, t, 0.004, idx ? 0.22 : 0.32, 0.72, 0.0001);
+        o.connect(g); g.connect(out); o.start(t); o.stop(t + 0.8);
+      });
+    } else if (cause === 'fastone') {
+      // sonic fence breach boom + vicious canine snarl + fang crunch
+      const boom = ctx.createOscillator(); boom.type = 'sawtooth';
+      boom.frequency.setValueAtTime(260, t);
+      boom.frequency.linearRampToValueAtTime(420, t + 0.06);
+      boom.frequency.exponentialRampToValueAtTime(48, t + 0.68);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1650;
+      const bg = ctx.createGain(); env(bg, t, 0.006, 0.92, 0.66, 0.0001);
+      boom.connect(lp); lp.connect(bg); bg.connect(out); boom.start(t); boom.stop(t + 0.74);
+      const snap = noiseSrc(false, false);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 1.2;
+      const sg = ctx.createGain(); env(sg, t + 0.03, 0.002, 0.95, 0.2, 0.0001);
+      snap.connect(bp); bp.connect(sg); sg.connect(out); snap.start(t + 0.03); snap.stop(t + 0.26);
+    } else if (cause === 'trailhound') {
       // savage canine snarl sweep + sub-bass impact + bone snap
       const roar = ctx.createOscillator(); roar.type = 'sawtooth';
       roar.frequency.setValueAtTime(220, t);

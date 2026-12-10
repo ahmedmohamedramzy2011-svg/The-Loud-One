@@ -47,93 +47,364 @@
   // dark silhouettes drawn into the red (sc = size in px, centred at 0,0)
   const SIL = {
     siren(g, s, k) {
-      g.fillStyle = 'rgba(10,0,0,0.92)'; g.strokeStyle = 'rgba(10,0,0,0.92)'; g.lineCap = 'round';
-      g.lineWidth = s * 0.025; g.beginPath(); g.moveTo(0, -s * 0.2); g.lineTo(0, s * 0.6); g.stroke();
+      const pulse = Math.abs(Math.sin(k * 26));
+      const sway = Math.sin(k * 18) * 0.04;
+      g.save();
+      g.rotate(sway);
+      // expanding crimson/amber speaker shockwave rings radiating from horns
+      for (let w = 0; w < 3; w++) {
+        const phase = (k * 3.8 + w / 3) % 1;
+        const rad = s * (0.14 + phase * 0.42);
+        const alpha = (1 - phase) * 0.55;
+        g.strokeStyle = w % 2 === 0 ? `rgba(255,65,25,${alpha})` : `rgba(255,165,45,${alpha * 0.85})`;
+        g.lineWidth = s * (0.012 * (1 - phase) + 0.003);
+        [-1, 1].forEach(d => {
+          g.beginPath();
+          g.arc(d * s * 0.34, -s * 0.24, rad, d > 0 ? -0.95 : Math.PI - 0.95, d > 0 ? 0.95 : Math.PI + 0.95);
+          g.stroke();
+        });
+      }
+      // gaunt skeletal torso, neck & reaching arms
+      g.fillStyle = 'rgba(10,0,0,0.95)'; g.strokeStyle = 'rgba(10,0,0,0.95)'; g.lineCap = 'round';
+      g.lineWidth = s * 0.042;
+      g.beginPath(); g.moveTo(0, -s * 0.34); g.lineTo(0, s * 0.62); g.stroke();
+      g.lineWidth = s * 0.028;
       [-1, 1].forEach(d => {
-        g.beginPath(); g.moveTo(d * s * 0.03, -s * 0.24); g.lineTo(d * s * 0.36, -s * 0.42); g.lineTo(d * s * 0.36, -s * 0.06); g.closePath(); g.fill();
-        g.fillStyle = 'rgba(255,40,20,0.55)'; g.beginPath(); g.ellipse(d * s * 0.36, -s * 0.24, s * 0.04, s * 0.17, 0, 0, 7); g.fill();
-        g.fillStyle = 'rgba(10,0,0,0.92)';
+        g.beginPath();
+        g.moveTo(d * s * 0.14, s * 0.02);
+        g.quadraticCurveTo(d * s * 0.32, s * 0.14, d * s * 0.42, s * 0.44);
+        g.stroke();
       });
-      g.lineWidth = s * 0.012;
-      for (let i = 0; i < 9; i++) { g.beginPath(); g.moveTo(-s * 0.15, s * 0.05 + i * s * 0.05); g.lineTo(s * 0.15, s * 0.05 + i * s * 0.05 + (Math.random() - 0.5) * s * 0.02); g.stroke(); }
+      // splayed ribcage bars
+      g.lineWidth = s * 0.015;
+      for (let i = 0; i < 8; i++) {
+        const ry = s * (0.04 + i * 0.055);
+        g.beginPath();
+        g.moveTo(-s * (0.17 - i * 0.008), ry);
+        g.quadraticCurveTo(0, ry - s * 0.025, s * (0.17 - i * 0.008), ry + Math.sin(k * 30 + i) * s * 0.01);
+        g.stroke();
+      }
+      // twin megaphones with blazing inner cones
+      [-1, 1].forEach((d, idx) => {
+        const yOff = idx === 0 ? -s * 0.27 : -s * 0.21;
+        g.fillStyle = 'rgba(10,0,0,0.96)';
+        g.beginPath();
+        g.moveTo(d * s * 0.02, yOff);
+        g.lineTo(d * s * 0.36, yOff - s * 0.17);
+        g.lineTo(d * s * 0.36, yOff + s * 0.17);
+        g.closePath(); g.fill();
+        // glowing orange-red horn interior
+        g.fillStyle = `rgba(255,${Math.round(75 + pulse * 105)},30,${0.7 + pulse * 0.28})`;
+        g.beginPath();
+        g.ellipse(d * s * 0.36, yOff, s * (0.045 + pulse * 0.015), s * 0.155, 0, 0, 7);
+        g.fill();
+        g.fillStyle = 'rgba(15,0,0,0.92)';
+        g.beginPath(); g.ellipse(d * s * 0.36, yOff, s * 0.016, s * 0.06, 0, 0, 7); g.fill();
+      });
+      // dangling wire coils
+      g.strokeStyle = 'rgba(18,0,0,0.9)'; g.lineWidth = s * 0.009;
+      [-1, 1].forEach(d => {
+        g.beginPath();
+        g.moveTo(d * s * 0.18, -s * 0.16);
+        g.quadraticCurveTo(d * s * 0.26, s * 0.02, d * s * 0.11, s * 0.16);
+        g.stroke();
+      });
+      g.restore();
     },
     tenant(g, s, k) {
-      g.fillStyle = 'rgba(10,0,0,0.92)';
-      g.beginPath(); g.moveTo(-s * 0.55, 0); g.quadraticCurveTo(0, -s * 0.42, s * 0.55, 0); g.quadraticCurveTo(0, s * 0.42, -s * 0.55, 0); g.fill();
-      g.fillStyle = 'rgba(255,50,30,0.8)'; g.beginPath(); g.ellipse(0, 0, s * 0.17, s * 0.17, 0, 0, 7); g.fill();
-      g.fillStyle = 'rgba(0,0,0,0.95)'; g.beginPath(); g.ellipse(0, 0, s * 0.035, s * 0.14 + Math.random() * s * 0.01, 0, 0, 7); g.fill();
+      const throb = 1 + Math.sin(k * 34) * 0.05;
+      const slitW = s * (0.028 + Math.abs(Math.sin(k * 20)) * 0.016);
+      // steel locker door slats prying violently outward
+      g.fillStyle = 'rgba(14,8,10,0.92)';
+      [-1, 1].forEach(d => {
+        g.save();
+        g.translate(d * s * 0.42, 0);
+        g.rotate(d * (0.12 + Math.sin(k * 24) * 0.05));
+        g.fillRect(-s * 0.09, -s * 0.56, s * 0.18, s * 1.12);
+        g.fillStyle = 'rgba(120,145,175,0.45)';
+        for (let sl = -3; sl <= 3; sl++) {
+          g.fillRect(-s * 0.055, sl * s * 0.12, s * 0.11, s * 0.022);
+        }
+        g.restore();
+        g.fillStyle = 'rgba(14,8,10,0.92)';
+      });
+      // colossal almond eye cavity
+      g.fillStyle = 'rgba(10,0,0,0.96)';
+      g.beginPath();
+      g.moveTo(-s * 0.54, 0);
+      g.quadraticCurveTo(0, -s * 0.39 * throb, s * 0.54, 0);
+      g.quadraticCurveTo(0, s * 0.39 * throb, -s * 0.54, 0);
+      g.fill();
+      // blood-veined crimson sclera radial burst
+      g.strokeStyle = 'rgba(255,40,25,0.72)'; g.lineWidth = s * 0.01;
+      for (let v = 0; v < 12; v++) {
+        const a = (v / 12) * Math.PI * 2 + Math.sin(k * 12) * 0.05;
+        g.beginPath();
+        g.moveTo(Math.cos(a) * s * 0.17, Math.sin(a) * s * 0.13);
+        g.lineTo(Math.cos(a) * s * 0.42, Math.sin(a) * s * 0.22);
+        g.stroke();
+      }
+      // glowing amber-crimson iris + vertical slit pupil + cold glint
+      g.fillStyle = 'rgba(255,58,28,0.92)';
+      g.beginPath(); g.arc(0, 0, s * 0.185 * throb, 0, 7); g.fill();
+      g.fillStyle = 'rgba(255,175,55,0.7)';
+      g.beginPath(); g.arc(0, 0, s * 0.125 * throb, 0, 7); g.fill();
+      g.fillStyle = 'rgba(5,0,0,0.98)';
+      g.beginPath(); g.ellipse(0, 0, slitW, s * 0.165 * throb, 0, 0, 7); g.fill();
+      g.fillStyle = 'rgba(255,245,220,0.9)';
+      g.beginPath(); g.arc(-s * 0.055, -s * 0.075, s * 0.026, 0, 7); g.fill();
+      // prying shadow fingers clutching eyelid edges
+      g.strokeStyle = 'rgba(8,0,0,0.96)'; g.lineWidth = s * 0.032; g.lineCap = 'round';
+      [-1, 1].forEach(d => {
+        for (let f = 0; f < 3; f++) {
+          const fx = d * s * (0.24 + f * 0.075);
+          g.beginPath();
+          g.moveTo(fx + d * s * 0.12, -s * 0.45);
+          g.lineTo(fx, -s * (0.18 - f * 0.03));
+          g.stroke();
+        }
+      });
     },
     silent(g, s, k) {
-      g.fillStyle = 'rgba(10,0,0,0.9)';
-      g.beginPath(); g.ellipse(0, -s * 0.38, s * 0.06, s * 0.09, 0, 0, 7); g.fill();
-      g.fillRect(-s * 0.07, -s * 0.28, s * 0.14, s * 0.45);
-      g.fillRect(-s * 0.06, s * 0.17, s * 0.04, s * 0.45); g.fillRect(s * 0.02, s * 0.17, s * 0.04, s * 0.45);
-      g.fillRect(-s * 0.11, -s * 0.26, s * 0.03, s * 0.5); g.fillRect(s * 0.08, -s * 0.26, s * 0.03, s * 0.5);
+      const tw = Math.sin(k * 38) * s * 0.025;
+      // chromatic ghostly VHS double-exposure smear in pale cyan-blue
+      g.fillStyle = 'rgba(130,225,255,0.28)';
+      g.beginPath(); g.ellipse(tw * 1.8 - s * 0.025, -s * 0.25, s * 0.145, s * 0.205, 0, 0, 7); g.fill();
+      g.fillStyle = 'rgba(255,40,60,0.28)';
+      g.beginPath(); g.ellipse(-tw * 1.8 + s * 0.025, -s * 0.25, s * 0.145, s * 0.205, 0, 0, 7); g.fill();
+      // looming gaunt void silhouette
+      g.fillStyle = 'rgba(8,0,0,0.95)'; g.strokeStyle = 'rgba(8,0,0,0.95)'; g.lineCap = 'round';
+      // narrow shoulders & elongated waist
+      g.beginPath();
+      g.moveTo(-s * 0.3, s * 0.56);
+      g.lineTo(-s * 0.26, -s * 0.06);
+      g.quadraticCurveTo(0, -s * 0.15, s * 0.26, -s * 0.06);
+      g.lineTo(s * 0.3, s * 0.56);
+      g.closePath(); g.fill();
+      // stretched featureless pale-grey skull looming down
+      g.fillStyle = 'rgba(195,205,215,0.85)';
+      g.beginPath(); g.ellipse(tw * 0.4, -s * 0.24, s * 0.14, s * 0.2, 0, 0, 7); g.fill();
+      // sunken abyssal eye hollows + icy white pinprick stare
+      g.fillStyle = 'rgba(6,0,0,0.98)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.ellipse(tw * 0.4 + d * s * 0.056, -s * 0.28, s * 0.036, s * 0.052, d * -0.1, 0, 7); g.fill();
+      });
+      g.fillStyle = 'rgba(215,245,255,0.96)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.arc(tw * 0.4 + d * s * 0.056, -s * 0.28, s * 0.011, 0, 7); g.fill();
+      });
+      // warped vertical static jaw gap
+      g.fillStyle = 'rgba(6,0,0,0.98)';
+      g.beginPath(); g.ellipse(tw * 0.4, -s * 0.11, s * 0.048, s * (0.08 + Math.abs(Math.sin(k * 22)) * 0.025), 0, 0, 7); g.fill();
+      // razor-thin skeletal fingers clawing forward from lower corners
+      g.strokeStyle = 'rgba(8,0,0,0.96)'; g.lineWidth = s * 0.022;
+      [-1, 1].forEach(d => {
+        for (let f = 0; f < 4; f++) {
+          g.beginPath();
+          g.moveTo(d * s * (0.38 - f * 0.045), s * 0.58);
+          g.lineTo(d * s * (0.28 - f * 0.04), s * (0.14 + f * 0.035));
+          g.stroke();
+        }
+      });
     },
     moth(g, s, k) {
-      g.fillStyle = 'rgba(10,0,0,0.9)';
-      const f = Math.sin(k * 60) * 0.05;
+      const fl = Math.sin(k * 52) * s * 0.075;
+      // frantic pale dusty wing afterimages
+      g.fillStyle = 'rgba(210,195,165,0.22)';
       [-1, 1].forEach(d => {
-        g.beginPath(); g.moveTo(0, -s * 0.15); g.lineTo(d * s * (0.3 + f), -s * 0.42); g.lineTo(d * s * (0.55 + f), -s * 0.32); g.lineTo(d * s * (0.5 + f), -s * 0.02); g.lineTo(0, -s * 0.05); g.fill();
-        g.beginPath(); g.moveTo(0, -s * 0.02); g.lineTo(d * s * 0.42, s * 0.05); g.lineTo(d * s * 0.3, s * 0.28); g.lineTo(0, s * 0.12); g.fill();
+        g.beginPath();
+        g.moveTo(0, -s * 0.16);
+        g.lineTo(d * s * 0.64, -s * 0.44 - fl);
+        g.lineTo(d * s * 0.56, s * 0.04 - fl * 0.5);
+        g.closePath(); g.fill();
       });
-      g.fillRect(-s * 0.05, -s * 0.2, s * 0.1, s * 0.75);
-      g.beginPath(); g.ellipse(0, -s * 0.28, s * 0.07, s * 0.08, 0, 0, 7); g.fill();
-      g.strokeStyle = 'rgba(10,0,0,0.9)'; g.lineWidth = s * 0.01;
-      [-1, 1].forEach(d => { g.beginPath(); g.moveTo(d * s * 0.02, -s * 0.34); g.quadraticCurveTo(d * s * 0.08, -s * 0.48, d * s * 0.2, -s * 0.52); g.stroke(); });
-      // glinting compound eyes and pale eyespots
-      g.fillStyle = 'rgba(255,60,40,0.6)';
-      [-1, 1].forEach(d => { g.beginPath(); g.ellipse(d * s * 0.035, -s * 0.28, s * 0.03, s * 0.04, 0, 0, 7); g.fill(); g.beginPath(); g.arc(d * s * 0.36, -s * 0.24, s * 0.04, 0, 7); g.fill(); });
+      // massive forewings & scalloped hindwings
+      g.fillStyle = 'rgba(12,6,4,0.94)';
+      [-1, 1].forEach(d => {
+        g.beginPath();
+        g.moveTo(0, -s * 0.16);
+        g.lineTo(d * s * 0.32, -s * 0.44 + fl);
+        g.lineTo(d * s * 0.6, -s * 0.28 + fl * 0.6);
+        g.lineTo(d * s * 0.5, s * 0.04);
+        g.lineTo(0, -s * 0.02);
+        g.closePath(); g.fill();
+        g.beginPath();
+        g.moveTo(0, -s * 0.02);
+        g.lineTo(d * s * 0.45, s * 0.08 - fl * 0.4);
+        g.lineTo(d * s * 0.3, s * 0.34);
+        g.lineTo(0, s * 0.16);
+        g.closePath(); g.fill();
+      });
+      // glowing golden-amber & crimson eyespots on wings
+      [-1, 1].forEach(d => {
+        g.fillStyle = 'rgba(255,180,55,0.9)';
+        g.beginPath(); g.arc(d * s * 0.38, -s * 0.2 + fl * 0.4, s * 0.072, 0, 7); g.fill();
+        g.fillStyle = 'rgba(20,5,0,0.96)';
+        g.beginPath(); g.arc(d * s * 0.38, -s * 0.2 + fl * 0.4, s * 0.042, 0, 7); g.fill();
+        g.fillStyle = 'rgba(255,55,25,0.95)';
+        g.beginPath(); g.arc(d * s * 0.38, -s * 0.2 + fl * 0.4, s * 0.018, 0, 7); g.fill();
+      });
+      // furry pale thorax tuft & segmented body
+      g.fillStyle = 'rgba(215,205,185,0.88)';
+      g.beginPath(); g.ellipse(0, -s * 0.12, s * 0.095, s * 0.14, 0, 0, 7); g.fill();
+      g.fillStyle = 'rgba(12,6,4,0.96)';
+      g.beginPath(); g.ellipse(0, s * 0.14, s * 0.07, s * 0.24, 0, 0, 7); g.fill();
+      // glossy head + plumed antennae + glowing compound crimson-gold eyes
+      g.beginPath(); g.ellipse(0, -s * 0.28, s * 0.085, s * 0.09, 0, 0, 7); g.fill();
+      g.strokeStyle = 'rgba(235,215,175,0.88)'; g.lineWidth = s * 0.012;
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.moveTo(d * s * 0.03, -s * 0.35);
+        g.quadraticCurveTo(d * s * 0.12, -s * 0.5, d * s * 0.26, -s * 0.52 + fl * 0.2); g.stroke();
+      });
+      g.fillStyle = 'rgba(255,80,35,0.96)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.ellipse(d * s * 0.046, -s * 0.27, s * 0.036, s * 0.048, d * -0.15, 0, 7); g.fill();
+      });
+      g.fillStyle = 'rgba(255,220,120,0.95)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.arc(d * s * 0.042, -s * 0.285, s * 0.012, 0, 7); g.fill();
+      });
     },
     sneaky(g, s, k) {
-      g.fillStyle = 'rgba(255,245,215,0.95)'; g.shadowColor = 'rgba(255,240,200,0.9)'; g.shadowBlur = s * 0.04;
-      [-1, 1].forEach(d => { g.beginPath(); g.ellipse(d * s * 0.12, -s * 0.13, s * 0.06, s * 0.026, 0, 0, 7); g.fill(); });
-      g.beginPath(); g.moveTo(-s * 0.27, s * 0.02); g.quadraticCurveTo(0, s * 0.3, s * 0.27, s * 0.02); g.quadraticCurveTo(0, s * 0.16, -s * 0.27, s * 0.02); g.fill();
+      const chomp = Math.abs(Math.sin(k * 28)) * s * 0.028;
+      // pitch-black shadow head mass framing the glowing visage
+      g.fillStyle = 'rgba(4,0,0,0.97)';
+      g.beginPath(); g.ellipse(0, 0, s * 0.44, s * 0.46, 0, 0, 7); g.fill();
+      // deep crimson inner maw cavity behind the teeth
+      g.fillStyle = 'rgba(135,8,12,0.95)';
+      g.beginPath();
+      g.moveTo(-s * 0.34, s * 0.01);
+      g.quadraticCurveTo(0, s * 0.38 + chomp, s * 0.34, s * 0.01);
+      g.quadraticCurveTo(0, s * 0.14 - chomp * 0.4, -s * 0.34, s * 0.01);
+      g.fill();
+      // glowing golden-cream arched eyes + vertical feline slit pupils
+      g.shadowColor = 'rgba(255,215,110,0.92)'; g.shadowBlur = s * 0.045;
+      g.fillStyle = 'rgba(255,245,195,0.98)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.ellipse(d * s * 0.15, -s * 0.14, s * 0.082, s * 0.034, d * -0.14, 0, 7); g.fill();
+      });
+      g.shadowBlur = 0;
+      g.fillStyle = 'rgba(25,5,0,0.96)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.ellipse(d * s * 0.15, -s * 0.14, s * 0.015, s * 0.03, 0, 0, 7); g.fill();
+      });
+      // jagged glowing upper & lower fang rows stretched cheek-to-cheek
+      g.shadowColor = 'rgba(255,235,175,0.85)'; g.shadowBlur = s * 0.03;
+      g.fillStyle = 'rgba(255,248,225,0.98)';
+      for (let i = -5; i <= 5; i++) {
+        const u = i / 5;
+        const tx = u * s * 0.3;
+        const baseU = s * (0.035 + (1 - u * u) * 0.08 - chomp * 0.35);
+        const hU = s * (0.055 + (1 - Math.abs(u)) * 0.035);
+        g.beginPath(); g.moveTo(tx - s * 0.022, baseU); g.lineTo(tx, baseU + hU); g.lineTo(tx + s * 0.022, baseU); g.fill();
+        const baseL = s * (0.14 + (1 - u * u) * 0.17 + chomp);
+        const hL = s * (0.048 + (1 - Math.abs(u)) * 0.03);
+        g.beginPath(); g.moveTo(tx - s * 0.02, baseL); g.lineTo(tx, baseL - hL); g.lineTo(tx + s * 0.02, baseL); g.fill();
+      }
       g.shadowBlur = 0;
     },
     exposure(g, s, k) {
-      g.filter = 'blur(' + Math.round(s * 0.01) + 'px)';
-      g.fillStyle = 'rgba(10,0,0,0.9)';
-      g.beginPath(); g.ellipse(0, -s * 0.05, s * 0.22, s * 0.3, 0, 0, 7); g.fill();
-      g.filter = 'none';
-      g.fillStyle = 'rgba(255,60,40,0.6)';
-      [-1, 1].forEach(d => { g.beginPath(); g.ellipse(d * s * 0.08, -s * 0.1, s * 0.035, s * 0.06, 0, 0, 7); g.fill(); });
-      g.beginPath(); g.ellipse(0, s * 0.12, s * 0.06, s * 0.035, 0, 0, 7); g.fill();
+      const jitter = Math.sin(k * 44) * s * 0.024;
+      // RGB chromatic split camera-burn ghosts
+      g.fillStyle = 'rgba(85,235,255,0.42)';
+      g.beginPath(); g.ellipse(-s * 0.035 + jitter, -s * 0.04, s * 0.24, s * 0.33, 0, 0, 7); g.fill();
+      g.fillStyle = 'rgba(255,40,70,0.42)';
+      g.beginPath(); g.ellipse(s * 0.035 - jitter, -s * 0.04, s * 0.24, s * 0.33, 0, 0, 7); g.fill();
+      // blown-out pale overexposed apparition head
+      g.fillStyle = 'rgba(10,0,0,0.94)';
+      g.beginPath(); g.ellipse(0, -s * 0.04, s * 0.22, s * 0.31, 0, 0, 7); g.fill();
+      // overexposed white-hot weeping sockets & dilated crimson-cyan eyes
+      g.fillStyle = 'rgba(225,248,255,0.95)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.ellipse(d * s * 0.085, -s * 0.09, s * 0.044, s * 0.068, 0, 0, 7); g.fill();
+      });
+      g.fillStyle = 'rgba(255,45,35,0.95)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.arc(d * s * 0.085, -s * 0.09, s * 0.022, 0, 7); g.fill();
+      });
+      // distorted screaming mouth void
+      g.fillStyle = 'rgba(235,248,255,0.86)';
+      g.beginPath(); g.ellipse(0, s * 0.125, s * 0.075, s * (0.055 + Math.abs(Math.sin(k * 30)) * 0.03), 0, 0, 7); g.fill();
+      g.fillStyle = 'rgba(10,0,0,0.95)';
+      g.beginPath(); g.ellipse(0, s * 0.125, s * 0.055, s * 0.038, 0, 0, 7); g.fill();
+      // camera viewfinder corner brackets & blinking REC indicator
+      g.strokeStyle = 'rgba(235,248,255,0.82)'; g.lineWidth = s * 0.014;
+      const vx = s * 0.42, vy = s * 0.36, bl = s * 0.1;
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sy]) => {
+        g.beginPath();
+        g.moveTo(sx * vx, sy * (vy - bl)); g.lineTo(sx * vx, sy * vy); g.lineTo(sx * (vx - bl), sy * vy);
+        g.stroke();
+      });
+      if (Math.sin(k * 20) > -0.2) {
+        g.fillStyle = 'rgba(255,45,35,0.95)';
+        g.beginPath(); g.arc(-s * 0.34, -s * 0.28, s * 0.025, 0, 7); g.fill();
+      }
     },
     fastone(g, s, k) {
-      // speed afterimage streaks behind a low lunging hound
-      g.strokeStyle = 'rgba(20,0,0,0.55)'; g.lineWidth = s * 0.014; g.lineCap = 'round';
-      for (let i = 0; i < 6; i++) {
-        const y = -s * 0.18 + i * s * 0.08;
-        g.beginPath(); g.moveTo(-s * 0.6, y); g.lineTo(-s * 0.15 - (i % 2) * s * 0.1, y); g.stroke();
+      const snap = Math.abs(Math.sin(k * 36)) * s * 0.075;
+      // blazing crimson sonic-breach speed streaks slashing inward
+      for (let i = 0; i < 8; i++) {
+        const y = -s * 0.36 + i * s * 0.11;
+        g.strokeStyle = i % 2 === 0 ? 'rgba(255,45,25,0.72)' : 'rgba(255,140,40,0.48)';
+        g.lineWidth = s * (0.012 + (i % 3) * 0.006);
+        g.beginPath(); g.moveTo(-s * 0.62, y); g.lineTo(-s * 0.18, y * 0.55); g.stroke();
+        g.beginPath(); g.moveTo(s * 0.62, y); g.lineTo(s * 0.18, y * 0.55); g.stroke();
       }
-      g.fillStyle = 'rgba(10,0,0,0.93)'; g.strokeStyle = 'rgba(10,0,0,0.93)';
-      // gaunt crouching torso & spine spikes
+      // head-on spiked skull hound leaping straight at the camera
+      g.fillStyle = 'rgba(10,0,0,0.96)'; g.strokeStyle = 'rgba(10,0,0,0.96)'; g.lineCap = 'round';
+      // swept-back canine ears & dorsal bone spikes
+      [-1, 1].forEach(d => {
+        g.beginPath();
+        g.moveTo(d * s * 0.14, -s * 0.16);
+        g.lineTo(d * s * 0.34, -s * 0.42);
+        g.lineTo(d * s * 0.24, -s * 0.08);
+        g.closePath(); g.fill();
+      });
+      // bony dorsal ridge spikes behind neck
+      g.fillStyle = 'rgba(195,180,160,0.82)';
+      [-0.08, 0, 0.08].forEach((ox, idx) => {
+        g.beginPath();
+        g.moveTo(ox * s - s * 0.025, -s * 0.2);
+        g.lineTo(ox * s, -s * (0.34 + (idx === 1 ? 0.07 : 0)));
+        g.lineTo(ox * s + s * 0.025, -s * 0.2);
+        g.fill();
+      });
+      // broad black skull + upper jaw
+      g.fillStyle = 'rgba(10,0,0,0.96)';
       g.beginPath();
-      g.moveTo(-s * 0.32, s * 0.05);
-      g.lineTo(s * 0.12, -s * 0.08);
-      g.lineTo(s * 0.22, s * 0.08);
-      g.lineTo(-s * 0.26, s * 0.16);
+      g.moveTo(-s * 0.24, -s * 0.16);
+      g.quadraticCurveTo(0, -s * 0.3, s * 0.24, -s * 0.16);
+      g.lineTo(s * 0.19, s * 0.06);
+      g.lineTo(-s * 0.19, s * 0.06);
       g.closePath(); g.fill();
-      for (let i = 0; i < 4; i++) {
-        const bx = -s * 0.2 + i * s * 0.09;
-        const by = 0.02 * s - i * s * 0.02;
-        g.beginPath(); g.moveTo(bx - s * 0.02, by); g.lineTo(bx - s * 0.04, by - s * 0.08); g.lineTo(bx + s * 0.02, by - s * 0.01); g.fill();
-      }
-      // canine skull and wide open fanged jaws lunging right
+      // snapping lower hinged jaw
       g.beginPath();
-      g.moveTo(s * 0.08, -s * 0.09); g.lineTo(s * 0.42, -s * 0.06); g.lineTo(s * 0.22, s * 0.03); g.closePath(); g.fill();
-      g.beginPath();
-      g.moveTo(s * 0.14, s * 0.02); g.lineTo(s * 0.39, s * 0.13); g.lineTo(s * 0.18, s * 0.1); g.closePath(); g.fill();
-      // ears swept back
-      g.beginPath(); g.moveTo(s * 0.08, -s * 0.08); g.lineTo(-s * 0.03, -s * 0.2); g.lineTo(s * 0.15, -s * 0.09); g.fill();
-      // lunging forelegs & hind legs
-      g.lineWidth = s * 0.03;
-      g.beginPath(); g.moveTo(s * 0.14, s * 0.07); g.lineTo(s * 0.34, s * 0.24); g.lineTo(s * 0.46, s * 0.34); g.stroke();
-      g.beginPath(); g.moveTo(-s * 0.26, s * 0.12); g.lineTo(-s * 0.44, s * 0.28); g.lineTo(-s * 0.52, s * 0.38); g.stroke();
-      // glowing red eye
-      g.fillStyle = 'rgba(255,45,20,0.85)';
-      g.beginPath(); g.ellipse(s * 0.21, -s * 0.035, s * 0.032, s * 0.018, -0.2, 0, 7); g.fill();
+      g.moveTo(-s * 0.16, s * 0.1 + snap);
+      g.lineTo(s * 0.16, s * 0.1 + snap);
+      g.lineTo(0, s * 0.34 + snap);
+      g.closePath(); g.fill();
+      // blazing white-bone fangs
+      g.fillStyle = 'rgba(245,236,218,0.95)';
+      [-0.12, -0.06, 0, 0.06, 0.12].forEach(fx => {
+        g.beginPath(); g.moveTo(fx * s - s * 0.018, s * 0.05); g.lineTo(fx * s, s * 0.145); g.lineTo(fx * s + s * 0.018, s * 0.05); g.fill();
+      });
+      // blazing neon-red predator eyes
+      g.fillStyle = 'rgba(255,48,24,0.98)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.ellipse(d * s * 0.11, -s * 0.08, s * 0.05, s * 0.025, d * -0.22, 0, 7); g.fill();
+      });
+      g.fillStyle = 'rgba(255,215,130,0.95)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.arc(d * s * 0.105, -s * 0.08, s * 0.013, 0, 7); g.fill();
+      });
+      // reaching front foreclaws slamming the edges
+      g.strokeStyle = 'rgba(10,0,0,0.96)'; g.lineWidth = s * 0.032;
+      [-1, 1].forEach(d => {
+        g.beginPath();
+        g.moveTo(d * s * 0.28, s * 0.52);
+        g.lineTo(d * s * 0.2, s * 0.22);
+        g.stroke();
+      });
     },
     powerline(g, s, k) {
       // snapped utility cable + crackling high-voltage lightning forks

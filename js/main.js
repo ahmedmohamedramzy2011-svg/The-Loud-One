@@ -2967,6 +2967,7 @@
     if (fastone) fastone.reset();
     if (hazards && hazards.reset) hazards.reset();
     if (entitiesV285 && entitiesV285.endJumpscare) entitiesV285.endJumpscare(camera);
+    if (typeof endClassicJumpscare === 'function') endClassicJumpscare();
     if (entitiesV285 && entitiesV285.reset) entitiesV285.reset();
     resetEasterEggs();
     gameTime = 0;
@@ -3488,6 +3489,169 @@
     updateCoopTeamHUD();
   }
 
+  const _classicCamDir = new THREE.Vector3();
+  let _classicJumpscare = null;
+  function startClassicJumpscare(cause) {
+    if (cause !== 'siren' && cause !== 'fastone' && cause !== 'sneaky' && cause !== 'moth' &&
+        cause !== 'tenant' && cause !== 'silent' && cause !== 'exposure') {
+      _classicJumpscare = null;
+      return false;
+    }
+    camera.getWorldDirection(_classicCamDir);
+    const len = Math.hypot(_classicCamDir.x, _classicCamDir.z) || 1;
+    const dx = _classicCamDir.x / len, dz = _classicCamDir.z / len;
+    const faceYaw = Math.atan2(-dx, -dz);
+    const camX = camera.position.x, camY = camera.position.y, camZ = camera.position.z;
+    const baseY = player && player.pos ? player.pos.y : 0;
+    const startFov = typeof camera.fov === 'number' ? camera.fov : S.fov;
+    let target = null;
+
+    if (cause === 'fastone' && fastone && fastone.root) {
+      fastone.clearHighlight && fastone.clearHighlight();
+      if (fastone.clones) fastone.clones.forEach(c => { if (c && c.g) c.g.visible = false; });
+      fastone.root.visible = true;
+      fastone.root.position.set(camX + dx * 2.3, baseY, camZ + dz * 2.3);
+      fastone.root.rotation.set(0, faceYaw, 0);
+      if (fastone.body) fastone.body.rotation.set(0, 0, 0);
+      target = fastone;
+    } else if (cause === 'sneaky' && sneaky && sneaky.root) {
+      sneaky.root.visible = true;
+      sneaky.root.position.set(camX + dx * 1.8, baseY, camZ + dz * 1.8);
+      sneaky.root.lookAt(camX, baseY, camZ);
+      if (sneaky.eyes) sneaky.eyes.forEach(e => { e.scale.y = 1.05; });
+      target = sneaky;
+    } else if (cause === 'moth' && moths && moths.moths && moths.moths.length) {
+      const m = moths.moths[0];
+      target = { m, wasActive: m.active, wasVisible: m.g.visible };
+      moths.root.visible = true;
+      m.active = true;
+      m.g.visible = true;
+      m.g.position.set(camX + dx * 1.65, camY - 2.15, camZ + dz * 1.65);
+      m.g.rotation.set(0, faceYaw, 0);
+    } else if (cause === 'exposure') {
+      const exEl = $('exposure');
+      if (exEl) exEl.style.opacity = '0.9';
+    }
+
+    _classicJumpscare = {
+      cause,
+      t: 0,
+      dx,
+      dz,
+      faceYaw,
+      camX,
+      camY,
+      camZ,
+      baseY,
+      startFov,
+      target,
+    };
+    return true;
+  }
+
+  function updateClassicJumpscare(dt) {
+    const j = _classicJumpscare;
+    if (!j || !camera) return false;
+    j.t += dt;
+    const lunge = 1 - Math.pow(1 - Math.min(1, j.t / 0.19), 3);
+    const jx = j.camX + (Math.random() - 0.5) * 0.12;
+    const jy = j.camY + (Math.random() - 0.5) * 0.09;
+    const jz = j.camZ + (Math.random() - 0.5) * 0.12;
+
+    if (j.cause === 'fastone' && j.target && j.target.root) {
+      const f = j.target;
+      const dist = 2.3 - lunge * 1.42;
+      f.root.position.set(j.camX + j.dx * dist, j.baseY + lunge * 0.42, j.camZ + j.dz * dist);
+      f.root.rotation.y = j.faceYaw + Math.sin(j.t * 36) * 0.09;
+      if (f.head) {
+        f.head.rotation.z = Math.sin(j.t * 32) * 0.18;
+        f.head.rotation.x = Math.cos(j.t * 28) * 0.12 - 0.1;
+      }
+      if (f.jaw) f.jaw.rotation.x = 0.45 + Math.abs(Math.sin(j.t * 38)) * 0.48;
+      if (f.legs) {
+        f.legs.forEach((l, li) => {
+          l.hip.rotation.x = -0.85 + Math.sin(j.t * 44 + li * 1.6) * 0.42;
+          l.knee.rotation.x = 0.65 + Math.cos(j.t * 44 + li) * 0.35;
+        });
+      }
+      camera.position.set(jx, jy, jz);
+      camera.lookAt(f.root.position.x, f.root.position.y + 0.78, f.root.position.z);
+    } else if (j.cause === 'sneaky' && j.target && j.target.root) {
+      const sk = j.target;
+      const dist = 1.8 - lunge * 1.1;
+      sk.root.position.set(j.camX + j.dx * dist, j.baseY, j.camZ + j.dz * dist);
+      sk.root.lookAt(j.camX, j.baseY, j.camZ);
+      sk.root.rotation.z = Math.sin(j.t * 36) * 0.22;
+      if (sk.eyes) sk.eyes.forEach(e => { e.scale.y = 1.0 + Math.sin(j.t * 30) * 0.22; });
+      camera.position.set(jx, jy, jz);
+      camera.lookAt(sk.root.position.x, j.baseY + 1.94, sk.root.position.z);
+    } else if (j.cause === 'moth' && j.target && j.target.m) {
+      const m = j.target.m;
+      const dist = 1.65 - lunge * 1.02;
+      m.g.position.set(j.camX + j.dx * dist, j.camY - 2.18, j.camZ + j.dz * dist);
+      m.g.rotation.y = j.faceYaw + Math.sin(j.t * 32) * 0.1;
+      m.head.rotation.z = Math.sin(j.t * 42) * 0.35;
+      if (m.wings) {
+        for (let wi = 0; wi < m.wings.length; wi++) {
+          const w = m.wings[wi];
+          w.mesh.rotation.y = w.side * (0.9 + Math.sin(j.t * 54 + w.side) * 0.72);
+        }
+      }
+      camera.position.set(jx, jy, jz);
+      camera.lookAt(m.g.position.x, j.camY + 0.08, m.g.position.z);
+    } else {
+      // tenant, silent, exposure: sharp directional shock shake + camera-burn snap
+      if (j.cause === 'exposure') {
+        const exEl = $('exposure');
+        if (exEl) exEl.style.opacity = String(Math.max(0, 0.9 - j.t * 3.2));
+      }
+      const snap = Math.max(0, 1 - j.t / 0.45);
+      const rollDir = j.cause === 'tenant' ? Math.sin(j.t * 42) * 0.22 : Math.sin(j.t * 28) * 0.12;
+      camera.position.set(
+        j.camX + (Math.random() - 0.5) * (0.16 * snap + 0.04),
+        Math.max(0.28, j.camY - Math.max(0, j.t - 0.28) * 1.15),
+        j.camZ + (Math.random() - 0.5) * (0.16 * snap + 0.04)
+      );
+      camera.rotation.z = rollDir * snap + Math.max(0, (j.t - 0.25) / 1.1) * 0.95;
+      camera.rotation.x = player.pitch * (1 - Math.min(1, j.t / 0.8)) - 0.15 * lunge;
+    }
+
+    if (typeof camera.fov === 'number' && typeof camera.updateProjectionMatrix === 'function') {
+      const wantFov = Math.max(48, j.startFov - lunge * 16);
+      if (Math.abs(camera.fov - wantFov) > 0.1) {
+        camera.fov = wantFov;
+        camera.updateProjectionMatrix();
+      }
+    }
+    return true;
+  }
+
+  function endClassicJumpscare() {
+    const j = _classicJumpscare;
+    if (!j) return;
+    if (camera && typeof j.startFov === 'number' && typeof camera.fov === 'number' && typeof camera.updateProjectionMatrix === 'function') {
+      if (Math.abs(camera.fov - j.startFov) > 0.05) {
+        camera.fov = j.startFov;
+        camera.updateProjectionMatrix();
+      }
+    }
+    if (j.cause === 'fastone' && fastone) {
+      fastone.reset && fastone.reset();
+    } else if (j.cause === 'sneaky' && sneaky && sneaky.root) {
+      sneaky.root.rotation.z = 0;
+      sneaky.root.visible = false;
+    } else if (j.cause === 'moth' && j.target && j.target.m) {
+      const m = j.target.m;
+      m.g.visible = false;
+      m.active = j.target.wasActive;
+      m.head.rotation.z = 0;
+    } else if (j.cause === 'exposure') {
+      const exEl = $('exposure');
+      if (exEl) exEl.style.opacity = '0';
+    }
+    _classicJumpscare = null;
+  }
+
   function dieBy(cause) {
     if (cause === 'tenant') _invState.tenantThreat = false;
     if (cause === 'silent') _invState.silentWarned = false;
@@ -3525,8 +3689,9 @@
     A.playMusic(null, 0.5);
     startDeathSound();
     A.playJumpscareSting && A.playJumpscareSting(cause);
-    if ((!Net || !Net.isCoop()) && entitiesV285 && entitiesV285.triggerJumpscare) {
-      entitiesV285.triggerJumpscare(cause, camera, player);
+    if (!Net || !Net.isCoop()) {
+      const handledV285 = !!(entitiesV285 && entitiesV285.triggerJumpscare && entitiesV285.triggerJumpscare(cause, camera, player));
+      if (!handledV285) startClassicJumpscare(cause);
     }
     A.setMothFlutter(0);
   }
@@ -3563,8 +3728,10 @@
       siren.glowOverride = 1;
       siren.speedNow = 0;
       siren.yaw = Math.atan2(player.pos.x - siren.pos.x, player.pos.z - siren.pos.z);
+      startClassicJumpscare('siren');
     }
     startDeathSound();
+    A.playJumpscareSting && A.playJumpscareSting('siren');
     A.playMusic(null, 0.5);
   }
   const _dieMat = new THREE.Matrix4(), _dieQuat = new THREE.Quaternion(), _dieUp = new THREE.Vector3(0, 1, 0);
@@ -3575,6 +3742,10 @@
     if (dieCause !== 'siren' || (Net && Net.isCoop())) {
       if ((!Net || !Net.isCoop()) && entitiesV285 && entitiesV285._jumpscare && entitiesV285.updateJumpscare) {
         entitiesV285.updateJumpscare(dt, camera, player);
+        if (dieT > P.end && state === 'dying') finishDeath();
+        return;
+      }
+      if ((!Net || !Net.isCoop()) && _classicJumpscare && updateClassicJumpscare(dt)) {
         if (dieT > P.end && state === 'dying') finishDeath();
         return;
       }
@@ -3590,10 +3761,18 @@
     siren.update(dt, null, dieT);
     const hp = siren.headWorldPos();
     const cam = camera;
-    cam.position.set(player.pos.x + (Math.random() - 0.5) * 0.15, 1.4 + Math.min(1, dieT) * 0.6, player.pos.z + (Math.random() - 0.5) * 0.15);
+    const lunge = 1 - Math.pow(1 - Math.min(1, dieT / 0.22), 3);
+    cam.position.set(player.pos.x + (Math.random() - 0.5) * 0.2, 1.45 + Math.min(1, dieT) * 0.68, player.pos.z + (Math.random() - 0.5) * 0.2);
     _dieMat.lookAt(cam.position, hp, _dieUp);
     _dieQuat.setFromRotationMatrix(_dieMat);
-    cam.quaternion.slerp(_dieQuat, Math.min(1, dt * 6));
+    cam.quaternion.slerp(_dieQuat, Math.min(1, dt * 8));
+    if (_classicJumpscare && _classicJumpscare.cause === 'siren' && typeof cam.fov === 'number' && typeof cam.updateProjectionMatrix === 'function') {
+      const wantFov = Math.max(48, _classicJumpscare.startFov - lunge * 16);
+      if (Math.abs(cam.fov - wantFov) > 0.1) {
+        cam.fov = wantFov;
+        cam.updateProjectionMatrix();
+      }
+    }
     if (dieT > P.end && state === 'dying') finishDeath();
   }
   function enterSpectate(targetId) {
@@ -3733,6 +3912,7 @@
     {
       if (state !== 'dying') return;
       if (entitiesV285 && entitiesV285.endJumpscare) entitiesV285.endJumpscare(camera);
+      endClassicJumpscare();
       if (Net && Net.isCoop()) {
         if (Net.isHost()) checkMatchOver();
         if (coopTeamWiped) {
