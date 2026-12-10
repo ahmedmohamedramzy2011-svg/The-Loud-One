@@ -1238,6 +1238,7 @@ body.still #bars label, body.still #health-num, body.still .hide-text {
 .ent-card {
   display: grid;
   grid-template-columns: 118px 1fr;
+  align-items: start;
   gap: 14px;
   padding: 12px;
   background: rgba(12, 12, 12, 0.65);
@@ -1253,7 +1254,9 @@ body.still #bars label, body.still #health-num, body.still .hide-text {
 .ent-sketch-wrap {
   position: relative;
   width: 118px;
-  min-height: 154px;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  align-self: start;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1264,7 +1267,9 @@ body.still #bars label, body.still #health-num, body.still .hide-text {
 }
 .ent-sketch {
   width: 100%;
-  height: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  object-fit: contain;
   display: block;
 }
 .ent-sketch-wrap.locked {
@@ -1443,7 +1448,8 @@ body.still #bars label, body.still #health-num, body.still .hide-text {
   }
   .ent-sketch-wrap {
     width: 112px;
-    min-height: 140px;
+    height: auto;
+    aspect-ratio: 3 / 4;
   }
   .ent-tooltip {
     left: 0;

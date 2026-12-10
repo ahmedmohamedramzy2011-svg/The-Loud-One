@@ -2295,8 +2295,8 @@
         sketchWrap.className = 'ent-sketch-wrap';
         const canvas = document.createElement('canvas');
         canvas.className = 'ent-sketch';
-        canvas.width = 132;
-        canvas.height = 176;
+        canvas.width = 192;
+        canvas.height = 255;
         if (LO.renderEntitySketch) LO.renderEntitySketch(entry.id, canvas);
         sketchWrap.appendChild(canvas);
 
