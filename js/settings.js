@@ -33,11 +33,12 @@ window.LO = window.LO || {};
     discoveredEntities: {},
     investigatedEntities: {},
     // playable version
-    gameVersion: '2.8.4',
-    autoLatest: '2.8.4',
+    gameVersion: '2.8.5',
+    autoLatest: '2.8.5',
   }, PRESETS.medium);
 
   const VERSIONS = [
+    { id: '2.8.5', label: 'v2.8.5', era: '5 New Entities (Trailhound, Mimic, Timber Mimic, Root-Snare, Carrion Flock) & 5 Easter eggs' },
     { id: '2.8.4', label: 'v2.8.4', era: 'Revamped Multiplayer browser, Public/Private rooms, 3-strike chat filter & Bestiary' },
     { id: '2.8.3', label: 'v2.8.3', era: 'Location reverb, unified Multiplayer, 3D proximity voice & text chat' },
     { id: '2.8.2', label: 'v2.8.2', era: 'Co-op disconnect/spectate fixes & synchronized Sneaky/Fast One waves' },
@@ -135,6 +136,7 @@ window.LO = window.LO || {};
       perfOpt276: v >= 20706,
       fallDamage: v >= 20800,
       reverb: v >= 20803,
+      v285: v >= 20805,
     };
   }
 
@@ -149,7 +151,7 @@ window.LO = window.LO || {};
       Object.assign(S, parsed);
     }
   } catch (e) { /* storage unavailable — defaults are fine */ }
-  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === loadedAuto)) {
+  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === loadedAuto)) {
     S.gameVersion = LATEST_VER;
     S.autoLatest = LATEST_VER;
   }
@@ -182,7 +184,7 @@ window.LO = window.LO || {};
   delete S.autoKickThreshold;
   delete S.autoKickBlocklist;
 
-  const ENTITY_ORDER = ['siren', 'tenant', 'silent', 'moth', 'sneaky', 'exposure', 'fastone'];
+  const ENTITY_ORDER = ['siren', 'tenant', 'silent', 'moth', 'sneaky', 'exposure', 'fastone', 'trailhound', 'mimic', 'timber', 'rootsnare', 'crowflock'];
   const ENTITY_CODEX = [
     {
       id: 'siren',
@@ -302,6 +304,91 @@ window.LO = window.LO || {};
       ],
       lore: 'A spiked crimson hound that patrols outside Hollow Creek’s fenced boundary before slamming straight through wooden barricades. That shattering breach grants a brief adrenaline surge and roughly 6 seconds to sprint toward a blue-lit locker or dumpster and latch the door with [E] before it sweeps the block.',
       loreInspirations: 'Inspired by A-60 from Rooms & Doors (Roblox) and Rush / Ambush from DOORS (LSPLASH, Roblox), pairing audio telegraphs with locker-dive survival.',
+    },
+    {
+      id: 'trailhound',
+      num: '08',
+      name: 'THE TRAILHOUND',
+      code: 'PHENOMENON-246',
+      threat: 'SCENT-LOCK TRACKER',
+      lockedTooltip: 'Origin: Town streets & forest clearings — locks onto fresh footprints to punish backtracking.',
+      investigationGoal: 'Outlast a scent-lock window without backtracking, or scare it off near Siren Head.',
+      summary: 'A gaunt ribbed quadrupod with an elongated horned skull that periodically locks onto your recent breadcrumb trail. Retracing your steps while its scent-lock is active invites a sudden flank strike.',
+      tips: [
+        'When wet sniffing bursts and a "DO NOT BACKTRACK" alert trigger, push forward or cut sideways across new ground.',
+        'It hunts only in periodic windows (~12 seconds) rather than chasing non-stop.',
+        'Siren Head outranks it: if Siren Head closes nearby, the Trailhound panics and bolts into the treeline.',
+      ],
+      lore: 'A skeletal canine scavenger adapted to ambush investigators who double back down familiar alleys. Once Phenomenon-246 locks onto fresh bootprints, only pushing into unwalked streets—or crossing beneath Siren Head’s territorial radius—breaks the hunt.',
+      loreInspirations: 'Original Loud One anti-looping stalker built to keep routes dynamic alongside Siren Head’s acoustic stealth.',
+    },
+    {
+      id: 'mimic',
+      num: '09',
+      name: 'THE MIMIC',
+      code: 'PHENOMENON-255',
+      threat: 'PARANOIA DECOY',
+      lockedTooltip: 'Origin: Unlit corners & fog-veiled streets — imitates footsteps, flashlight switches, and familiar voices.',
+      investigationGoal: 'Expose and dispel a lurking Mimic with your direct gaze or flashlight beam.',
+      summary: 'A pale blank-faced stalker lurking just outside your light cone. It mimics gravel footsteps, flashlight clicks, and even distorted teammate callsigns or dispatch lures to bait investigators out of cover.',
+      tips: [
+        'Always double-check lone footsteps, unexplained light clicks, or weird voice callouts before walking blind around a corner.',
+        'Shine your flashlight or focus your direct sightline onto the decoy from afar to dissolve its disguise.',
+        'Stay vigilant in Co-op — never blindly sprint toward an unverified teammate voice in heavy fog.',
+      ],
+      lore: 'Phenomenon-255 survives on hesitation and squad confusion, replaying stolen acoustic fragments—bootsteps, switch clicks, and chopped callsigns—from just past visibility. Caught squarely in direct sight and beam light at medium range, the illusion collapses like frayed magnetic tape.',
+      loreInspirations: 'Inspired by Trevor Henderson’s mimic folklore, Skinwalker urban legends, and paranoid co-op audio horror.',
+    },
+    {
+      id: 'timber',
+      num: '10',
+      name: 'THE TIMBER MIMIC',
+      code: 'FALSE PINE',
+      threat: 'ARBOREAL AMBUSH',
+      lockedTooltip: 'Origin: Off-trail pine groves — indistinguishable from dark woodland trunks until loud noise splits its bark.',
+      investigationGoal: 'Freeze an awakened False Pine with sustained eye contact until it returns dormant.',
+      summary: 'A hollowed conifer ambush predator rooted along the Woodland Perimeter Ring. Loud sprints or noise blasts split open its bark seams, sending crooked branch-limbs creeping forward whenever your back is turned.',
+      tips: [
+        'Walk softly off-trail in the outer woods so dormant False Pines stay asleep.',
+        'If a trunk splits with glowing eye slits and crackling bark, lock eyes on it — it freezes solid while watched.',
+        'Hold your gaze for a couple of seconds to force the creature back into dormancy before backing away.',
+      ],
+      lore: 'Anchored among Hollow Creek’s ancient pines, the Timber Mimic mimics ringed evergreens down to the crown. Shockwaves from sprinting or thrown debris crack its chest plates open, initiating a predator game of freeze-tag under the forest canopy.',
+      loreInspirations: 'Inspired by Weeping Angels, Eyestalk-style arboreal anomalies, and the dark-woodland Watchers mythos.',
+    },
+    {
+      id: 'rootsnare',
+      num: '11',
+      name: 'THE ROOT-SNARE',
+      code: 'HOLLOW STALKER',
+      threat: 'TERRITORIAL TRAP',
+      lockedTooltip: 'Origin: Woodland dirt trails — coiled subterranean thorns erupting beneath careless boots.',
+      investigationGoal: 'Disarm a thorny root patch from safety by tossing a rock [G] onto it.',
+      summary: 'Dense mats of blackened briar-roots embedded flush along the Woodland Ring trails. Stepping directly onto a patch snaps barbed tendrils upward, pinning your ankles in place and slashing your legs.',
+      tips: [
+        'Keep your flashlight angled slightly downward when jogging along outer dirt trails.',
+        'If caught in the thorns, mash [Space] repeatedly to rip free faster while keeping noise low.',
+        'Toss a rock with [G] directly onto a suspicious root ring to spring and disarm it from afar.',
+      ],
+      lore: 'Subterranean tendrils seeded throughout Hollow Creek’s outer logging paths, waiting for heavy bootfalls above wet leaf litter. Once sprung, the thorns coil shut around an intruder’s ankles until forced open by desperation or triggered prematurely by heavy stone.',
+      loreInspirations: 'Directly inspired by Snare from DOORS (by LSPLASH, Roblox), adapted to Hollow Creek’s overgrown forest trails.',
+    },
+    {
+      id: 'crowflock',
+      num: '12',
+      name: 'THE CARRION FLOCK',
+      code: 'WRAITH CROWS',
+      threat: 'OPTIC / ACOUSTIC ALARM',
+      lockedTooltip: 'Origin: Woodland Ring clearings — crimson-eyed roosts erupting when startled by noise or harsh light.',
+      investigationGoal: 'Slip cleanly past an active Wraith Crow roost while crouching stealthily.',
+      summary: 'Swarms of soot-feathered, glowing-eyed crows perched around forest clearings. Sprinting, loud stomps, or shining a prolonged beam across the roost triggers an explosive screech dive that scratches you, jams your camera with heavy static, and beacons Siren Head.',
+      tips: [
+        'Crouch with [C] or [Ctrl] and click off [F] when creeping close to red-eyed birds in the woods.',
+        'If they begin hopping and cawing warnings, freeze immediately and cut your flashlight.',
+        'Startling the flock blinds your viewfinder briefly and sends a massive 70m noise spike straight to Siren Head.',
+      ],
+      lore: 'Mutated carrion birds nesting outside the town fences, acting as living perimeter tripwires for Hollow Creek’s apex predator. Those who crawl quietly in the dark glide right beneath their crimson stare—while careless light or thunderous steps bring wings, static, and Siren Head crashing down.',
+      loreInspirations: 'Original Hollow Creek woodland hazard inspired by Bloodborne/Hunt: Showdown crow alarms and found-footage signal interference.',
     },
   ];
   const VALID_ENTITY_SET = new Set(ENTITY_ORDER);

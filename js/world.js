@@ -2128,6 +2128,119 @@
         tape.position.set(tp.x, 1.055, tp.z); tape.rotation.y = F.yawFront();
         add(tape);
         W.fixedEvidence.push({ id: 'tape', name: 'Sheriff\'s security tape', pos: new THREE.Vector3(tp.x, 1.09, tp.z), maxDist: 4, found: false, margin: 0.6 });
+        W.sheriffPos = new THREE.Vector3(b.cx, 0, b.cz);
+
+        // Easter Egg #1: Interactive "Do Not Pick Up" Dispatch Radio on east end of Sheriff's desk
+        {
+          const rp = F.point(da + 0.86, -hd + t + 0.90);
+          const rg = new THREE.Group();
+          rg.userData.keepDynamic = true;
+          const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.18, 0.28), mat({ color: 0x1e2124, roughness: 0.65, metalness: 0.35 }));
+          chassis.position.y = 0.09;
+          const grille = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.11), mat({ color: 0x101214, roughness: 0.9 }));
+          grille.position.set(-0.07, 0.095, 0.142);
+          const dial = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.06), new THREE.MeshBasicMaterial({ color: 0x264b33 }));
+          dial.position.set(0.11, 0.11, 0.142);
+          const ledMat = new THREE.MeshBasicMaterial({ color: 0x661111 });
+          const led = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), ledMat);
+          led.position.set(0.14, 0.055, 0.144);
+          const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.009, 0.44, 5), M.pole);
+          ant.position.set(-0.16, 0.36, -0.08);
+          ant.rotation.z = 0.08;
+          rg.add(chassis, grille, dial, led, ant);
+          rg.position.set(rp.x, 1.045, rp.z);
+          rg.rotation.y = F.yawFront();
+          W.root.add(rg);
+          W.sheriffRadio = {
+            group: rg,
+            ledMat,
+            dialMat: dial.material,
+            pos: new THREE.Vector3(rp.x, 1.15, rp.z),
+            baseY: 0.14,
+            interactCount: 0,
+            used: false,
+            playing: false,
+          };
+        }
+
+        // Easter Egg #2: Dynamic Missing Poster on the Sheriff HQ back-office bulletin board
+        {
+          const posterCanvas = document.createElement('canvas');
+          posterCanvas.width = 256;
+          posterCanvas.height = 320;
+          const posterTex = new THREE.CanvasTexture(posterCanvas);
+          const drawPoster = (stalked) => {
+            const pg = posterCanvas.getContext('2d');
+            pg.fillStyle = stalked ? '#dcd3be' : '#e6decb';
+            pg.fillRect(0, 0, 256, 320);
+            pg.strokeStyle = '#2a221c';
+            pg.lineWidth = 4;
+            pg.strokeRect(8, 8, 240, 304);
+            pg.fillStyle = stalked ? '#991512' : '#1f1a17';
+            pg.font = 'bold 26px Arial';
+            pg.textAlign = 'center';
+            pg.fillText(stalked ? 'HAVE YOU SEEN' : 'MISSING', 128, 42);
+            if (stalked) {
+              pg.font = 'bold 22px Arial';
+              pg.fillText('YOURSELF?', 128, 68);
+            } else {
+              pg.font = 'bold 14px Courier New';
+              pg.fillText('HOLLOW CREEK PD', 128, 64);
+            }
+            pg.fillStyle = '#181818';
+            pg.fillRect(42, 82, 172, 162);
+            if (stalked) {
+              // Towering Siren Head looming directly over tiny investigator silhouette
+              pg.strokeStyle = '#c8c0ae';
+              pg.lineWidth = 3;
+              pg.beginPath();
+              pg.moveTo(128, 96); pg.lineTo(128, 178);
+              pg.moveTo(116, 128); pg.lineTo(100, 178);
+              pg.moveTo(140, 128); pg.lineTo(156, 178);
+              pg.moveTo(121, 178); pg.lineTo(114, 224);
+              pg.moveTo(135, 178); pg.lineTo(142, 224);
+              pg.stroke();
+              pg.fillStyle = '#d4ccb8';
+              pg.fillRect(114, 96, 28, 11);
+              pg.fillStyle = '#a41d1a';
+              pg.beginPath(); pg.arc(128, 226, 7, 0, Math.PI * 2); pg.fill();
+              pg.fillRect(123, 232, 10, 12);
+              pg.fillStyle = '#7e1210';
+              pg.font = 'bold 15px Courier New';
+              pg.fillText('IT FOLLOWS THE FILM', 128, 274);
+              pg.fillText('DO NOT TURN AROUND', 128, 296);
+            } else {
+              pg.fillStyle = '#cfc8b8';
+              pg.beginPath(); pg.arc(128, 134, 22, 0, Math.PI * 2); pg.fill();
+              pg.beginPath(); pg.arc(128, 210, 44, Math.PI, Math.PI * 2); pg.fill();
+              pg.fillStyle = '#1d1815';
+              pg.font = 'bold 14px Courier New';
+              pg.fillText('LAST SEEN NEAR', 128, 272);
+              pg.fillText('COUNTY ROUTE 9', 128, 294);
+            }
+            posterTex.needsUpdate = true;
+          };
+          drawPoster(false);
+          const pbPos = F.point(3.4, 0.4 - 0.165);
+          const pmMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(0.46, 0.60),
+            new THREE.MeshLambertMaterial({ map: posterTex })
+          );
+          pmMesh.position.set(pbPos.x, 1.75, pbPos.z);
+          pmMesh.rotation.y = F.yawBack();
+          pmMesh.userData.keepDynamic = true;
+          W.root.add(pmMesh);
+          W.corkboardPoster = {
+            mesh: pmMesh,
+            stalked: false,
+            setStalked(on) {
+              const flag = !!on;
+              if (this.stalked === flag) return;
+              this.stalked = flag;
+              drawPoster(flag);
+            },
+          };
+        }
       }
       flushDeco(b.deco, b.group);
       curB = null;
@@ -3276,6 +3389,7 @@
       if (shadows) sg.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       W.root.add(sg);
     }
+    W.gateZone = { x: -1.0, z: -E, radius: 10.5, radioPos: new THREE.Vector3(-1.0, 1.2, -E - 4.0) };
     collider(-8.2, 6.2, -E - 2.2, -E + 0.6, 2.6);
     // welcome sign beside the south road (2:1 reflective highway signboard on twin steel posts)
     {
@@ -5013,6 +5127,43 @@
         });
         const lp = new THREE.Vector3(0, 15, 3.9).applyEuler(tg.rotation).add(tg.position);
         W.evidence.push({ id: 'tower', name: 'Handprint on the water tower', pos: lp, maxDist: 34, found: false, margin: 2 });
+
+        // Easter Egg #4: Rooftop Signal Flicker — Water Tower aircraft warning beacon
+        const apexPos = new THREE.Vector3(-0.18, 20.62, 0).applyEuler(tg.rotation).add(tg.position);
+        W.waterTowerPos = apexPos.clone();
+        const beaconGroup = new THREE.Group();
+        beaconGroup.userData.keepDynamic = true;
+        const bMast = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.55, 6), M.iron);
+        bMast.position.y = 0.25;
+        const bMat = new THREE.MeshBasicMaterial({ color: 0x3b0806 });
+        const bBulb = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), bMat);
+        bBulb.position.y = 0.60;
+        const bGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: glowTex('rgba(255,48,38,0.85)'),
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        }));
+        bGlow.position.y = 0.60;
+        bGlow.scale.set(3.2, 3.2, 1);
+        bGlow.visible = false;
+        const bLight = new THREE.PointLight(0xff241c, 0, 52, 1.6);
+        bLight.position.y = 0.72;
+        beaconGroup.add(bMast, bBulb, bGlow, bLight);
+        beaconGroup.position.copy(apexPos);
+        W.root.add(beaconGroup);
+        W.waterTowerBeacon = {
+          group: beaconGroup,
+          pos: beaconGroup.position,
+          lit: false,
+          setLit(on) {
+            this.lit = !!on;
+            bMat.color.setHex(on ? 0xff3b30 : 0x3b0806);
+            bGlow.visible = !!on;
+            bGlow.material.opacity = on ? 0.92 : 0;
+            bLight.intensity = on ? 3.2 : 0;
+          },
+        };
       }
       // 7. optional forest evidence — wrecked ranger truck & claw-scarred pole in the North Woodland Ring
       if (!LO.ver || LO.ver().forestRing) {

@@ -75,6 +75,36 @@
       'Heavy landings draw Siren Head toward the sound',
       'Watch for wind rush and take the stairs down',
     ] },
+    trailhound: { name: 'THE TRAILHOUND', label: 'PHENOMENON-246', tips: [
+      'Ribbed quadruped that locks onto fresh footprints',
+      'Triggers periodic scent-locks rather than nonstop chases',
+      'Do not backtrack while "DO NOT BACKTRACK" is active',
+      'Bolts away into the forest if Siren Head gets close',
+    ] },
+    mimic: { name: 'THE MIMIC', label: 'PHENOMENON-255', tips: [
+      'Pale, blank-faced stalker lurking just past visibility',
+      'Fakes bootsteps, flashlight clicks & teammate voices',
+      'Never sprint blindly toward unverified voices in fog',
+      'Shine your beam and stare straight at it to banish it',
+    ] },
+    timber: { name: 'THE TIMBER MIMIC', label: 'FALSE PINE', tips: [
+      'Dormant conifer in the outer woods outside the fence',
+      'Loud noise or sprinting splits open its bark chest',
+      'Advances rapidly whenever your back is turned',
+      'Lock eyes on it to freeze and force it dormant again',
+    ] },
+    rootsnare: { name: 'THE ROOT-SNARE', label: 'HOLLOW STALKER', tips: [
+      'Blackened thorny root mats hidden along dirt trails',
+      'Stepping in pins your ankles & slashes 18 HP',
+      'Mash [Space] repeatedly to rip free faster',
+      'Toss a rock [G] onto the roots to spring them safely',
+    ] },
+    crowflock: { name: 'CARRION FLOCK', label: 'WRAITH CROWS', tips: [
+      'Crimson-eyed crows perched in Woodland clearings',
+      'Sprinting or prolonged beams trigger a screech dive',
+      'Startling them jams camera optics & pings Siren Head',
+      'Crouch with [C] and cut [F] to slip cleanly past',
+    ] },
   };
   LO.DEATH_ENTRIES = ENTRIES;
 
@@ -379,6 +409,79 @@
       g.fillStyle = '#1f5b99'; g.font = `24px ${HAND}`; g.fillText('take stairs', w * 0.14, h * 0.19);
       g.fillStyle = '#333'; g.font = `22px ${HAND}`; g.fillText('>2.5m hurts!', w * 0.57, h * 0.57);
       g.restore();
+    },
+    trailhound(g, w, h) {
+      const cx = w * 0.5;
+      // Skeletal hound profile + spine + ribs + horns
+      pencil(g, [[w * 0.24, h * 0.44], [w * 0.66, h * 0.42], [w * 0.78, h * 0.34], [w * 0.88, h * 0.38], [w * 0.76, h * 0.46]], 3, 2.5);
+      pencil(g, [[w * 0.72, h * 0.35], [w * 0.64, h * 0.22]], 3, 2);
+      pencil(g, [[w * 0.76, h * 0.35], [w * 0.70, h * 0.20]], 3, 2);
+      for (let i = 0; i < 5; i++) {
+        const rx = w * (0.34 + i * 0.065);
+        pencil(g, [[rx, h * 0.43], [rx - 8, h * 0.56], [rx + 6, h * 0.60]], 2, 2);
+      }
+      pencil(g, [[w * 0.28, h * 0.44], [w * 0.20, h * 0.68], [w * 0.24, h * 0.84]], 3);
+      pencil(g, [[w * 0.62, h * 0.43], [w * 0.66, h * 0.68], [w * 0.60, h * 0.84]], 3);
+      pencil(g, [[w * 0.24, h * 0.44], [w * 0.11, h * 0.36]], 2, 2);
+      // trailing bootprints
+      g.save();
+      g.strokeStyle = '#9e1c16'; g.lineWidth = 2.5;
+      ellipse(g, cx * 0.6, h * 0.90, 14, 7, 2);
+      ellipse(g, cx * 0.95, h * 0.90, 14, 7, 2);
+      g.restore();
+    },
+    mimic(g, w, h) {
+      const cx = w * 0.5;
+      ellipse(g, cx + 10, h * 0.25, 36, 48, 3);
+      ellipse(g, cx + 2, h * 0.23, 4, 4, 2);
+      ellipse(g, cx + 24, h * 0.24, 4, 4, 2);
+      pencil(g, [[cx - 26, h * 0.36], [cx + 28, h * 0.36], [cx + 42, h * 0.90], [cx - 42, h * 0.90]], 3, 3, true);
+      pencil(g, [[cx - 26, h * 0.38], [cx - 66, h * 0.68], [cx - 72, h * 0.86]], 3);
+      pencil(g, [[cx + 28, h * 0.38], [cx + 68, h * 0.68], [cx + 76, h * 0.88]], 3);
+      hatch(g, cx - 26, h * 0.42, cx + 26, h * 0.82, 42, 1.3);
+      // radio wave arcs beside head
+      for (let i = 0; i < 3; i++) {
+        pencil(g, [[cx - 48 - i * 14, h * 0.20], [cx - 56 - i * 14, h * 0.25], [cx - 48 - i * 14, h * 0.30]], 2, 1.5);
+      }
+    },
+    timber(g, w, h) {
+      const cx = w * 0.5;
+      // Split pine tree trunk with glaring center slit + branch claws
+      pencil(g, [[cx - 22, h * 0.94], [cx - 16, h * 0.34], [cx + 16, h * 0.34], [cx + 22, h * 0.94]], 3, 2.5, true);
+      pencil(g, [[cx, h * 0.08], [cx - 88, h * 0.34], [cx + 88, h * 0.34]], 3, 3, true);
+      pencil(g, [[cx, h * 0.22], [cx - 102, h * 0.50], [cx + 102, h * 0.50]], 3, 3, true);
+      // open bark eye slit
+      g.save();
+      g.strokeStyle = '#9e1c16'; g.lineWidth = 3;
+      ellipse(g, cx - 10, h * 0.58, 9, 4, 2);
+      ellipse(g, cx + 10, h * 0.58, 9, 4, 2);
+      g.restore();
+      pencil(g, [[cx - 18, h * 0.56], [cx - 74, h * 0.72], [cx - 86, h * 0.82]], 3, 2);
+      pencil(g, [[cx + 18, h * 0.56], [cx + 74, h * 0.72], [cx + 86, h * 0.82]], 3, 2);
+    },
+    rootsnare(g, w, h) {
+      const cx = w * 0.5, cy = h * 0.66;
+      ellipse(g, cx, cy, 130, 44, 3);
+      ellipse(g, cx, cy, 90, 28, 2);
+      for (let i = 0; i < 8; i++) {
+        const x = cx - 108 + i * 31;
+        pencil(g, [[x, cy], [x + (i < 4 ? -12 : 12), cy - 95 - (i % 3) * 26], [x + (i < 4 ? 14 : -14), cy - 6]], 2, 2);
+      }
+      hatch(g, cx - 100, cy - 18, cx + 100, cy + 28, 35, 0.2);
+    },
+    crowflock(g, w, h) {
+      const drawCrow = (bx, by, sc) => {
+        ellipse(g, bx, by, 26 * sc, 15 * sc, 2);
+        ellipse(g, bx + 24 * sc, by - 14 * sc, 12 * sc, 11 * sc, 2);
+        pencil(g, [[bx + 34 * sc, by - 15 * sc], [bx + 54 * sc, by - 11 * sc], [bx + 34 * sc, by - 7 * sc]], 2, 1.5);
+        pencil(g, [[bx - 12 * sc, by - 6 * sc], [bx - 64 * sc, by - 46 * sc], [bx - 42 * sc, by + 6 * sc]], 2, 2);
+        g.save(); g.strokeStyle = '#9e1c16'; g.lineWidth = 3;
+        ellipse(g, bx + 27 * sc, by - 15 * sc, 3, 3, 2);
+        g.restore();
+      };
+      drawCrow(w * 0.34, h * 0.34, 0.9);
+      drawCrow(w * 0.62, h * 0.48, 1.05);
+      drawCrow(w * 0.44, h * 0.72, 0.85);
     },
   };
 
@@ -755,6 +858,107 @@
       }
       caption(g, W, H, T < 3.6 ? 'OPEN ROOF EDGE — STOP!' : 'TAKE THE STAIRS DOWN');
     },
+    trailhound(g, W, H, T) {
+      g.fillStyle = '#141715'; g.fillRect(0, H * 0.74, W, H);
+      // glowing bootprints to the left, runner sprinting forward right
+      for (let i = 0; i < 4; i++) {
+        g.fillStyle = 'rgba(255,140,60,0.4)';
+        g.fillRect(W * 0.16 + i * 26, H * 0.76, 10, 4);
+      }
+      const goForward = T >= 2.0;
+      const px = goForward ? Math.min(W * 0.85, W * 0.5 + (T - 2) * 28) : W * 0.45 - Math.sin(T * 4) * 14;
+      fig(g, px, H * 0.74, 1);
+      if (!goForward) {
+        g.strokeStyle = '#d4aa6a'; g.lineWidth = 3;
+        g.beginPath(); g.ellipse(W * 0.20, H * 0.65, 22, 10, 0, 0, Math.PI * 2); g.stroke();
+      }
+      caption(g, W, H, goForward ? 'KEEP MOVING FORWARD' : 'DO NOT BACKTRACK');
+    },
+    mimic(g, W, H, T) {
+      const revealed = T >= 3.2;
+      g.fillStyle = '#111417'; g.fillRect(0, 0, W, H);
+      // flashlight beam cone
+      if (revealed) {
+        g.fillStyle = 'rgba(255,245,195,0.22)';
+        g.beginPath(); g.moveTo(W * 0.18, H * 0.62); g.lineTo(W * 0.82, H * 0.30); g.lineTo(W * 0.82, H * 0.82); g.fill();
+      }
+      fig(g, W * 0.18, H * 0.72, 1);
+      if (!revealed || ((T * 10) | 0) % 2 === 0) {
+        g.fillStyle = '#9aa0a6';
+        g.beginPath(); g.ellipse(W * 0.74, H * 0.50, 9, 13, 0.2, 0, Math.PI * 2); g.fill();
+        g.fillStyle = '#181a1e';
+        g.fillRect(W * 0.70, H * 0.56, 16, 40);
+      }
+      caption(g, W, H, revealed ? 'FLASH BEAM TO DISPEL DECOY' : '...FALSE FOOTSTEPS AHEAD...');
+    },
+    timber(g, W, H, T) {
+      g.fillStyle = '#0e130f'; g.fillRect(0, H * 0.74, W, H);
+      const looking = T >= 2.8;
+      // tree monster
+      const tx = looking ? W * 0.74 : W * 0.85 - T * 24;
+      g.fillStyle = '#2b2016'; g.fillRect(tx - 8, H * 0.38, 16, H * 0.36);
+      g.fillStyle = '#152518';
+      g.beginPath(); g.moveTo(tx, H * 0.16); g.lineTo(tx - 24, H * 0.44); g.lineTo(tx + 24, H * 0.44); g.fill();
+      g.fillStyle = '#ffaa44'; g.fillRect(tx - 5, H * 0.48, 3, 2); g.fillRect(tx + 2, H * 0.48, 3, 2);
+      fig(g, W * 0.24, H * 0.74, 1);
+      if (looking) {
+        g.strokeStyle = '#ffdf88'; g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(W * 0.26, H * 0.53); g.lineTo(tx - 10, H * 0.48); g.stroke();
+      }
+      caption(g, W, H, looking ? 'KEEP WATCHING TO FREEZE IT' : 'NEVER TURN YOUR BACK');
+    },
+    rootsnare(g, W, H, T) {
+      g.fillStyle = '#15120e'; g.fillRect(0, H * 0.72, W, H);
+      g.fillStyle = '#382218'; g.fillRect(W * 0.56, H * 0.70, 48, 8);
+      if (T > 2.2) {
+        // tossed rock hits early!
+        g.fillStyle = '#999488';
+        const rk = Math.min(1, (T - 2.2) / 1.2);
+        g.beginPath(); g.arc(W * 0.22 + rk * W * 0.41, H * 0.58 + Math.sin(rk * Math.PI) * -28, 4, 0, Math.PI * 2); g.fill();
+      }
+      if (T > 3.4) {
+        g.strokeStyle = '#733024'; g.lineWidth = 3;
+        for (let i = 0; i < 4; i++) {
+          g.beginPath(); g.moveTo(W * 0.58 + i * 12, H * 0.72); g.lineTo(W * 0.56 + i * 13, H * 0.52); g.stroke();
+        }
+      }
+      fig(g, W * 0.22, H * 0.72, 1);
+      caption(g, W, H, T > 3.4 ? 'ROCK DISARMED ROOT-SNARE' : 'PRESS [G] OR WATCH THE TRAIL');
+    },
+    crowflock(g, W, H, T) {
+      const crouch = T >= 2.8;
+      g.fillStyle = '#0e1114'; g.fillRect(0, H * 0.74, W, H);
+      for (let i = 0; i < 3; i++) {
+        g.fillStyle = '#101216'; g.fillRect(W * 0.62 + i * 18, H * 0.68, 10, 7);
+        g.fillStyle = '#ff2820'; g.fillRect(W * 0.65 + i * 18, H * 0.69, 2, 2);
+      }
+      fig(g, W * 0.20 + T * 18, H * (crouch ? 0.78 : 0.74), crouch ? 0.72 : 1);
+      caption(g, W, H, crouch ? 'CROUCH [C] & CUT LIGHT TO PASS' : 'FLASHLIGHT STARTLES THE FLOCK');
+    },
+    archive(g, W, H, T, cause) {
+      // Easter Egg #5: Hollow Creek Municipal Archive SMPTE / Classified Tape Card
+      const cols = ['#b8b8b8', '#b8b824', '#24b8b8', '#24b824', '#b824b8', '#b82424', '#2424b8'];
+      const bw = W / cols.length;
+      for (let i = 0; i < cols.length; i++) {
+        g.fillStyle = cols[i];
+        g.fillRect(i * bw, 0, bw + 1, H * 0.24);
+      }
+      g.fillStyle = '#0c0d10';
+      g.fillRect(0, H * 0.24, W, H * 0.76);
+      g.strokeStyle = '#99221d'; g.lineWidth = 2;
+      g.strokeRect(14, H * 0.28, W - 28, H * 0.64);
+      g.fillStyle = '#e8e2d0'; g.font = 'bold 14px Courier New, monospace'; g.textAlign = 'center';
+      g.fillText('HOLLOW CREEK MUNICIPAL ARCHIVE', W / 2, H * 0.37);
+      g.fillStyle = '#ff4b3e'; g.font = 'bold 16px Courier New, monospace';
+      g.fillText('CASE FILE #04 — UNCONTAINED', W / 2, H * 0.48);
+      g.fillStyle = '#b4b8b0'; g.font = '12px Courier New, monospace';
+      const entry = ENTRIES[cause] || ENTRIES.siren;
+      g.fillText('SUBJECT: ' + entry.name, W / 2, H * 0.59);
+      g.fillText('CLASS: ' + entry.label, W / 2, H * 0.67);
+      g.fillStyle = (Math.floor(T * 2) % 2 === 0) ? '#d6be68' : '#786b3a';
+      g.fillText('[V] OR CLICK TV TO SWAP REEL', W / 2, H * 0.81);
+      g.textAlign = 'left';
+    },
   };
 
   // ============================================================
@@ -800,6 +1004,9 @@
     plate.position.set(0, 0.5, 0.181); tv.add(plate);
     tv.position.set(0.8, 1.22, -0.58); tv.rotation.y = -0.26;
     scene.add(tv);
+    this.tvTargets = [body, bezel, screen, panel, plateBox, plate];
+    this.archiveMode = false;
+    this.swapFlash = 0;
 
     // notebook: the cover flips open to reveal a sketch (inside of cover) and tips (right page)
     const book = this.book = new THREE.Group();
@@ -831,24 +1038,53 @@
     const glow = this.glow = new THREE.PointLight(0x9fb6ff, 1.2, 4, 2);
     glow.position.set(0.45, 1.25, 0.2); scene.add(glow);
     this.t = 0;
+    this._raycaster = new THREE.Raycaster();
+    this._ndc = new THREE.Vector2();
   }
   LO.DeathRoom = DeathRoom;
+
+  DeathRoom.prototype._renderLabelPlate = function (text) {
+    const g = this.labelCanvas.getContext('2d');
+    g.fillStyle = this.archiveMode ? '#1e1616' : '#e8e6de'; g.fillRect(0, 0, 512, 96);
+    g.fillStyle = this.archiveMode ? '#ff6a5c' : '#111'; g.textAlign = 'center';
+    let fs = 54; g.font = `bold ${fs}px Arial`;
+    while (g.measureText(text).width > 470 && fs > 18) { fs -= 2; g.font = `bold ${fs}px Arial`; }
+    g.fillText(text, 256, 48 + fs * 0.36);
+    this.labelTex.needsUpdate = true;
+  };
+
+  DeathRoom.prototype.toggleArchiveTape = function () {
+    this.archiveMode = !this.archiveMode;
+    this.swapFlash = 0.25;
+    const E = ENTRIES[this.cause] || ENTRIES.siren;
+    this._renderLabelPlate(this.archiveMode ? 'CASE FILE #04 — UNCONTAINED' : E.label);
+    LO.audio && LO.audio.easterVhsSwap && LO.audio.easterVhsSwap(this.archiveMode);
+    return this.archiveMode;
+  };
+
+  DeathRoom.prototype.handleClick = function (ndcX, ndcY) {
+    if (!this._raycaster || !this.tvTargets) return false;
+    this._ndc.set(ndcX, ndcY);
+    this._raycaster.setFromCamera(this._ndc, this.camera);
+    const hits = this._raycaster.intersectObjects(this.tvTargets, false);
+    if (hits && hits.length > 0) {
+      this.toggleArchiveTape();
+      return true;
+    }
+    return false;
+  };
 
   DeathRoom.prototype.show = function (cause) {
     this.cause = ENTRIES[cause] ? cause : 'siren';
     const E = ENTRIES[this.cause];
     this.t = 0;
+    this.archiveMode = false;
+    this.swapFlash = 0;
     this.coverPivot.rotation.z = 0;
     // name plate
-    let g = this.labelCanvas.getContext('2d');
-    g.fillStyle = '#e8e6de'; g.fillRect(0, 0, 512, 96);
-    g.fillStyle = '#111'; g.textAlign = 'center';
-    let fs = 54; g.font = `bold ${fs}px Arial`;
-    while (g.measureText(E.label).width > 470 && fs > 20) { fs -= 2; g.font = `bold ${fs}px Arial`; }
-    g.fillText(E.label, 256, 48 + fs * 0.36);
-    this.labelTex.needsUpdate = true;
+    this._renderLabelPlate(E.label);
     // sketch page (inside the cover)
-    g = this.sketchCanvas.getContext('2d');
+    let g = this.sketchCanvas.getContext('2d');
     paper(g, 512, 680);
     g.strokeStyle = 'rgba(25,25,25,0.95)'; g.lineWidth = 4; g.lineCap = 'round';
     g.save(); g.translate(26, 60); (SKETCH[this.cause] || SKETCH.siren)(g, 460, 560); g.restore();
@@ -917,25 +1153,29 @@
     this.coverPivot.rotation.z = (1 - Math.pow(1 - o, 3)) * Math.PI * 0.995;
     // TV picture: static, then the tape (with VHS wear)
     const g = this.tapeCanvas.getContext('2d'), W = 320, H = 240;
+    if (this.swapFlash > 0) this.swapFlash = Math.max(0, this.swapFlash - dt);
     if (t < TV_ON) {
       // the set is still off: a dead black screen with a faint reflection
       g.fillStyle = '#050606'; g.fillRect(0, 0, W, H);
       const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, 'rgba(255,255,255,0.05)'); gr.addColorStop(0.5, 'rgba(255,255,255,0)');
       g.fillStyle = gr; g.fillRect(0, 0, W, H);
       this.glow.intensity = 0;
-    } else if (t < TAPE || Math.random() < 0.012) {
+    } else if (t < TAPE || this.swapFlash > 0 || Math.random() < 0.012) {
       // switched on: a white flash that settles into static
-      const flash = Math.max(0, 1 - (t - TV_ON) / 0.25);
+      const flash = this.swapFlash > 0 ? this.swapFlash * 2 : Math.max(0, 1 - (t - TV_ON) / 0.25);
       const id = this.staticImg || (this.staticImg = g.createImageData(W, H));
       const d = id.data;
       for (let i = 0; i < d.length; i += 4) { const v = (Math.random() * 255) | 0; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
       g.putImageData(id, 0, 0);
-      if (flash > 0) { g.fillStyle = `rgba(255,255,255,${flash})`; g.fillRect(0, 0, W, H); }
+      if (flash > 0) { g.fillStyle = `rgba(255,255,255,${Math.min(1, flash)})`; g.fillRect(0, 0, W, H); }
       this.glow.color.set(0xb0b8c8); this.glow.intensity = 0.9 + Math.random() * 0.6 + flash * 2;
     } else {
       const T = Math.max(0, t - TAPE) % 8;
       g.fillStyle = '#181a1c'; g.fillRect(0, 0, W, H);
-      try { TAPES[this.cause](g, W, H, T); } catch (e) { /* drawing errors shouldn't break the menu */ }
+      try {
+        if (this.archiveMode) TAPES.archive(g, W, H, T, this.cause);
+        else TAPES[this.cause](g, W, H, T);
+      } catch (e) { /* drawing errors shouldn't break the menu */ }
       // VHS overlay
       for (let y = 0; y < H; y += 3) { g.fillStyle = 'rgba(0,0,0,0.22)'; g.fillRect(0, y, W, 1); }
       const band = ((t * 40) % (H + 40)) - 20;

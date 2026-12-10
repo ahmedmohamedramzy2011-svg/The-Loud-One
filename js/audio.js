@@ -2293,4 +2293,309 @@
       o.connect(bp); bp.connect(g); g.connect(dest); o.start(st); o.stop(st + 0.32);
     }
   };
+
+  // ---------- v2.8.5 Entities & Easter Egg Procedural Audio ----------
+  A.trailhoundCue = function (pos) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime, dest = hazardBus(pos, 8);
+    // 3 wet sniffing bursts + sharp claw-on-gravel scrape
+    for (let i = 0; i < 3; i++) {
+      const st = t + i * 0.14;
+      const n = noiseSrc(false, false);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(520 + i * 110, st); bp.frequency.exponentialRampToValueAtTime(980, st + 0.08);
+      bp.Q.value = 2.8;
+      const g = ctx.createGain(); env(g, st, 0.01, 0.26, 0.08, 0.0001);
+      n.connect(bp); bp.connect(g); g.connect(dest); n.start(st); n.stop(st + 0.11);
+    }
+    const gr = noiseSrc(false, false);
+    const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 2400; hp.Q.value = 1.6;
+    const gg = ctx.createGain(); env(gg, t + 0.42, 0.01, 0.22, 0.18, 0.0001);
+    gr.connect(hp); hp.connect(gg); gg.connect(dest); gr.start(t + 0.42); gr.stop(t + 0.65);
+  };
+
+  A.trailhoundAttack = function () {
+    if (!ctx) return;
+    const t = ctx.currentTime, dest = sfxBus;
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(68, t + 0.36);
+    const bp = ctx.createBiquadFilter(); bp.type = 'lowpass'; bp.frequency.value = 950;
+    const g = ctx.createGain(); env(g, t, 0.008, 0.48, 0.34, 0.0001);
+    o.connect(bp); bp.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.38);
+    const snap = noiseSrc(false, false);
+    const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 1850; hp.Q.value = 1.2;
+    const sg = ctx.createGain(); env(sg, t + 0.04, 0.002, 0.45, 0.09, 0.0001);
+    snap.connect(hp); hp.connect(sg); sg.connect(dest); snap.start(t + 0.04); snap.stop(t + 0.15);
+  };
+
+  A.trailhoundFlee = function (pos) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime, dest = hazardBus(pos, 10);
+    // panicked downward canine yelp + crashing undergrowth
+    const o = ctx.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(760, t); o.frequency.exponentialRampToValueAtTime(240, t + 0.38);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 2.0;
+    const g = ctx.createGain(); env(g, t, 0.01, 0.36, 0.38, 0.0001);
+    o.connect(bp); bp.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.42);
+    const brush = noiseSrc(false, false);
+    const lpf = ctx.createBiquadFilter(); lpf.type = 'lowpass'; lpf.frequency.value = 1600;
+    const bg = ctx.createGain(); env(bg, t + 0.1, 0.03, 0.25, 0.5, 0.0001);
+    brush.connect(lpf); lpf.connect(bg); bg.connect(dest); brush.start(t + 0.1); brush.stop(t + 0.68);
+  };
+
+  A.mimicDecoy = function (pos, kind) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime, dest = hazardBus(pos, 9);
+    if (kind === 'click') {
+      [0, 0.075].forEach((off, idx) => {
+        const o = ctx.createOscillator(); o.type = 'square';
+        o.frequency.setValueAtTime(idx ? 1680 : 2150, t + off);
+        const g = ctx.createGain(); env(g, t + off, 0.001, 0.18, 0.028, 0.0001);
+        o.connect(g); g.connect(dest); o.start(t + off); o.stop(t + off + 0.035);
+      });
+      return;
+    }
+    if (kind === 'voice') {
+      // hollow uncanny modulated formant hum + static breath
+      const o = ctx.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(290, t); o.frequency.linearRampToValueAtTime(215, t + 0.35);
+      o.frequency.linearRampToValueAtTime(255, t + 0.62);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 920; bp.Q.value = 3.8;
+      const g = ctx.createGain(); env(g, t, 0.06, 0.24, 0.62, 0.0001);
+      o.connect(bp); bp.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.72);
+      const n = noiseSrc(false, false);
+      const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 2600; hp.Q.value = 2.0;
+      const ng = ctx.createGain(); env(ng, t, 0.05, 0.11, 0.55, 0.0001);
+      n.connect(hp); hp.connect(ng); ng.connect(dest); n.start(t); n.stop(t + 0.65);
+      return;
+    }
+    // fake gravel footsteps
+    [0, 0.34, 0.68].forEach((off, idx) => {
+      const n = noiseSrc(false, false);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 820 + idx * 90; bp.Q.value = 1.4;
+      const g = ctx.createGain(); env(g, t + off, 0.006, 0.24, 0.11, 0.0001);
+      n.connect(bp); bp.connect(g); g.connect(dest); n.start(t + off); n.stop(t + off + 0.14);
+    });
+  };
+
+  A.mimicScreech = function (pos) {
+    if (!ctx) return;
+    const t = ctx.currentTime, dest = pos ? hazardBus(pos, 7) : sfxBus;
+    [520, 775, 1180].forEach((f, idx) => {
+      const o = ctx.createOscillator(); o.type = idx === 1 ? 'sawtooth' : 'square';
+      o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.56, t + 0.35);
+      const g = ctx.createGain(); env(g, t, 0.004, 0.16, 0.34, 0.0001);
+      o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.38);
+    });
+  };
+
+  A.mimicVanish = function (pos) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime, dest = hazardBus(pos, 8);
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(420, t); o.frequency.exponentialRampToValueAtTime(75, t + 0.32);
+    const g = ctx.createGain(); env(g, t, 0.01, 0.22, 0.3, 0.0001);
+    o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.35);
+  };
+
+  A.timberCrack = function (pos) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime, dest = hazardBus(pos, 10);
+    const cr = noiseSrc(false, false);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1650; bp.Q.value = 1.9;
+    const cg = ctx.createGain(); env(cg, t, 0.003, 0.42, 0.14, 0.0001);
+    cr.connect(bp); bp.connect(cg); cg.connect(dest); cr.start(t); cr.stop(t + 0.18);
+    const groan = ctx.createOscillator(); groan.type = 'sawtooth';
+    groan.frequency.setValueAtTime(86, t); groan.frequency.linearRampToValueAtTime(118, t + 0.18); groan.frequency.exponentialRampToValueAtTime(56, t + 0.52);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+    const gg = ctx.createGain(); env(gg, t + 0.02, 0.04, 0.32, 0.48, 0.0001);
+    groan.connect(lp); lp.connect(gg); gg.connect(dest); groan.start(t + 0.02); groan.stop(t + 0.56);
+  };
+
+  A.timberStep = function (pos) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime, dest = hazardBus(pos, 9);
+    const o = ctx.createOscillator(); o.type = 'triangle';
+    o.frequency.setValueAtTime(112, t); o.frequency.exponentialRampToValueAtTime(52, t + 0.12);
+    const g = ctx.createGain(); env(g, t, 0.004, 0.24, 0.11, 0.0001);
+    o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.14);
+  };
+
+  A.timberStrike = function () {
+    if (!ctx) return;
+    const t = ctx.currentTime, dest = sfxBus;
+    const n = noiseSrc(false, false);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 980; bp.Q.value = 1.2;
+    const g = ctx.createGain(); env(g, t, 0.004, 0.52, 0.22, 0.0001);
+    n.connect(bp); bp.connect(g); g.connect(dest); n.start(t); n.stop(t + 0.26);
+  };
+
+  A.rootSnareSnap = function (pos) {
+    if (!ctx) return;
+    const t = ctx.currentTime, dest = hazardBus(pos, 7);
+    const whip = ctx.createOscillator(); whip.type = 'sawtooth';
+    whip.frequency.setValueAtTime(560, t); whip.frequency.exponentialRampToValueAtTime(110, t + 0.18);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 740; bp.Q.value = 1.6;
+    const wg = ctx.createGain(); env(wg, t, 0.003, 0.42, 0.19, 0.0001);
+    whip.connect(bp); bp.connect(wg); wg.connect(dest); whip.start(t); whip.stop(t + 0.22);
+    const brush = noiseSrc(false, false);
+    const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 1900;
+    const bg = ctx.createGain(); env(bg, t + 0.02, 0.005, 0.34, 0.14, 0.0001);
+    brush.connect(hp); hp.connect(bg); bg.connect(dest); brush.start(t + 0.02); brush.stop(t + 0.19);
+  };
+
+  A.rootSnareFree = function () {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const n = noiseSrc(false, false);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400;
+    const g = ctx.createGain(); env(g, t, 0.005, 0.2, 0.1, 0.0001);
+    n.connect(bp); bp.connect(g); g.connect(sfxBus); n.start(t); n.stop(t + 0.13);
+  };
+
+  A.crowWarn = function (pos) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime, dest = hazardBus(pos, 9);
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(740, t); o.frequency.exponentialRampToValueAtTime(480, t + 0.17);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1350; bp.Q.value = 3.2;
+    const g = ctx.createGain(); env(g, t, 0.012, 0.2, 0.16, 0.0001);
+    o.connect(bp); bp.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.2);
+  };
+
+  A.crowScreech = function (pos) {
+    if (!ctx) return;
+    const t = ctx.currentTime, dest = hazardBus(pos, 10);
+    [0, 0.07, 0.16, 0.25].forEach((off, idx) => {
+      const o = ctx.createOscillator(); o.type = 'sawtooth';
+      const f = 820 + idx * 140;
+      o.frequency.setValueAtTime(f, t + off); o.frequency.exponentialRampToValueAtTime(f * 0.58, t + off + 0.22);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1600; bp.Q.value = 2.6;
+      const g = ctx.createGain(); env(g, t + off, 0.008, 0.34, 0.2, 0.0001);
+      o.connect(bp); bp.connect(g); g.connect(dest); o.start(t + off); o.stop(t + off + 0.24);
+    });
+    for (let i = 0; i < 4; i++) {
+      const st = t + i * 0.09;
+      const n = noiseSrc(false, false);
+      const lp = ctx.createBiquadFilter(); lp.type = 'bandpass'; lp.frequency.value = 950;
+      const g = ctx.createGain(); env(g, st, 0.01, 0.26, 0.08, 0.0001);
+      n.connect(lp); lp.connect(g); g.connect(dest); n.start(st); n.stop(st + 0.11);
+    }
+  };
+
+  A.easterSheriffRadio = function (seed, leftCount, pos, onDone) {
+    if (!ctx) { if (onDone) onDone(); return; }
+    const t = ctx.currentTime, dest = pos ? hazardBus(pos, 7) : voiceBus;
+    // Relay click + AM squelch + number-station tones encoding seed
+    const n = noiseSrc(false, false);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 1.6;
+    const ng = ctx.createGain(); env(ng, t, 0.01, 0.28, 0.28, 0.0001);
+    n.connect(bp); bp.connect(ng); ng.connect(dest); n.start(t); n.stop(t + 0.32);
+
+    const digits = String(Math.abs(seed | 0)).slice(-4).padStart(4, '0');
+    for (let i = 0; i < digits.length; i++) {
+      const st = t + 0.24 + i * 0.15;
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(520 + (parseInt(digits[i], 10) || 0) * 65, st);
+      const g = ctx.createGain(); env(g, st, 0.008, 0.16, 0.11, 0.0001);
+      o.connect(g); g.connect(dest); o.start(st); o.stop(st + 0.13);
+    }
+    const evPhrase = leftCount <= 0 ? 'all evidence verified' : (leftCount === 1 ? '1 evidence file remaining' : `${leftCount} evidence files remaining`);
+    const spaced = digits.split('').join(' ');
+    const line = `Dispatch relay... sector ${spaced}... ${evPhrase}... do not pick up this handset again.`;
+    setTimeout(() => {
+      A.say('radio', line, { urgent: true, pos: pos || null, panner: null });
+      if (onDone) onDone();
+    }, 850);
+  };
+
+  let gateRadioNodes = null;
+  A.startGateRadio = function (pos) {
+    if (!ctx || A.still || gateRadioNodes) return;
+    const t = ctx.currentTime;
+    const masterG = ctx.createGain();
+    masterG.gain.setValueAtTime(0.0001, t);
+    masterG.gain.linearRampToValueAtTime(0.18, t + 4.0);
+    const amFilter = ctx.createBiquadFilter(); amFilter.type = 'bandpass'; amFilter.frequency.value = 1150; amFilter.Q.value = 1.4;
+    const dest = pos ? hazardBus(pos, 10) : worldBus;
+    masterG.connect(amFilter); amFilter.connect(dest);
+
+    const hiss = noiseSrc(true, false);
+    const hg = ctx.createGain(); hg.gain.value = 0.25;
+    hiss.connect(hg); hg.connect(masterG);
+    hiss.start(t);
+
+    // Lo-fi 1980s warm AM chord loop (Dm9 -> C6 -> Bbmaj7 -> A7)
+    const chords = [
+      [146.83, 220.0, 261.63, 329.63],
+      [130.81, 196.0, 220.0, 261.63],
+      [116.54, 174.61, 220.0, 293.66],
+      [110.0, 164.81, 207.65, 261.63],
+    ];
+    let step = 0, alive = true;
+    const oscs = [];
+    const playChord = () => {
+      if (!alive || !ctx) return;
+      const now = ctx.currentTime;
+      const ch = chords[step % chords.length];
+      step++;
+      ch.forEach(f => {
+        const o = ctx.createOscillator(); o.type = 'sawtooth';
+        o.frequency.setValueAtTime(f, now);
+        o.detune.setValueAtTime((Math.random() - 0.5) * 14, now);
+        const og = ctx.createGain(); env(og, now, 0.25, 0.14, 1.85, 0.0001);
+        o.connect(og); og.connect(masterG);
+        o.start(now); o.stop(now + 2.2);
+        oscs.push(o);
+      });
+    };
+    playChord();
+    const timer = setInterval(playChord, 2100);
+    gateRadioNodes = {
+      stop(abrupt) {
+        alive = false;
+        clearInterval(timer);
+        if (ctx) {
+          const now = ctx.currentTime;
+          try { hiss.stop(now + (abrupt ? 0.02 : 0.4)); } catch (e) {}
+          masterG.gain.cancelScheduledValues(now);
+          masterG.gain.linearRampToValueAtTime(0.0001, now + (abrupt ? 0.03 : 0.45));
+          if (abrupt) {
+            const clk = ctx.createOscillator(); clk.type = 'square'; clk.frequency.setValueAtTime(980, now);
+            const cg = ctx.createGain(); env(cg, now, 0.001, 0.24, 0.025, 0.0001);
+            clk.connect(cg); cg.connect(sfxBus); clk.start(now); clk.stop(now + 0.03);
+          }
+        }
+        gateRadioNodes = null;
+      },
+    };
+  };
+
+  A.stopGateRadio = function (abrupt) {
+    if (gateRadioNodes) gateRadioNodes.stop(!!abrupt);
+  };
+
+  A.easterMorseBlink = function (pos) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime, dest = pos ? hazardBus(pos, 18) : worldBus;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(1240, t);
+    const g = ctx.createGain(); env(g, t, 0.003, 0.11, 0.09, 0.0001);
+    o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.11);
+  };
+
+  A.easterVhsSwap = function (toArchive) {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // VCR solenoid clunk
+    const clunk = noiseSrc(false, false);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 540; bp.Q.value = 1.8;
+    const cg = ctx.createGain(); env(cg, t, 0.002, 0.35, 0.07, 0.0001);
+    clunk.connect(bp); bp.connect(cg); cg.connect(sfxBus); clunk.start(t); clunk.stop(t + 0.09);
+    // 1kHz or 750Hz CRT deck tone
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(toArchive ? 1000 : 720, t + 0.07);
+    const og = ctx.createGain(); env(og, t + 0.07, 0.01, 0.18, 0.2, 0.0001);
+    o.connect(og); og.connect(sfxBus); o.start(t + 0.07); o.stop(t + 0.3);
+  };
 })();

@@ -120,6 +120,10 @@
     this.dizzy = 0;
     this.dizzyT = 0;
     this.trapSlowTimer = 0;
+    this.rootPinTimer = 0;
+    this.rootPinMax = 2.6;
+    this.crowStaticTimer = 0;
+    this.posHistory = [{ x: spawn.x, z: spawn.z, t: 0 }];
     this.hasMap = false;
     this.mapOpen = false;
     this.adminFrozen = false;
@@ -249,6 +253,8 @@
     this.adrenalineCooldown = Math.max(0, (this.adrenalineCooldown || 0) - dt);
     this.windedTimer = Math.max(0, (this.windedTimer || 0) - dt);
     this.trapSlowTimer = Math.max(0, (this.trapSlowTimer || 0) - dt);
+    this.rootPinTimer = Math.max(0, (this.rootPinTimer || 0) - dt);
+    this.crowStaticTimer = Math.max(0, (this.crowStaticTimer || 0) - dt);
     const windedMult = this.windedTimer > 2.0 ? 0 : (this.windedTimer > 0 ? 0.5 : 1);
     if (this.dizzy > 0) {
       this.dizzy = Math.max(0, this.dizzy - dt * 0.22);
@@ -368,6 +374,7 @@
       let speed = (wantCrouch ? 1.6 : sprinting ? sprintSpeed : 3.3) * (sprinting ? 1 : Math.max(0.5, analog)) * speedMult;
       if (this.cameraUp) speed *= 0.6;
       if (this.trapSlowTimer > 0) speed *= 0.28;
+      if (this.rootPinTimer > 0) speed *= 0.08;
       const sinY = Math.sin(this.yaw), cosY = Math.cos(this.yaw);
       let mx = -sinY * fwd + cosY * str, mz = -cosY * fwd - sinY * str;
       const ml = Math.hypot(mx, mz) || 1;
@@ -393,8 +400,16 @@
           this.vel.z += (mz * speed * (moving ? 1 : 0) - this.vel.z) * Math.min(1, accel * dt);
         }
 
-        // jump
-        if (!this.adminFrozen && k.Space && this.onGround && (adm.infStamina || this.stamina > 12) && !wantCrouch) {
+        // Root-Snare struggle vs normal jump
+        if (this.rootPinTimer > 0 && !this.adminFrozen) {
+          if (k.Space) {
+            k.Space = false;
+            this.rootPinTimer = Math.max(0, this.rootPinTimer - 0.65);
+            this.shake = Math.max(this.shake, 0.16);
+            this.spike = Math.max(this.spike, 4.5);
+            LO.audio.rootSnareFree && LO.audio.rootSnareFree();
+          }
+        } else if (!this.adminFrozen && k.Space && this.onGround && (adm.infStamina || this.stamina > 12) && !wantCrouch) {
           this.vel.y = adm.superJump ? 8.8 : 4.6; this.onGround = false;
           this.fallPeakY = this.pos.y;
           if (!adm.infStamina) this.stamina -= 12;
@@ -483,6 +498,14 @@
       this.bob = this.onGround ? Math.sin(this.stepPhase * Math.PI) * Math.min(1, hspeed / 4) : 0;
       this.moving = hspeed > 0.5;
       this.sprinting = sprinting && hspeed > 3;
+
+      if (this.posHistory) {
+        const lastH = this.posHistory[this.posHistory.length - 1];
+        if (!lastH || Math.hypot(this.pos.x - lastH.x, this.pos.z - lastH.z) >= 0.9) {
+          this.posHistory.push({ x: this.pos.x, z: this.pos.z, t: time || 0 });
+          if (this.posHistory.length > 44) this.posHistory.shift();
+        }
+      }
     }
 
     // ---------- battery ----------
@@ -569,9 +592,11 @@
     this.prompt = '';
     if (this.hidden) this.prompt = '<kbd>E</kbd>Leave hiding spot';
     else if (!this.mapOpen) {
+      const sr = this.nearestSheriffRadio();
       const wm = this.nearestWallMap();
       const sp = this.nearestHideSpot();
       if (wm) this.prompt = '<kbd>E</kbd>Take Town Map';
+      else if (sr) this.prompt = sr.interactCount > 0 ? `<kbd>E</kbd>Do Not Pick Up (${sr.interactCount}/3)` : '<kbd>E</kbd>Inspect Dispatch Radio';
       else if (sp) this.prompt = sp._occupiedBy ? 'Someone is hiding inside...' : (sp.lockedUntil > performance.now() / 1000 ? 'Something is moving inside...' : `<kbd>E</kbd>Hide in ${sp.type}`);
     }
 
@@ -868,6 +893,19 @@
     return facing > 0.35 ? wm : null;
   };
 
+  Player.prototype.nearestSheriffRadio = function () {
+    if (LO.ver && !LO.ver().v285) return null;
+    const sr = this.world && this.world.sheriffRadio;
+    if (!sr || sr.used || sr.playing || this.hidden) return null;
+    if (Math.abs((sr.baseY !== undefined ? sr.baseY : 0.14) - this.pos.y) > 1.8) return null;
+    const dx = sr.pos.x - this.pos.x, dz = sr.pos.z - this.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 2.65) return null;
+    _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
+    return facing > 0.32 ? sr : null;
+  };
+
   Player.prototype.toggleMap = function (force) {
     if (LO.ver && !LO.ver().townMap) return;
     if (!this.hasMap) {
@@ -942,6 +980,11 @@
       const s = this.hidden;
       this.hidden = null;
       this.startHideAnim(s, 'out');
+      return;
+    }
+    const sr = this.nearestSheriffRadio();
+    if (sr) {
+      this.onSheriffRadioUse && this.onSheriffRadioUse(sr);
       return;
     }
     const wm = this.nearestWallMap();

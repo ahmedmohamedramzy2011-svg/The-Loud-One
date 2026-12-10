@@ -1,0 +1,1159 @@
+// ============================================================
+//  THE LOUD ONE — v2.8.5 Entities
+//  1. The Trailhound (Phenomenon-246)  — Episodic Anti-Backtracking Stalker
+//     * Flees immediately into the forest if Siren Head gets close
+//  2. The Mimic (Phenomenon-255)       — Audio & Co-op Paranoia Decoy
+//  3. The Timber Mimic (False Pine)    — Weeping-Angel Woodland Predator
+//  4. The Root-Snare (Hollow Stalker)  — DOORS-style Trail Thorn Trap
+//  5. The Carrion Flock (Wraith Crows) — Stealth Roost / Static & Siren Alarm
+// ============================================================
+window.LO = window.LO || {};
+
+(function () {
+  const V3 = THREE.Vector3;
+
+  function rng32(seed) {
+    let a = (seed >>> 0) || 285285285;
+    return function () {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function EntitiesV285(scene, world, seed) {
+    this.scene = scene;
+    this.world = world;
+    this.root = new THREE.Group();
+    scene.add(this.root);
+
+    this.onDiscover = null;     // fn(entityId)
+    this.onInvestigate = null;  // fn(entityId)
+    this.onCrowAlert = null;    // fn(pos, noiseRadius)
+    this.onHint = null;         // fn(text, durationMs)
+    this.onDamage = null;       // fn(amount, cause)
+
+    this._rand = rng32(seed || 0x285BEEF);
+    this._camDir = new V3();
+    this._toEnt = new V3();
+    this._tmpA = new V3();
+    this._tmpB = new V3();
+
+    this._initMaterials();
+    this._buildTrailhound();
+    this._buildMimic();
+    this._buildTimbers();
+    this._buildRootSnares();
+    this._buildCrowFlocks();
+    this.reset();
+  }
+  LO.EntitiesV285 = EntitiesV285;
+
+  EntitiesV285.prototype._initMaterials = function () {
+    const simple = LO.settings && LO.settings.lighting === 'simple';
+    const M = (o) => simple ? new THREE.MeshLambertMaterial(o) : new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.85 }, o));
+    this.mats = {
+      bone: M({ color: 0xc2b8a3, roughness: 0.72 }),
+      houndHide: M({ color: 0x1e1918, roughness: 0.92 }),
+      amberEye: new THREE.MeshBasicMaterial({ color: 0xffa638 }),
+      mimicSkin: M({ color: 0x9aa0a6, roughness: 0.68 }),
+      mimicCoat: M({ color: 0x16181c, roughness: 0.95 }),
+      mimicEye: new THREE.MeshBasicMaterial({ color: 0xdce6f0 }),
+      pineBark: M({ color: 0x2f2419, roughness: 0.96 }),
+      pineNeedle: M({ color: 0x152518, roughness: 0.94 }),
+      timberGlow: new THREE.MeshBasicMaterial({ color: 0xffb347 }),
+      rootMud: new THREE.MeshBasicMaterial({ color: 0x1b1511, transparent: true, opacity: 0.92, depthWrite: false }),
+      rootBriar: M({ color: 0x2c1b14, roughness: 0.9 }),
+      rootThorn: M({ color: 0x5c231a, roughness: 0.75 }),
+      rootSpore: new THREE.MeshBasicMaterial({ color: 0xb97b2c }),
+      crowBlack: M({ color: 0x121317, roughness: 0.82 }),
+      crowEye: new THREE.MeshBasicMaterial({ color: 0xff2820 }),
+      crowBeak: M({ color: 0x57524c, roughness: 0.7 }),
+    };
+  };
+
+  // ============================================================
+  //  1. THE TRAILHOUND (Phenomenon-246)
+  // ============================================================
+  EntitiesV285.prototype._buildTrailhound = function () {
+    const g = new THREE.Group();
+    g.visible = false;
+
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.28, 1.45), this.mats.houndHide);
+    spine.position.set(0, 0.76, 0);
+    g.add(spine);
+
+    for (let i = -2; i <= 2; i++) {
+      const rib = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.032, 5, 10, Math.PI * 1.25), this.mats.bone);
+      rib.position.set(0, 0.74, i * 0.22);
+      rib.rotation.x = Math.PI * 0.5;
+      rib.rotation.z = -Math.PI * 0.62;
+      g.add(rib);
+    }
+
+    const head = new THREE.Group();
+    head.position.set(0, 0.92, 0.82);
+    const skull = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.62, 6), this.mats.bone);
+    skull.rotation.x = Math.PI * 0.5;
+    skull.position.z = 0.22;
+    head.add(skull);
+    [-0.12, 0.12].forEach(sx => {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.34, 5), this.mats.bone);
+      horn.position.set(sx, 0.16, -0.04);
+      horn.rotation.x = -0.55;
+      horn.rotation.z = sx < 0 ? 0.35 : -0.35;
+      head.add(horn);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 6), this.mats.amberEye);
+      eye.position.set(sx * 0.68, 0.05, 0.24);
+      head.add(eye);
+    });
+    g.add(head);
+
+    const legs = [];
+    [[-0.20, 0.55], [0.20, 0.55], [-0.20, -0.55], [0.20, -0.55]].forEach(([lx, lz]) => {
+      const piv = new THREE.Group();
+      piv.position.set(lx, 0.72, lz);
+      const limb = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.76, 0.11), this.mats.houndHide);
+      limb.position.y = -0.36;
+      piv.add(limb);
+      g.add(piv);
+      legs.push(piv);
+    });
+
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.75, 5), this.mats.houndHide);
+    tail.rotation.x = -Math.PI * 0.42;
+    tail.position.set(0, 0.84, -0.95);
+    g.add(tail);
+
+    this.root.add(g);
+    this.hound = {
+      group: g,
+      head,
+      legs,
+      pos: g.position,
+      yaw: 0,
+      state: 'cooldown', // 'cooldown' | 'scent_lock' | 'lunge' | 'flee'
+      timer: 38,
+      scentLeft: 0,
+      scentDuration: 12,
+      backtrack: 0,
+      phase: 0,
+      fleeDir: new V3(1, 0, 0),
+    };
+  };
+
+  // ============================================================
+  //  2. THE MIMIC (Phenomenon-255)
+  // ============================================================
+  EntitiesV285.prototype._buildMimic = function () {
+    const g = new THREE.Group();
+    g.visible = false;
+
+    const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 1.55, 7), this.mats.mimicCoat);
+    coat.position.y = 0.92;
+    g.add(coat);
+
+    const head = new THREE.Group();
+    head.position.set(0, 1.88, 0);
+    head.rotation.z = 0.22;
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), this.mats.mimicSkin);
+    face.scale.set(0.84, 1.24, 0.88);
+    head.add(face);
+    [-0.075, 0.075].forEach(ex => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), this.mats.mimicEye);
+      eye.position.set(ex, 0.04, 0.185);
+      head.add(eye);
+    });
+    g.add(head);
+
+    const arms = [];
+    [-0.28, 0.28].forEach((ax, idx) => {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.10, idx ? 1.05 : 0.92, 0.10), this.mats.mimicCoat);
+      arm.position.set(ax, 1.22, 0.04);
+      arm.rotation.z = idx ? -0.14 : 0.18;
+      g.add(arm);
+      arms.push(arm);
+    });
+
+    this.root.add(g);
+    this.mimic = {
+      group: g,
+      head,
+      arms,
+      pos: g.position,
+      yaw: 0,
+      state: 'cooldown', // 'cooldown' | 'lurk' | 'surge'
+      timer: 44,
+      windowLeft: 0,
+      decoyCd: 0,
+      reveal: 0,
+      lastDecoyText: '',
+    };
+  };
+
+  // ============================================================
+  //  3. THE TIMBER MIMIC (False Pine)
+  // ============================================================
+  EntitiesV285.prototype._buildTimbers = function () {
+    this.timbers = [];
+    const anchors = [
+      [126, 78],
+      [-128, 86],
+      [-124, -92],
+      [124, -96],
+    ];
+    for (let i = 0; i < 3; i++) {
+      const [ax, az] = anchors[(i + (this._rand() * 2) | 0) % anchors.length];
+      const px = ax + (this._rand() - 0.5) * 14;
+      const pz = az + (this._rand() - 0.5) * 14;
+      const g = new THREE.Group();
+      g.position.set(px, 0, pz);
+
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 5.2, 7), this.mats.pineBark);
+      trunk.position.y = 2.6;
+      g.add(trunk);
+
+      [3.4, 5.1, 6.7].forEach((cy, ti) => {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(2.1 - ti * 0.42, 2.5 - ti * 0.25, 7), this.mats.pineNeedle);
+        cone.position.y = cy;
+        g.add(cone);
+      });
+
+      const facePanel = new THREE.Group();
+      facePanel.position.set(0, 1.75, 0.34);
+      facePanel.visible = false;
+      [-0.10, 0.10].forEach(ex => {
+        const slit = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.032, 0.04), this.mats.timberGlow);
+        slit.position.set(ex, 0.14, 0.04);
+        slit.rotation.z = ex < 0 ? -0.18 : 0.18;
+        facePanel.add(slit);
+      });
+      const maw = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.36, 0.05), this.mats.timberGlow);
+      maw.position.set(0, -0.16, 0.02);
+      facePanel.add(maw);
+      g.add(facePanel);
+
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.55, 0.14), this.mats.pineBark);
+      armL.position.set(-0.46, 1.65, 0.12);
+      armL.rotation.z = 0.24;
+      armL.visible = false;
+      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.55, 0.14), this.mats.pineBark);
+      armR.position.set(0.46, 1.65, 0.12);
+      armR.rotation.z = -0.24;
+      armR.visible = false;
+      g.add(armL, armR);
+
+      this.root.add(g);
+      this.timbers.push({
+        id: 'timber_' + i,
+        group: g,
+        facePanel,
+        armL,
+        armR,
+        homeX: px,
+        homeZ: pz,
+        pos: g.position,
+        yaw: 0,
+        state: 'dormant', // 'dormant' | 'stalk' | 'cooldown'
+        cooldown: 0,
+        stareTime: 0,
+        stepCd: 0,
+        isWatched: false,
+      });
+    }
+  };
+
+  // ============================================================
+  //  4. THE ROOT-SNARE (Hollow Stalker — DOORS Snare inspired)
+  // ============================================================
+  EntitiesV285.prototype._buildRootSnares = function () {
+    this.snares = [];
+    const spots = [];
+    const W = this.world;
+    if (W && Array.isArray(W.trails) && W.trails.length) {
+      for (let ti = 0; ti < W.trails.length; ti++) {
+        const pts = W.trails[ti].pts || [];
+        for (let pi = 1; pi < pts.length - 1; pi += 2) {
+          const [tx, tz] = pts[pi];
+          // Avoid Lookout Tower clearing and town core
+          if (Math.hypot(tx - 140, tz - 27) < 16) continue;
+          if (Math.max(Math.abs(tx), Math.abs(tz)) < 114) continue;
+          spots.push([tx + (this._rand() - 0.5) * 1.4, tz + (this._rand() - 0.5) * 1.4]);
+        }
+      }
+    }
+    if (!spots.length) {
+      spots.push([123, 46], [134, 96], [-27, 128], [-126, 62], [-128, -54], [96, -135]);
+    }
+    const maxSnares = Math.min(9, spots.length);
+    for (let i = 0; i < maxSnares; i++) {
+      const idx = Math.floor((i / maxSnares) * spots.length);
+      const [sx, sz] = spots[idx];
+      const g = new THREE.Group();
+      g.position.set(sx, 0.025, sz);
+
+      const mud = new THREE.Mesh(new THREE.CircleGeometry(1.18, 12), this.mats.rootMud);
+      mud.rotation.x = -Math.PI / 2;
+      g.add(mud);
+
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.08, 5, 12), this.mats.rootBriar);
+      coil.rotation.x = Math.PI / 2;
+      coil.position.y = 0.04;
+      g.add(coil);
+
+      const thorns = [];
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const piv = new THREE.Group();
+        piv.position.set(Math.cos(a) * 0.85, 0.04, Math.sin(a) * 0.85);
+        piv.rotation.y = -a + Math.PI * 0.5;
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.95, 5), this.mats.rootThorn);
+        spike.position.y = 0.45;
+        spike.rotation.x = 1.25; // curled nearly flat until triggered
+        piv.add(spike);
+        g.add(piv);
+        thorns.push(spike);
+      }
+      for (let sp = 0; sp < 3; sp++) {
+        const a = sp * 2.1 + 0.4;
+        const spore = new THREE.Mesh(new THREE.SphereGeometry(0.04, 5, 5), this.mats.rootSpore);
+        spore.position.set(Math.cos(a) * 0.48, 0.06, Math.sin(a) * 0.48);
+        g.add(spore);
+      }
+
+      this.root.add(g);
+      this.snares.push({
+        id: 'rootsnare_' + i,
+        group: g,
+        thorns,
+        pos: g.position,
+        cooldown: 0,
+        snapT: 0, // > 0 while visually snapped up
+      });
+    }
+  };
+
+  // ============================================================
+  //  5. THE CARRION FLOCK (Wraith Crows)
+  // ============================================================
+  EntitiesV285.prototype._buildCrowFlocks = function () {
+    this.flocks = [];
+    const centers = [
+      [126, 12],
+      [68, 134],
+      [-132, 34],
+      [-74, -132],
+    ];
+    for (let i = 0; i < centers.length; i++) {
+      const [cx, cz] = centers[i];
+      const g = new THREE.Group();
+      g.position.set(cx, 0, cz);
+      const birds = [];
+      const count = 4;
+      for (let b = 0; b < count; b++) {
+        const ang = (b / count) * Math.PI * 2 + i * 0.7;
+        const rad = 1.1 + (b % 2) * 0.8;
+        const bg = new THREE.Group();
+        const bx = Math.cos(ang) * rad, bz = Math.sin(ang) * rad;
+        bg.position.set(bx, 0.14, bz);
+        bg.rotation.y = ang + Math.PI * 0.4;
+
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.13, 0.30), this.mats.crowBlack);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.12), this.mats.crowBlack);
+        head.position.set(0, 0.07, 0.14);
+        const beak = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.09, 4), this.mats.crowBeak);
+        beak.rotation.x = Math.PI * 0.5;
+        beak.position.set(0, 0.06, 0.22);
+        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.018, 4, 4), this.mats.crowEye);
+        eyeL.position.set(-0.042, 0.085, 0.17);
+        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.018, 4, 4), this.mats.crowEye);
+        eyeR.position.set(0.042, 0.085, 0.17);
+        const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 0.14), this.mats.crowBlack);
+        wingL.position.set(-0.16, 0.04, 0);
+        const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 0.14), this.mats.crowBlack);
+        wingR.position.set(0.16, 0.04, 0);
+
+        bg.add(body, head, beak, eyeL, eyeR, wingL, wingR);
+        g.add(bg);
+        birds.push({
+          g: bg,
+          baseX: bx,
+          baseZ: bz,
+          baseYaw: bg.rotation.y,
+          wingL,
+          wingR,
+          angOffset: ang,
+        });
+      }
+      this.root.add(g);
+      this.flocks.push({
+        id: 'crow_' + i,
+        group: g,
+        birds,
+        pos: g.position,
+        agitation: 0,
+        warnCd: 0,
+        cooldown: 0,
+        burstTimer: 0,
+        stealthedNear: false,
+        investigated: false,
+      });
+    }
+  };
+
+  EntitiesV285.prototype.reset = function () {
+    const h = this.hound;
+    if (h) {
+      h.state = 'cooldown';
+      h.timer = 34 + this._rand() * 14;
+      h.scentLeft = 0;
+      h.backtrack = 0;
+      h.group.visible = false;
+    }
+    const m = this.mimic;
+    if (m) {
+      m.state = 'cooldown';
+      m.timer = 40 + this._rand() * 16;
+      m.windowLeft = 0;
+      m.decoyCd = 0;
+      m.reveal = 0;
+      m.lastDecoyText = '';
+      m.group.visible = false;
+    }
+    (this.timbers || []).forEach(t => {
+      t.state = 'dormant';
+      t.cooldown = 0;
+      t.stareTime = 0;
+      t.isWatched = false;
+      t.pos.set(t.homeX, 0, t.homeZ);
+      t.facePanel.visible = false;
+      t.armL.visible = false;
+      t.armR.visible = false;
+    });
+    (this.snares || []).forEach(s => {
+      s.cooldown = 0;
+      s.snapT = 0;
+      s.thorns.forEach(sp => { sp.rotation.x = 1.25; });
+    });
+    (this.flocks || []).forEach(f => {
+      f.agitation = 0;
+      f.warnCd = 0;
+      f.cooldown = 0;
+      f.burstTimer = 0;
+      f.stealthedNear = false;
+      f.group.visible = true;
+      f.birds.forEach(b => {
+        b.g.position.set(b.baseX, 0.14, b.baseZ);
+        b.g.rotation.y = b.baseYaw;
+        b.wingL.rotation.z = 0;
+        b.wingR.rotation.z = 0;
+      });
+    });
+  };
+
+  EntitiesV285.prototype.setCompileWarmup = function (on) {
+    if (this.hound && this.hound.group) {
+      if (on) this.hound.group.visible = true;
+      else if (this.hound.state === 'cooldown') this.hound.group.visible = false;
+    }
+    if (this.mimic && this.mimic.group) {
+      if (on) this.mimic.group.visible = true;
+      else if (this.mimic.state === 'cooldown') this.mimic.group.visible = false;
+    }
+    (this.timbers || []).forEach(t => {
+      if (on) { t.facePanel.visible = true; t.armL.visible = true; t.armR.visible = true; }
+      else if (t.state === 'dormant') { t.facePanel.visible = false; t.armL.visible = false; t.armR.visible = false; }
+    });
+  };
+
+  EntitiesV285.prototype.forceTrailhound = function (player) {
+    const h = this.hound;
+    if (!h || !player) return false;
+    const hist = player.posHistory || [];
+    const anchor = hist.length > 3 ? hist[Math.max(0, hist.length - 6)] : {
+      x: player.pos.x + Math.sin(player.yaw) * 14,
+      z: player.pos.z + Math.cos(player.yaw) * 14,
+    };
+    h.pos.set(anchor.x, 0, anchor.z);
+    h.state = 'scent_lock';
+    h.scentDuration = 12;
+    h.scentLeft = 12;
+    h.backtrack = 0;
+    h.group.visible = true;
+    this.onDiscover && this.onDiscover('trailhound');
+    LO.audio.trailhoundCue && LO.audio.trailhoundCue(player.pos);
+    return true;
+  };
+
+  EntitiesV285.prototype.forceMimic = function (player, ctx) {
+    const m = this.mimic;
+    if (!m || !player) return false;
+    const sideAng = player.yaw + Math.PI * (0.78 + (this._rand() - 0.5) * 0.55);
+    const dist = 20;
+    m.pos.set(player.pos.x - Math.sin(sideAng) * dist, 0, player.pos.z - Math.cos(sideAng) * dist);
+    m.state = 'lurk';
+    m.windowLeft = 16;
+    m.decoyCd = 0.4;
+    m.reveal = 0;
+    m.group.visible = true;
+    this.onDiscover && this.onDiscover('mimic');
+    this._emitMimicDecoy(m, player, ctx);
+    return true;
+  };
+
+  EntitiesV285.prototype.forceTimber = function (player) {
+    if (!this.timbers || !this.timbers.length || !player) return null;
+    const t = this.timbers[0];
+    t.pos.set(player.pos.x + Math.sin(player.yaw) * 14, 0, player.pos.z + Math.cos(player.yaw) * 14);
+    t.state = 'stalk';
+    t.cooldown = 0;
+    t.stareTime = 0;
+    t.facePanel.visible = true;
+    t.armL.visible = true;
+    t.armR.visible = true;
+    this.onDiscover && this.onDiscover('timber');
+    LO.audio.timberCrack && LO.audio.timberCrack(t.pos);
+    return t;
+  };
+
+  EntitiesV285.prototype.forceTrailhoundLunge = function (player) {
+    const h = this.hound;
+    if (!h || !player) return false;
+    const hist = player.posHistory || [];
+    const anchor = hist.length > 3 ? hist[Math.max(0, hist.length - 5)] : {
+      x: player.pos.x + Math.sin(player.yaw) * 10,
+      z: player.pos.z + Math.cos(player.yaw) * 10,
+    };
+    h.pos.set(anchor.x, 0, anchor.z);
+    h.state = 'lunge';
+    h.timer = 3.0;
+    h.backtrack = 1;
+    h.group.visible = true;
+    this.onDiscover && this.onDiscover('trailhound');
+    LO.audio.trailhoundBacktrack && LO.audio.trailhoundBacktrack(h.pos);
+    return true;
+  };
+
+  EntitiesV285.prototype.forceTrailhoundFlee = function (player, siren) {
+    const h = this.hound;
+    if (!h) return false;
+    h.group.visible = true;
+    h.state = 'flee';
+    h.timer = 3.2;
+    const sx = (siren && siren.pos) ? siren.pos.x : (player ? player.pos.x : 0);
+    const sz = (siren && siren.pos) ? siren.pos.z : (player ? player.pos.z : 0);
+    const ax = h.pos.x - sx, az = h.pos.z - sz;
+    const len = Math.hypot(ax, az) || 1;
+    h.fleeDir.set(ax / len, 0, az / len);
+    LO.audio.trailhoundFlee && LO.audio.trailhoundFlee(h.pos);
+    return true;
+  };
+
+  EntitiesV285.prototype.dismissTrailhound = function () {
+    const h = this.hound;
+    if (!h) return false;
+    h.state = 'cooldown';
+    h.timer = 40;
+    h.backtrack = 0;
+    h.group.visible = false;
+    return true;
+  };
+
+  EntitiesV285.prototype.emitMimicDecoyNow = function (player, ctx) {
+    const m = this.mimic;
+    if (!m || !player) return false;
+    if (m.state === 'cooldown' || !m.group.visible) {
+      return this.forceMimic(player, ctx);
+    }
+    this._emitMimicDecoy(m, player, ctx);
+    m.decoyCd = 3.0;
+    return true;
+  };
+
+  EntitiesV285.prototype.forceMimicSurge = function (player, ctx) {
+    const m = this.mimic;
+    if (!m || !player) return false;
+    if (m.state === 'cooldown' || !m.group.visible) {
+      this.forceMimic(player, ctx);
+    }
+    m.state = 'surge';
+    m.windowLeft = 8;
+    m.reveal = 0;
+    m.group.visible = true;
+    return true;
+  };
+
+  EntitiesV285.prototype.dismissMimic = function () {
+    const m = this.mimic;
+    if (!m) return false;
+    m.state = 'cooldown';
+    m.timer = 40;
+    m.reveal = 0;
+    m.group.visible = false;
+    return true;
+  };
+
+  EntitiesV285.prototype.forceAllTimbers = function (player) {
+    if (!this.timbers || !this.timbers.length) return 0;
+    let cnt = 0;
+    this.timbers.forEach(t => {
+      t.state = 'stalk';
+      t.cooldown = 0;
+      t.stareTime = 0;
+      t.facePanel.visible = true;
+      t.armL.visible = true;
+      t.armR.visible = true;
+      cnt++;
+    });
+    if (cnt > 0) {
+      this.onDiscover && this.onDiscover('timber');
+      LO.audio.timberCrack && LO.audio.timberCrack(player ? player.pos : this.timbers[0].pos);
+    }
+    return cnt;
+  };
+
+  EntitiesV285.prototype.dismissTimbers = function () {
+    if (!this.timbers || !this.timbers.length) return 0;
+    let cnt = 0;
+    this.timbers.forEach(t => {
+      t.state = 'dormant';
+      t.cooldown = 18;
+      t.stareTime = 0;
+      t.isWatched = false;
+      t.pos.set(t.homeX, 0, t.homeZ);
+      t.facePanel.visible = false;
+      t.armL.visible = false;
+      t.armR.visible = false;
+      cnt++;
+    });
+    return cnt;
+  };
+
+  EntitiesV285.prototype.triggerRootPin = function (player) {
+    if (!player) return false;
+    let pick = null;
+    if (this.snares && this.snares.length) {
+      const sorted = this.snares.slice().sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos));
+      pick = sorted[0];
+      pick.cooldown = 22;
+      pick.snapT = 2.8;
+      LO.audio.rootSnareSnap && LO.audio.rootSnareSnap(pick.pos);
+    } else {
+      LO.audio.rootSnareSnap && LO.audio.rootSnareSnap(player.pos);
+    }
+    player.rootPinMax = 2.6;
+    player.rootPinTimer = 2.6;
+    player.spike = Math.max(player.spike || 0, 20);
+    this.onDiscover && this.onDiscover('rootsnare');
+    return true;
+  };
+
+  EntitiesV285.prototype.resetAllSnares = function (player) {
+    let cnt = 0;
+    (this.snares || []).forEach(s => {
+      s.cooldown = 0;
+      s.snapT = 0;
+      (s.thorns || []).forEach(sp => { sp.rotation.x = 1.25; });
+      cnt++;
+    });
+    if (player) player.rootPinTimer = 0;
+    return cnt;
+  };
+
+  EntitiesV285.prototype.triggerCrowStartle = function (player, siren) {
+    if (!this.flocks || !this.flocks.length) return false;
+    const pool = player
+      ? this.flocks.slice().sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos))
+      : this.flocks;
+    const f = pool[0];
+    f.agitation = 0;
+    f.cooldown = 40;
+    f.burstTimer = 2.4;
+    f.stealthedNear = false;
+    f.group.visible = true;
+    LO.audio.crowScreech && LO.audio.crowScreech(f.pos);
+    this.onDiscover && this.onDiscover('crowflock');
+    if (player) {
+      player.crowStaticTimer = Math.max(player.crowStaticTimer || 0, 4.5);
+      player.shake = Math.max(player.shake || 0, 0.55);
+      player.spike = Math.max(player.spike || 0, 46);
+    }
+    if (siren && siren.hearNoise) siren.hearNoise(f.pos, 72);
+    this.onCrowAlert && this.onCrowAlert(f.pos, 72);
+    return true;
+  };
+
+  EntitiesV285.prototype.resetAllFlocks = function (player) {
+    let cnt = 0;
+    (this.flocks || []).forEach(f => {
+      f.cooldown = 0;
+      f.agitation = 0;
+      f.burstTimer = 0;
+      f.stealthedNear = false;
+      f.group.visible = true;
+      (f.birds || []).forEach(b => {
+        b.g.position.set(b.baseX, 0.14, b.baseZ);
+        b.g.rotation.y = b.baseYaw;
+        b.wingL.rotation.z = 0;
+        b.wingR.rotation.z = 0;
+      });
+      cnt++;
+    });
+    if (player) player.crowStaticTimer = 0;
+    return cnt;
+  };
+
+  EntitiesV285.prototype._emitMimicDecoy = function (m, player, ctx) {
+    const names = (ctx && Array.isArray(ctx.coopNames) && ctx.coopNames.length) ? ctx.coopNames : null;
+    const r = this._rand();
+    const kind = r < 0.36 ? 'step' : (r < 0.66 ? 'click' : 'voice');
+    LO.audio.mimicDecoy && LO.audio.mimicDecoy(m.pos, kind);
+    if (kind === 'voice') {
+      const targetName = names ? names[(this._rand() * names.length) | 0] : null;
+      m.lastDecoyText = targetName
+        ? `${targetName}... over here, hurry...`
+        : ['...over here...', '...did you hear that?...', '...wait up...'][(this._rand() * 3) | 0];
+      if (LO.audio && LO.audio.say && !LO.audio.still) {
+        LO.audio.say('radio', m.lastDecoyText, { pos: m.pos, volume: 0.45 });
+      }
+    } else if (kind === 'click') {
+      m.lastDecoyText = '*flashlight click in the fog*';
+    } else {
+      m.lastDecoyText = '*footsteps behind cover*';
+    }
+  };
+
+  EntitiesV285.prototype.onRockImpact = function (pos) {
+    if (!pos) return false;
+    let disarmed = false;
+    for (let i = 0; i < (this.snares || []).length; i++) {
+      const s = this.snares[i];
+      if (s.cooldown > 0) continue;
+      if (Math.hypot(pos.x - s.pos.x, pos.z - s.pos.z) <= 2.2) {
+        s.cooldown = 22;
+        s.snapT = 2.6;
+        LO.audio.rootSnareSnap && LO.audio.rootSnareSnap(s.pos);
+        this.onDiscover && this.onDiscover('rootsnare');
+        this.onInvestigate && this.onInvestigate('rootsnare');
+        this.onHint && this.onHint('Thrown rock sprang a Root-Snare safely!', 3000);
+        disarmed = true;
+      }
+    }
+    return disarmed;
+  };
+
+  EntitiesV285.prototype.update = function (dt, player, camera, siren, gameTime, ctx) {
+    if (!player || player.alive === false) return;
+    const V = LO.ver ? LO.ver() : { v285: true };
+    if (!V.v285) return;
+    const adm = (LO.isTesting && LO.admin) ? LO.admin : {};
+    if (adm.freezeAllEntities) return;
+
+    const pPos = player.pos;
+    const sDist = (siren && siren.pos) ? Math.hypot(siren.pos.x - pPos.x, siren.pos.z - pPos.z) : 999;
+    const sirenDanger = sDist < 40 || !!(siren && siren.state === 'hunt' && sDist < 54);
+    const ending = !!(ctx && ctx.endingQueued);
+    if (camera) camera.getWorldDirection(this._camDir);
+    else this._camDir.set(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+
+    // ---- 1. TRAILHOUND ----
+    const h = this.hound;
+    if (h && !adm.noTrailhound) {
+      if (ending) {
+        h.state = 'cooldown';
+        h.group.visible = false;
+      } else if (h.state === 'cooldown') {
+        h.group.visible = false;
+        h.timer -= dt * (adm.chaosMode ? 2.2 : 1);
+        if (h.timer <= 0 && !player.hidden && !sirenDanger && (player.posHistory && player.posHistory.length >= 6)) {
+          const hist = player.posHistory;
+          const anchor = hist[Math.max(0, hist.length - 8)];
+          h.pos.set(anchor.x, 0, anchor.z);
+          h.state = 'scent_lock';
+          h.scentDuration = 12;
+          h.scentLeft = 12;
+          h.backtrack = 0;
+          h.group.visible = true;
+          this.onDiscover && this.onDiscover('trailhound');
+          LO.audio.trailhoundCue && LO.audio.trailhoundCue(anchor);
+        } else if (h.timer <= 0) {
+          h.timer = 6;
+        }
+      } else if (h.state === 'scent_lock' || h.state === 'lunge') {
+        if (sirenDanger) {
+          // SIREN HEAD SAFETY OVERRIDE: bolts straight into the forest if Siren Head closes near
+          h.state = 'flee';
+          h.timer = 3.2;
+          const awayX = pPos.x - (siren && siren.pos ? siren.pos.x : 0);
+          const awayZ = pPos.z - (siren && siren.pos ? siren.pos.z : 0);
+          const len = Math.hypot(awayX, awayZ) || 1;
+          h.fleeDir.set(awayX / len, 0, awayZ / len);
+          LO.audio.trailhoundFlee && LO.audio.trailhoundFlee(h.pos);
+          this.onInvestigate && this.onInvestigate('trailhound');
+          this.onHint && this.onHint('The Trailhound bolted into the woods at the sound of Siren Head!', 3200);
+        } else if (h.state === 'scent_lock') {
+          h.scentLeft -= dt;
+          // Evaluate whether player is retracing their breadcrumb trail
+          const hist = player.posHistory || [];
+          const speedH = Math.hypot(player.vel.x, player.vel.z);
+          let backDot = 0;
+          if (hist.length >= 5 && speedH > 1.15 && !player.hidden) {
+            const oldPt = hist[Math.max(0, hist.length - 6)];
+            const tx = oldPt.x - pPos.x, tz = oldPt.z - pPos.z;
+            const tLen = Math.hypot(tx, tz) || 1;
+            backDot = (player.vel.x / speedH) * (tx / tLen) + (player.vel.z / speedH) * (tz / tLen);
+          }
+          if (backDot > 0.44) {
+            h.backtrack = Math.min(1.0, h.backtrack + dt * 0.65);
+          } else {
+            h.backtrack = Math.max(0, h.backtrack - dt * 0.28);
+          }
+          // Shadow player's rear breadcrumb at ~11m unless backtracking drives lunge
+          const shadowPt = hist[Math.max(0, hist.length - 7)] || h.pos;
+          this._tmpA.set(shadowPt.x, 0, shadowPt.z);
+          h.pos.lerp(this._tmpA, Math.min(1, dt * 1.4));
+          h.yaw = Math.atan2(pPos.x - h.pos.x, pPos.z - h.pos.z);
+          h.group.rotation.y = h.yaw;
+          h.phase += dt * 7;
+          for (let li = 0; li < h.legs.length; li++) {
+            h.legs[li].rotation.x = Math.sin(h.phase + (li % 2 ? Math.PI : 0)) * 0.35;
+          }
+
+          if (h.backtrack >= 1.0) {
+            h.state = 'lunge';
+            h.timer = 2.6;
+            LO.audio.trailhoundCue && LO.audio.trailhoundCue(h.pos);
+          } else if (h.scentLeft <= 0) {
+            h.state = 'cooldown';
+            h.timer = 42 + this._rand() * 14;
+            h.group.visible = false;
+            this.onInvestigate && this.onInvestigate('trailhound');
+          }
+        } else {
+          // 'lunge' pursuit
+          h.timer -= dt;
+          const dx = pPos.x - h.pos.x, dz = pPos.z - h.pos.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          h.yaw = Math.atan2(dx, dz);
+          h.group.rotation.y = h.yaw;
+          const step = Math.min(dist, 13.5 * dt);
+          h.pos.x += (dx / dist) * step;
+          h.pos.z += (dz / dist) * step;
+          h.phase += dt * 15;
+          for (let li = 0; li < h.legs.length; li++) {
+            h.legs[li].rotation.x = Math.sin(h.phase + (li % 2 ? Math.PI : 0)) * 0.65;
+          }
+          if (dist < 1.85 && !player.hidden) {
+            LO.audio.trailhoundAttack && LO.audio.trailhoundAttack();
+            player.shake = Math.max(player.shake, 0.7);
+            player.damage(34, 'trailhound');
+            h.state = 'cooldown';
+            h.timer = 46 + this._rand() * 14;
+            h.group.visible = false;
+          } else if (h.timer <= 0 || player.hidden) {
+            h.state = 'cooldown';
+            h.timer = 42 + this._rand() * 12;
+            h.group.visible = false;
+          }
+        }
+      } else if (h.state === 'flee') {
+        h.timer -= dt;
+        h.pos.x += h.fleeDir.x * 16 * dt;
+        h.pos.z += h.fleeDir.z * 16 * dt;
+        h.group.rotation.y = Math.atan2(h.fleeDir.x, h.fleeDir.z);
+        h.phase += dt * 16;
+        for (let li = 0; li < h.legs.length; li++) {
+          h.legs[li].rotation.x = Math.sin(h.phase + (li % 2 ? Math.PI : 0)) * 0.7;
+        }
+        if (h.timer <= 0) {
+          h.state = 'cooldown';
+          h.timer = 48 + this._rand() * 14;
+          h.group.visible = false;
+        }
+      }
+    }
+
+    // ---- 2. THE MIMIC (Phenomenon-255) ----
+    const m = this.mimic;
+    if (m && !adm.noMimic) {
+      if (ending) {
+        m.state = 'cooldown';
+        m.group.visible = false;
+      } else if (m.state === 'cooldown') {
+        m.group.visible = false;
+        m.timer -= dt * (adm.chaosMode ? 2.0 : 1);
+        if (m.timer <= 0 && !player.hidden && !(LO.ambush && LO.ambush.active)) {
+          const ang = player.yaw + (this._rand() < 0.5 ? 1 : -1) * (1.2 + this._rand() * 1.4);
+          const r = 18 + this._rand() * 10;
+          const mx = pPos.x - Math.sin(ang) * r;
+          const mz = pPos.z - Math.cos(ang) * r;
+          m.pos.set(mx, 0, mz);
+          m.state = 'lurk';
+          m.windowLeft = 16;
+          m.decoyCd = 0.6;
+          m.reveal = 0;
+          m.group.visible = true;
+          this.onDiscover && this.onDiscover('mimic');
+        } else if (m.timer <= 0) {
+          m.timer = 7;
+        }
+      } else if (m.state === 'lurk') {
+        m.windowLeft -= dt;
+        const dx = m.pos.x - pPos.x, dz = m.pos.z - pPos.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        m.yaw = Math.atan2(-dx, -dz);
+        m.group.rotation.y = m.yaw;
+        m.head.rotation.z = 0.22 + Math.sin(gameTime * 3.1) * 0.08;
+
+        m.decoyCd -= dt;
+        if (m.decoyCd <= 0) {
+          m.decoyCd = 3.2 + this._rand() * 1.4;
+          this._emitMimicDecoy(m, player, ctx);
+        }
+
+        // Check if player spots / shines beam directly at Mimic
+        const dot = (dx / dist) * this._camDir.x + (dz / dist) * this._camDir.z;
+        const lightMult = player.flashOn ? 1.5 : 0.75;
+        if (dist < 24 && dot > 0.87) {
+          m.reveal += dt * lightMult;
+          m.head.rotation.z += (Math.random() - 0.5) * 0.22;
+        } else {
+          m.reveal = Math.max(0, m.reveal - dt * 0.45);
+        }
+
+        if (m.reveal >= 0.85) {
+          LO.audio.mimicVanish && LO.audio.mimicVanish(m.pos);
+          m.state = 'cooldown';
+          m.timer = 44 + this._rand() * 14;
+          m.group.visible = false;
+          this.onInvestigate && this.onInvestigate('mimic');
+        } else if (dist < 3.8 && !player.hidden) {
+          LO.audio.mimicScreech && LO.audio.mimicScreech(m.pos);
+          player.shake = Math.max(player.shake, 0.8);
+          player.damage(28, 'mimic');
+          m.state = 'cooldown';
+          m.timer = 48 + this._rand() * 14;
+          m.group.visible = false;
+        } else if (m.windowLeft <= 0 || player.hidden) {
+          m.state = 'cooldown';
+          m.timer = 40 + this._rand() * 12;
+          m.group.visible = false;
+        }
+      }
+    }
+
+    // ---- 3. THE TIMBER MIMIC (False Pine) ----
+    if (this.timbers && !adm.noTimber) {
+      for (let i = 0; i < this.timbers.length; i++) {
+        const t = this.timbers[i];
+        if (ending) { t.state = 'dormant'; t.facePanel.visible = false; t.armL.visible = false; t.armR.visible = false; continue; }
+        if (t.cooldown > 0) t.cooldown = Math.max(0, t.cooldown - dt);
+
+        const dx = t.pos.x - pPos.x, dz = t.pos.z - pPos.z;
+        const dist = Math.hypot(dx, dz) || 1;
+        if (t.state === 'dormant') {
+          t.isWatched = false;
+          t.stareTime = 0;
+          if (t.cooldown <= 0 && !player.hidden && dist < 19 && (player.sprinting || player.noiseRadius >= 22)) {
+            t.state = 'stalk';
+            t.facePanel.visible = true;
+            t.armL.visible = true;
+            t.armR.visible = true;
+            this.onDiscover && this.onDiscover('timber');
+            LO.audio.timberCrack && LO.audio.timberCrack(t.pos);
+          }
+        } else if (t.state === 'stalk') {
+          t.group.rotation.y = Math.atan2(-dx, -dz);
+          const dot = (dx / dist) * this._camDir.x + (dz / dist) * this._camDir.z;
+          const watched = dist < 34 && dot > 0.65 && !player.hidden;
+          t.isWatched = watched;
+
+          if (watched) {
+            t.stareTime += dt;
+            if (t.stareTime >= 2.3) {
+              // Sustained gaze forces False Pine back dormant
+              t.state = 'dormant';
+              t.cooldown = 24;
+              t.stareTime = 0;
+              t.facePanel.visible = false;
+              t.armL.visible = false;
+              t.armR.visible = false;
+              LO.audio.timberStep && LO.audio.timberStep(t.pos);
+              this.onInvestigate && this.onInvestigate('timber');
+            }
+          } else {
+            t.stareTime = Math.max(0, t.stareTime - dt * 0.4);
+            if (dist < 42 && !player.hidden) {
+              const spd = 6.2;
+              t.pos.x -= (dx / dist) * spd * dt;
+              t.pos.z -= (dz / dist) * spd * dt;
+              t.stepCd -= dt;
+              if (t.stepCd <= 0) {
+                t.stepCd = 0.45;
+                LO.audio.timberStep && LO.audio.timberStep(t.pos);
+              }
+              t.armL.rotation.x = Math.sin(gameTime * 7) * 0.35;
+              t.armR.rotation.x = -Math.sin(gameTime * 7) * 0.35;
+              if (dist < 1.95) {
+                LO.audio.timberStrike && LO.audio.timberStrike();
+                player.shake = Math.max(player.shake, 0.85);
+                player.damage(38, 'timber');
+                t.state = 'dormant';
+                t.cooldown = 26;
+                t.facePanel.visible = false;
+                t.armL.visible = false;
+                t.armR.visible = false;
+              }
+            } else {
+              // Player fled far away -> reset quietly
+              t.state = 'dormant';
+              t.cooldown = 16;
+              t.pos.set(t.homeX, 0, t.homeZ);
+              t.facePanel.visible = false;
+              t.armL.visible = false;
+              t.armR.visible = false;
+            }
+          }
+        }
+      }
+    }
+
+    // ---- 4. THE ROOT-SNARE (Hollow Stalker) ----
+    if (this.snares && !adm.noRootSnare) {
+      for (let i = 0; i < this.snares.length; i++) {
+        const s = this.snares[i];
+        if (s.cooldown > 0) s.cooldown = Math.max(0, s.cooldown - dt);
+        if (s.snapT > 0) {
+          s.snapT = Math.max(0, s.snapT - dt);
+          const targetRot = s.snapT > 0.4 ? 0.14 : 1.25;
+          s.thorns.forEach(sp => { sp.rotation.x += (targetRot - sp.rotation.x) * Math.min(1, dt * 16); });
+        }
+        if (s.cooldown <= 0 && !player.hidden && pPos.y < 0.7) {
+          const d = Math.hypot(pPos.x - s.pos.x, pPos.z - s.pos.z);
+          if (d < 1.22) {
+            s.cooldown = 22;
+            s.snapT = 2.8;
+            LO.audio.rootSnareSnap && LO.audio.rootSnareSnap(s.pos);
+            this.onDiscover && this.onDiscover('rootsnare');
+            player.rootPinMax = 2.6;
+            player.rootPinTimer = 2.6;
+            player.spike = Math.max(player.spike || 0, 20);
+            player.damage(18, 'rootsnare');
+          }
+        }
+      }
+    }
+
+    // ---- 5. THE CARRION FLOCK (Wraith Crows) ----
+    if (this.flocks && !adm.noCrowFlock) {
+      for (let i = 0; i < this.flocks.length; i++) {
+        const f = this.flocks[i];
+        if (f.cooldown > 0) {
+          f.cooldown = Math.max(0, f.cooldown - dt);
+          if (f.burstTimer > 0) {
+            f.burstTimer = Math.max(0, f.burstTimer - dt);
+            f.birds.forEach((b, bi) => {
+              const orbitA = b.angOffset + gameTime * 6.5;
+              const alt = (2.4 - f.burstTimer) * 4.2;
+              b.g.position.set(Math.cos(orbitA) * (1.8 + alt * 0.4), 0.3 + alt, Math.sin(orbitA) * (1.8 + alt * 0.4));
+              b.g.rotation.y = orbitA + Math.PI * 0.5;
+              b.wingL.rotation.z = Math.sin(gameTime * 28 + bi) * 0.85;
+              b.wingR.rotation.z = -Math.sin(gameTime * 28 + bi) * 0.85;
+            });
+          } else {
+            f.group.visible = false;
+            if (f.cooldown <= 0.1) {
+              f.group.visible = true;
+              f.birds.forEach(b => {
+                b.g.position.set(b.baseX, 0.14, b.baseZ);
+                b.g.rotation.y = b.baseYaw;
+                b.wingL.rotation.z = 0;
+                b.wingR.rotation.z = 0;
+              });
+            }
+          }
+          continue;
+        }
+        f.group.visible = true;
+        if (f.warnCd > 0) f.warnCd = Math.max(0, f.warnCd - dt);
+
+        const dx = f.pos.x - pPos.x, dz = f.pos.z - pPos.z;
+        const d = Math.hypot(dx, dz) || 1;
+        if (d < 9.5 && player.crouch > 0.5 && !player.flashOn) {
+          f.stealthedNear = true;
+          this.onDiscover && this.onDiscover('crowflock');
+        }
+        if (f.stealthedNear && d >= 13.5 && !f.investigated && f.agitation < 0.35) {
+          f.investigated = true;
+          this.onInvestigate && this.onInvestigate('crowflock');
+        }
+
+        const dot = (dx / d) * this._camDir.x + (dz / d) * this._camDir.z;
+        const beamHit = player.flashOn && d < 15.5 && dot > 0.78;
+        const noisyClose = !player.hidden && ((player.sprinting && d < 13) || (player.noiseRadius >= 18 && d < 11) || (d < 5.5 && player.crouch <= 0.5));
+        if ((beamHit || noisyClose) && !ending) {
+          const rate = (player.sprinting ? 1.45 : 0.9) + (beamHit ? 0.65 : 0);
+          f.agitation = Math.min(1, f.agitation + dt * rate);
+          this.onDiscover && this.onDiscover('crowflock');
+          if (f.warnCd <= 0 && f.agitation < 0.88) {
+            f.warnCd = 0.85;
+            LO.audio.crowWarn && LO.audio.crowWarn(f.pos);
+          }
+        } else {
+          f.agitation = Math.max(0, f.agitation - dt * 0.45);
+        }
+
+        // Restless hopping while agitated
+        const hopAmp = f.agitation * 0.28;
+        f.birds.forEach((b, bi) => {
+          b.g.position.y = 0.14 + Math.abs(Math.sin(gameTime * (5 + f.agitation * 12) + bi * 1.4)) * hopAmp;
+          b.wingL.rotation.z = f.agitation > 0.15 ? Math.sin(gameTime * 18 + bi) * f.agitation * 0.6 : 0;
+          b.wingR.rotation.z = -b.wingL.rotation.z;
+        });
+
+        if (f.agitation >= 1.0) {
+          f.agitation = 0;
+          f.cooldown = 40;
+          f.burstTimer = 2.4;
+          f.stealthedNear = false;
+          LO.audio.crowScreech && LO.audio.crowScreech(f.pos);
+          player.crowStaticTimer = Math.max(player.crowStaticTimer || 0, 4.5);
+          player.shake = Math.max(player.shake, 0.55);
+          player.spike = Math.max(player.spike || 0, 46);
+          player.damage(12, 'crowflock');
+          if (siren && siren.hearNoise) siren.hearNoise(f.pos, 72);
+          this.onCrowAlert && this.onCrowAlert(f.pos, 72);
+        }
+      }
+    }
+  };
+
+  EntitiesV285.prototype.getSummary = function () {
+    const h = this.hound;
+    const m = this.mimic;
+    return {
+      houndState: h ? h.state : '-',
+      houndCooldown: h ? Math.max(0, Math.round(h.timer)) : 0,
+      scentActive: !!(h && h.state === 'scent_lock'),
+      scentLeft: h ? Math.max(0, h.scentLeft) : 0,
+      backtrack: h ? h.backtrack : 0,
+      mimicState: m ? m.state : '-',
+      mimicText: m ? m.lastDecoyText : '',
+      timberAwake: (this.timbers || []).filter(t => t.state === 'stalk').length,
+      timberCount: (this.timbers || []).length,
+      snaresArmed: (this.snares || []).filter(s => s.cooldown <= 0).length,
+      snaresTotal: (this.snares || []).length,
+      flocksReady: (this.flocks || []).filter(f => f.cooldown <= 0).length,
+      flocksTotal: (this.flocks || []).length,
+    };
+  };
+
+  EntitiesV285.prototype.dispose = function () {
+    if (this.root && this.root.parent) this.root.parent.remove(this.root);
+    this.root.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+    });
+    Object.values(this.mats || {}).forEach(m => { if (m && m.dispose) m.dispose(); });
+  };
+})();

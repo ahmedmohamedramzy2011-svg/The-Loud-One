@@ -78,6 +78,13 @@
   const _voiceRemotePos = new THREE.Vector3();
   let currentRunSeed = null;
   let currentEvSeed = null;
+  let entitiesV285 = null;
+  let gateQuietTime = 0;
+  let gateRadioActive = false;
+  let gateRadioDone = false;
+  let waterTowerMorseQueue = [];
+  let waterTowerMorseTimer = 0;
+  let corkboardStalked = false;
 
   function resetNetSyncCache() {
     netSyncAccum = 0;
@@ -643,6 +650,7 @@
       $('death').classList.remove('legacy');
       deathRoom.show(dieCause);
       deathShown = true;
+      syncDeathArchiveHint();
       A.playMusic(null, 0.3);
       if (!Net || !Net.isCoop()) {
         const kickToTitle = () => {
@@ -1108,7 +1116,107 @@
     }
   });
   const SYNC_INTERVAL = 0.05; // 20 Hz (50 ms)
-  const V = () => LO.ver ? LO.ver() : { hint: true, darkLight: true, tenant: true, sirenFast: true, health: true, silent: true, wind: true, windStillness: true, rocks: true, echo: true, moths: true, exposure: true, deathRoom: true, tenantBlind: true, fastDeathAllowed: true, sneaky: true, fastone: true, sirenSmash: true, fastoneV2: true, staminaBuff: true, flashSway: true, dynamicSubs: true, proximityAmbient: true, richInteriors: true, cleanSubs: true, extBirdsong: true, envShake: true, forestBirds: true, birdFade: true, forestRing: true, echoClosePause: true, townMap: true, hazards: true, perfOpt276: true, reverb: true };
+  const V = () => LO.ver ? LO.ver() : { hint: true, darkLight: true, tenant: true, sirenFast: true, health: true, silent: true, wind: true, windStillness: true, rocks: true, echo: true, moths: true, exposure: true, deathRoom: true, tenantBlind: true, fastDeathAllowed: true, sneaky: true, fastone: true, sirenSmash: true, fastoneV2: true, staminaBuff: true, flashSway: true, dynamicSubs: true, proximityAmbient: true, richInteriors: true, cleanSubs: true, extBirdsong: true, envShake: true, forestBirds: true, birdFade: true, forestRing: true, echoClosePause: true, townMap: true, hazards: true, perfOpt276: true, reverb: true, v285: true };
+  const MORSE_MAP = {
+    H: '....', E: '.', L: '.-..', P: '.--.',
+    R: '.-.', U: '..-', N: '-.',
+  };
+  function syncDeathArchiveHint() {
+    const el = $('death-archive-hint');
+    if (!el) return;
+    const active = state === 'dead' && deathShown && V().deathRoom && V().v285 && !!deathRoom;
+    el.classList.toggle('show', active);
+    const arch = !!(active && deathRoom && deathRoom.archiveMode);
+    el.classList.toggle('archive-on', arch);
+    el.textContent = arch
+      ? 'ARCHIVE REEL ACTIVE: CASE FILE #04 — CLICK TV OR [V] TO RETURN'
+      : 'CLICK CRT TV OR PRESS [V] TO SWAP ARCHIVE REEL';
+  }
+  function queueWaterTowerMorse(phrase) {
+    if (!world || !world.waterTowerBeacon || !V().v285) return;
+    const text = String(phrase || 'HELP RUN').toUpperCase();
+    const q = [];
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === ' ') { q.push([false, 0.55]); continue; }
+      const code = MORSE_MAP[ch];
+      if (!code) continue;
+      for (let j = 0; j < code.length; j++) {
+        q.push([true, code[j] === '-' ? 0.42 : 0.15]);
+        q.push([false, 0.14]);
+      }
+      q.push([false, 0.28]);
+    }
+    q.push([false, 0.4]);
+    waterTowerMorseQueue = q;
+    waterTowerMorseTimer = 0;
+  }
+  function updateWaterTowerMorse(dt) {
+    if (!world || !world.waterTowerBeacon) return;
+    if (!waterTowerMorseQueue.length) return;
+    waterTowerMorseTimer -= dt;
+    if (waterTowerMorseTimer <= 0) {
+      const next = waterTowerMorseQueue.shift();
+      const lit = !!next[0];
+      waterTowerMorseTimer = next[1] || 0.15;
+      world.waterTowerBeacon.setLit(lit);
+      if (lit && A.easterMorseBlink) A.easterMorseBlink(world.waterTowerBeacon.pos);
+    }
+  }
+  function updateCorkboardEasterEgg() {
+    if (corkboardStalked || !V().v285 || !world || !world.corkboardPoster) return;
+    if (evidenceCount >= 4) {
+      corkboardStalked = true;
+      world.corkboardPoster.setStalked(true);
+    }
+  }
+  function updateGateRadioEasterEgg(dt) {
+    if (state !== 'play' || !V().v285 || endingQueued || !world || !world.gateZone || !player) {
+      if (gateRadioActive) {
+        gateRadioActive = false;
+        A.stopGateRadio && A.stopGateRadio(true);
+      }
+      gateQuietTime = 0;
+      return;
+    }
+    const gz = world.gateZone;
+    const d = Math.hypot(player.pos.x - gz.x, player.pos.z - gz.z);
+    const quiet = d <= gz.radius && !player.flashOn && !player.hidden && Math.hypot(player.vel.x, player.vel.z) < 0.45;
+    if (quiet) {
+      if (!gateRadioDone && !gateRadioActive) {
+        gateQuietTime += dt;
+        if (gateQuietTime >= 30) {
+          gateRadioActive = true;
+          gateRadioDone = true;
+          A.startGateRadio && A.startGateRadio(gz.radioPos);
+          showHint('Faint 80s AM radio static drifts across the closed highway...', 4200);
+        }
+      }
+    } else {
+      gateQuietTime = 0;
+      if (gateRadioActive) {
+        gateRadioActive = false;
+        A.stopGateRadio && A.stopGateRadio(true);
+      }
+    }
+  }
+  function resetEasterEggs() {
+    gateQuietTime = 0;
+    if (gateRadioActive) A.stopGateRadio && A.stopGateRadio(true);
+    gateRadioActive = false;
+    gateRadioDone = false;
+    waterTowerMorseQueue = [];
+    waterTowerMorseTimer = 0;
+    corkboardStalked = false;
+    if (world && world.waterTowerBeacon) world.waterTowerBeacon.setLit(false);
+    if (world && world.corkboardPoster) world.corkboardPoster.setStalked(false);
+    if (world && world.sheriffRadio) {
+      world.sheriffRadio.interactCount = 0;
+      world.sheriffRadio.used = false;
+      world.sheriffRadio.playing = false;
+      if (world.sheriffRadio.ledMat) world.sheriffRadio.ledMat.color.setHex(0x4a2018);
+    }
+  }
   // ---- hint system: unlocks after 3 minutes without finding evidence ----
   const HINT_DELAY = 180;
   let lastEvidenceTime = 0, hintUntil = 0, hintTarget = null;
@@ -1379,6 +1487,8 @@
     if (sneaky) scene && sneaky.root.parent && sneaky.root.parent.remove(sneaky.root);
     if (fastone) fastone.dispose();
     if (hazards && hazards.dispose) hazards.dispose();
+    if (entitiesV285 && entitiesV285.dispose) entitiesV285.dispose();
+    entitiesV285 = null;
     LO.ambush = { active: null, gapUntil: 0, now: 0 };
     moths = new LO.Moths(scene, world);
     sneaky = new LO.Sneaky(scene, world);
@@ -1427,6 +1537,20 @@
         else if (Net && Net.isHost()) Net.broadcast({ type: 'haz_state', idx, st });
       };
     }
+    const v285Seed = (seed !== undefined && seed !== null) ? seed : ((Date.now() ^ 0x28519) >>> 0);
+    entitiesV285 = LO.EntitiesV285 ? new LO.EntitiesV285(scene, world, v285Seed) : null;
+    if (entitiesV285) {
+      entitiesV285.onDiscover = id => unlockEntityDossier(id);
+      entitiesV285.onInvestigate = id => completeEntityInvestigation(id);
+      entitiesV285.onHint = (msg, ms) => showHint(msg, ms);
+      entitiesV285.onCrowAlert = (pos, radius) => {
+        if (Net && Net.isClient()) {
+          Net.sendToHost({ type: 'noise_evt', x: pos.x, y: pos.y || 0, z: pos.z, radius, kind: 'crow' });
+        } else if (Net && Net.isHost()) {
+          Net.broadcast({ type: 'remote_sfx', kind: 'crow', x: pos.x, y: pos.y || 0, z: pos.z, fromId: 'host' });
+        }
+      };
+    }
     titleSpot = new THREE.SpotLight(0xfff1d6, 0, 90, 0.42, 0.5, 1.2);
     scene.add(titleSpot, titleSpot.target);
     moths.onShriek = (pos, culprit) => {
@@ -1455,6 +1579,28 @@
     };
     player.hint = showHint;
     player.onPhoto = onPhoto;
+    player.onSheriffRadioUse = sr => {
+      if (!sr || sr.used || !V().v285) return;
+      sr.interactCount = (sr.interactCount || 0) + 1;
+      A.click && A.click(true);
+      if (sr.ledMat) sr.ledMat.color.setHex(sr.interactCount >= 3 ? 0xff4234 : 0xffaa33);
+      if (sr.interactCount < 3) {
+        showHint(sr.interactCount === 1
+          ? 'Tape on the radio reads: "DO NOT PICK UP."'
+          : 'You hear wet breathing inside the squelch channel...', 2300);
+        return;
+      }
+      sr.used = true;
+      sr.playing = true;
+      const leftCount = Math.max(0, EVIDENCE_NEEDED - evidenceCount);
+      const activeSeed = (currentRunSeed !== null && currentRunSeed !== undefined) ? currentRunSeed : ((world && world.seed) || 4082);
+      if (A.easterSheriffRadio) {
+        A.easterSheriffRadio(activeSeed, leftCount, sr.pos, () => {
+          if (sr) sr.playing = false;
+          if (sr && sr.ledMat) sr.ledMat.color.setHex(0x4a2018);
+        });
+      }
+    };
     player.onDiscreteNoise = (pos, radius, kind) => {
       if (Net && Net.isClient()) {
         Net.sendToHost({ type: 'noise_evt', x: pos.x, y: pos.y || 0, z: pos.z, radius, kind });
@@ -1532,6 +1678,7 @@
         completeEntityInvestigation('siren');
       }
       if (hazards && hazards.onRockImpact) hazards.onRockImpact(pos, msg => showHint(msg, 3200));
+      if (entitiesV285 && entitiesV285.onRockImpact && V().v285) entitiesV285.onRockImpact(pos);
     };
     siren.onEcho = d => {
       if ((state !== 'play' && state !== 'spectate') || A.still) return;
@@ -1614,6 +1761,7 @@
       sneaky.root.visible = true;
     }
     if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(true);
+    if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(true);
     if (fastone) {
       fastone.getWalkGrid && fastone.getWalkGrid();
       fastone.root.visible = true;
@@ -1634,6 +1782,7 @@
         world.hideSpots[0]._hlGroup.visible = false;
       }
     }
+    if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(false);
     if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(false);
     if (sneaky && sneaky.root) sneaky.root.visible = _prevSneakyVis;
     if (moths) {
@@ -2011,6 +2160,43 @@
         mk('path', { d: 'M32 38 L38 38 L38 32' }),
         mk('circle', { cx: '24', cy: '20', r: '4.2' }),
         mk('path', { d: 'M18 33 C18 26, 30 26, 30 33' })
+      );
+    } else if (id === 'trailhound') {
+      svg.append(
+        mk('path', { d: 'M10 30 L18 22 L32 23 L38 17 L41 21 L35 26 L34 36' }),
+        mk('path', { d: 'M16 24 L14 36' }),
+        mk('path', { d: 'M24 23 L23 36' }),
+        mk('path', { d: 'M36 16 L33 11' }),
+        mk('line', { x1: '6', y1: '36', x2: '15', y2: '36' })
+      );
+    } else if (id === 'mimic') {
+      svg.append(
+        mk('ellipse', { cx: '24', cy: '15', rx: '5.5', ry: '7' }),
+        mk('path', { d: 'M15 24 L33 24 L35 40 L13 40 Z' }),
+        mk('path', { d: 'M36 12 C40 15, 40 20, 36 23' }),
+        mk('path', { d: 'M39 9 C44 14, 44 21, 39 26' })
+      );
+    } else if (id === 'timber') {
+      svg.append(
+        mk('path', { d: 'M24 7 L14 23 L34 23 Z' }),
+        mk('path', { d: 'M24 16 L11 33 L37 33 Z' }),
+        mk('rect', { x: '21', y: '33', width: '6', height: '8' }),
+        mk('line', { x1: '21', y1: '26', x2: '23', y2: '26' }),
+        mk('line', { x1: '25', y1: '26', x2: '27', y2: '26' })
+      );
+    } else if (id === 'rootsnare') {
+      svg.append(
+        mk('ellipse', { cx: '24', cy: '34', rx: '14', ry: '4.5' }),
+        mk('path', { d: 'M15 33 L18 16 L22 32' }),
+        mk('path', { d: 'M22 32 L24 12 L27 32' }),
+        mk('path', { d: 'M27 32 L31 17 L34 33' })
+      );
+    } else if (id === 'crowflock') {
+      svg.append(
+        mk('path', { d: 'M7 18 Q15 11 23 18' }),
+        mk('path', { d: 'M25 14 Q33 8 41 15' }),
+        mk('path', { d: 'M14 29 Q24 21 34 29' }),
+        mk('circle', { cx: '24', cy: '29', r: '1.5' })
       );
     } else {
       svg.append(
@@ -2703,6 +2889,8 @@
     const sb = $('spectate-bar'); if (sb) sb.classList.remove('show');
     const th = $('coop-team-hud'); if (th) { th.classList.remove('show'); th.innerHTML = ''; }
     hideAllScreens();
+    syncDeathArchiveHint();
+    resetEasterEggs();
     if (document.pointerLockElement) document.exitPointerLock();
     if (player) { player.enabled = false; player.flashOn = false; player.mapOpen = false; }
     show('map-overlay', false);
@@ -2778,6 +2966,8 @@
     sneaky.reset();
     if (fastone) fastone.reset();
     if (hazards && hazards.reset) hazards.reset();
+    if (entitiesV285 && entitiesV285.reset) entitiesV285.reset();
+    resetEasterEggs();
     gameTime = 0;
     lastEvidenceTime = 0; hintUntil = 0; hintTarget = null;
     updateEvidenceUI();
@@ -2935,6 +3125,7 @@
     clearGlitch();
     clearFlashStrobe();
     clearFallFx();
+    if (gateRadioActive) { gateRadioActive = false; A.stopGateRadio && A.stopGateRadio(true); }
     show('pause');
     updateMatchIdWatermark();
     if (window.speechSynthesis) try { speechSynthesis.pause(); } catch (e) {}
@@ -3023,6 +3214,21 @@
     pendingCapture = { ev };
     if (Net && Net.isClient()) Net.sendToHost({ type: 'remote_photo', id: Net.localId });
     else if (Net && Net.isHost()) Net.broadcast({ type: 'remote_photo', id: 'host' });
+    // Easter Egg #4: Rooftop Signal Flicker (photo from Lookout Tower aimed at Water Tower)
+    if (V().v285 && world && world.waterTowerPos && world.waterTowerBeacon && player && player.pos && camera) {
+      const p = player.pos;
+      if (p.x >= 137.0 && p.x <= 143.0 && p.z >= 24.0 && p.z <= 30.0 && p.y >= 4.0) {
+        camera.getWorldDirection(fwd);
+        const dx = world.waterTowerPos.x - camera.position.x;
+        const dy = world.waterTowerPos.y - camera.position.y;
+        const dz = world.waterTowerPos.z - camera.position.z;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        if (((dx / len) * fwd.x + (dy / len) * fwd.y + (dz / len) * fwd.z) >= 0.80) {
+          queueWaterTowerMorse('HELP RUN');
+          showHint('A crimson lamp atop the Water Tower blinks back in Morse code...', 3800);
+        }
+      }
+    }
     if (!ev) return;
     if (Net && Net.isClient()) {
       if (!ev.found) {
@@ -3119,6 +3325,7 @@
     clearGlitch();
     clearFlashStrobe();
     clearFallFx();
+    if (gateRadioActive) { gateRadioActive = false; A.stopGateRadio && A.stopGateRadio(true); }
     A.setFlashlightBuzz(false); A.setHeartbeat(0);
     A.setBreathing && A.setBreathing(0);
     A.setProximityAmbient && A.setProximityAmbient(0);
@@ -3207,6 +3414,26 @@
       'Drops over 2.5m hurt — 1F roofs bruise (~15 HP), while 2F roofs strip ~68 HP and towers are lethal.',
       'Use interior stairwells to climb down safely instead of leaping off high rooftops.',
     ] },
+    trailhound: { title: 'CAUGHT ON YOUR OWN TRAIL', tips: [
+      'When wet sniffing and DO NOT BACKTRACK appear, keep moving forward for 12 seconds.',
+      'Retracing your recent path provokes an immediate Trailhound lunge. Hide indoors or press toward Siren Head to drive it off.',
+    ] },
+    mimic: { title: 'WRONG VOICE IN THE FOG', tips: [
+      'The Mimic imitates footsteps, flashlight clicks, and even squadmates just past your light.',
+      'Turn around and hold your beam directly onto it to shatter the decoy.',
+    ] },
+    timber: { title: 'FALSE PINE IN THE TREES', tips: [
+      'Avoid sprinting noisily through off-trail pines. If wood cracks behind you, turn and watch it directly to lock it still.',
+      'Hold steady eye contact for ~2 seconds to force a Timber Mimic back dormant.',
+    ] },
+    rootsnare: { title: 'SNARED IN THE BRIARS', tips: [
+      'Watch woodland dirt trails for dark coiled root patches and amber spores.',
+      'Mash [SPACE] to break free faster, or throw a rock ([G]) onto a snare to trigger it safely.',
+    ] },
+    crowflock: { title: 'STARTLED THE ROOST', tips: [
+      'Wraith Crows roost in forest clearings. Kill your flashlight and crouch-walk ([C]) past.',
+      'Diving crows strip 12 HP, blind you with static, and beacon Siren Head from 72m away.',
+    ] },
   };
   // death by damage (the Silent One / the Tenant)
   function clearGlitch() {
@@ -3269,6 +3496,7 @@
     clearGlitch();
     clearFlashStrobe();
     clearFallFx();
+    if (gateRadioActive) { gateRadioActive = false; A.stopGateRadio && A.stopGateRadio(true); }
     if (state === 'play' && (!Net || !Net.isCoop())) A.silenceWorld(true);
     if (sneaky && cause !== 'sneaky' && sneaky.attacking) sneaky.vanish(player, false);
     if (fastone && (!Net || !Net.isCoop())) { fastone.clearHighlight(); if (cause !== 'fastone') fastone.reset(); }
@@ -3473,6 +3701,7 @@
       $('damage').style.opacity = 0;
       deathRoom.show(dieCause);
       deathShown = true;
+      syncDeathArchiveHint();
       A.playMusic(null, 0.3);
       A.stopRinging();
       if (!Net || !Net.isCoop()) {
@@ -3551,6 +3780,7 @@
         $('damage').style.opacity = 0;
         deathRoom.show(dieCause);
         deathShown = true;
+        syncDeathArchiveHint();
         A.playMusic(null, 0.3);
         A.stopRinging();
         const kickToTitle = () => {
@@ -4085,6 +4315,41 @@
       const trimmed = mode.trim();
       if (trimmed !== _hc.subMode) { _hc.subMode = trimmed; A.setSubMode(trimmed); }
     }
+    const hound = (verNow.v285 && entitiesV285) ? entitiesV285.hound : null;
+    const houndWarn = !!(hound && (hound.state === 'scent_lock' || hound.state === 'lunge'));
+    const scentEl = hudEl('scentWarn', () => $('scent-lock-warn'));
+    if (scentEl) {
+      if (_hc.scentWarn !== houndWarn) { _hc.scentWarn = houndWarn; scentEl.classList.toggle('show', houndWarn); }
+      const houndLunge = !!(hound && hound.state === 'lunge');
+      if (_hc.scentLunge !== houndLunge) { _hc.scentLunge = houndLunge; scentEl.classList.toggle('lunge', houndLunge); }
+      if (houndWarn) {
+        const sf = hudEl('scentFill', () => $('scent-fill'));
+        const pct = houndLunge ? 100 : Math.max(0, Math.min(100, Math.round((hound.backtrack || 0) * 100)));
+        if (sf && _hc.scentPct !== pct) { _hc.scentPct = pct; sf.style.width = pct + '%'; }
+      }
+    }
+    const rooted = !!(verNow.v285 && player.rootPinTimer > 0);
+    const snareEl = hudEl('rootSnareBar', () => $('root-snare-bar'));
+    if (snareEl) {
+      if (_hc.rooted !== rooted) { _hc.rooted = rooted; snareEl.classList.toggle('show', rooted); }
+      if (rooted) {
+        const sFill = hudEl('rootSnareFill', () => $('root-snare-fill'));
+        const sPct = Math.max(0, Math.min(100, (player.rootPinTimer / (player.rootPinMax || 2.6)) * 100)).toFixed(1) + '%';
+        if (sFill && _hc.rootPct !== sPct) { _hc.rootPct = sPct; sFill.style.width = sPct; }
+      }
+    }
+    const crowEl = hudEl('crowStatic', () => $('crow-static'));
+    if (crowEl) {
+      if (verNow.v285 && player.crowStaticTimer > 0) {
+        const str = Math.min(1, player.crowStaticTimer / 2.2);
+        const op = (str * (0.28 + Math.random() * 0.42)).toFixed(2);
+        crowEl.style.opacity = op;
+        _hc.crowOp = op;
+      } else if (_hc.crowOp !== '0') {
+        _hc.crowOp = '0';
+        crowEl.style.opacity = '0';
+      }
+    }
     const fallEl = hudEl('fallFx', () => $('fall-fx'));
     if (fallEl) {
       const fAir = player.hidden ? 0 : (player.fallAir || 0);
@@ -4327,6 +4592,17 @@
         if (state === 'play' && sneaky.update(simDt, player, camera, siren) === 'kill') dieBy('sneaky');
         if (state === 'play' && fastone.update(simDt, player, camera, siren, gameTime) === 'kill') dieBy('fastone');
         if (state === 'play' && hazards) hazards.update(simDt, player, siren, gameTime);
+        if (state === 'play' && entitiesV285 && entitiesV285.update) {
+          const coopNames = isCoop && Net && Array.isArray(Net.players)
+            ? Net.players.filter(np => np && np.id !== Net.localId && !np.left && !np.hiddenAdmin && np.name).map(np => np.name)
+            : null;
+          entitiesV285.update(simDt, player, camera, siren, gameTime, { endingQueued, coopNames });
+        }
+        if (state === 'play') {
+          updateCorkboardEasterEgg();
+          updateGateRadioEasterEgg(simDt);
+          updateWaterTowerMorse(simDt);
+        }
         const verNow = V();
         const birdDisturbed = !!(player.sprinting || player.noiseRadius >= 28 || player.spike >= 12);
         _threatsList.length = 0;
@@ -4855,6 +5131,12 @@
           openChat();
           return;
         }
+      }
+      if (state === 'dead' && deathShown && V().deathRoom && V().v285 && deathRoom && (e.code === 'KeyV' || e.code === 'Digit4') && !e.repeat) {
+        e.preventDefault();
+        deathRoom.toggleArchiveTape();
+        syncDeathArchiveHint();
+        return;
       }
       if (e.code === 'KeyH' && state === 'play' && !(LO.admin && LO.admin.open)) useHint();
       if (e.code === 'Escape') {
@@ -6275,6 +6557,7 @@
           else if (msg.kind === 'glass' && A.hazardGlass) A.hazardGlass(pos);
           else if (msg.kind === 'floorboard' && A.hazardCreak) A.hazardCreak(pos);
           else if (msg.kind === 'tindebris' && A.hazardTinClatter) A.hazardTinClatter(pos);
+          else if (msg.kind === 'crow' && A.crowScreech) A.crowScreech(pos);
         } else if (msg.type === 'moth_shriek') {
           const pos = { x: msg.x || 0, y: msg.y || 2, z: msg.z || 0 };
           if (state === 'play') unlockEntityDossier('moth');
@@ -6430,6 +6713,13 @@ function boot() {
     };
     gate.addEventListener('click', leaveGate);
     window.addEventListener('keydown', leaveGate);
+    document.addEventListener('click', ev => {
+      if (state !== 'dead' || !deathShown || !V().deathRoom || !V().v285 || !deathRoom) return;
+      if (ev.target && ev.target.closest('button, .menu, .panel-screen.active, #admin-panel')) return;
+      const ndcX = (ev.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      const ndcY = -(ev.clientY / Math.max(1, window.innerHeight)) * 2 + 1;
+      if (deathRoom.handleClick(ndcX, ndcY)) syncDeathArchiveHint();
+    });
     LO.adminHost = {
       getState: () => state,
       isPaused: () => state === 'paused' || coopMenuOpen,
@@ -6442,6 +6732,12 @@ function boot() {
       getSneaky: () => sneaky,
       getFastOne: () => fastone,
       getHazards: () => hazards,
+      getEntitiesV285: () => entitiesV285,
+      forceTrailhound: () => entitiesV285 && player && entitiesV285.forceTrailhound(player),
+      forceMimic: () => entitiesV285 && player && entitiesV285.forceMimic(player, { coopNames: Net && Net.players ? Net.players.map(p => p.name) : [] }),
+      forceTimber: () => entitiesV285 && player && entitiesV285.forceTimber(player),
+      triggerMorseEasterEgg: () => queueWaterTowerMorse('HELP RUN'),
+      toggleDeathArchive: () => { if (deathRoom) { deathRoom.toggleArchiveTape(); syncDeathArchiveHint(); } },
       getRenderer: () => renderer,
       getScene: () => scene,
       getCamera: () => camera,
@@ -6685,7 +6981,7 @@ function boot() {
       },
     };
     // expose for debugging
-    LO.debug = { setTitleT(t) { titleT = t; }, get deathRoom() { return deathRoom; }, setGameTime(t) { gameTime = t; }, get cutscene() { return cutscene; }, get state() { return state; }, get world() { return world; }, get siren() { return siren; }, get player() { return player; }, get moths() { return moths; }, get sneaky() { return sneaky; }, get fastone() { return fastone; }, get hazards() { return hazards; }, startGame, startEnding, beginPlay };
+    LO.debug = { setTitleT(t) { titleT = t; }, get deathRoom() { return deathRoom; }, setGameTime(t) { gameTime = t; }, get cutscene() { return cutscene; }, get state() { return state; }, get world() { return world; }, get siren() { return siren; }, get player() { return player; }, get moths() { return moths; }, get sneaky() { return sneaky; }, get fastone() { return fastone; }, get hazards() { return hazards; }, get entitiesV285() { return entitiesV285; }, startGame, startEnding, beginPlay };
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

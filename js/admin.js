@@ -30,6 +30,11 @@
     noSilent: false,
     noTenant: false,
     noExposure: false,
+    noTrailhound: false,
+    noMimic: false,
+    noTimber: false,
+    noRootSnare: false,
+    noCrowFlock: false,
     // hazards
     noHazards: false,
     noPowerlines: false,
@@ -42,6 +47,7 @@
     dbgHideSpots: false,
     dbgHazards: false,
     dbgPlayers: false,
+    dbgHighlightEntities: false,
     dbgFreezeBirds: false,
     // extended entity/player/world controls
     freezeAllEntities: false,
@@ -87,6 +93,7 @@
   let dbgHideGroup = null;
   let dbgHazardGroup = null;
   let dbgPlayersGroup = null;
+  let dbgHighlightGroup = null;
 
   function setStatus(msg) {
     statusMsg = msg || '';
@@ -209,9 +216,9 @@
     if (!scene) return;
 
     const hazards = H.getHazards ? H.getHazards() : null;
-    const anyOn = admin.dbgSiren || admin.dbgEvidence || admin.dbgHideSpots || admin.dbgHazards || admin.dbgPlayers;
+    const anyOn = admin.dbgSiren || admin.dbgEvidence || admin.dbgHideSpots || admin.dbgHazards || admin.dbgPlayers || admin.dbgHighlightEntities;
     if (!anyOn) {
-      if (dbgGroup) { disposeGroup(dbgGroup); dbgGroup = null; dbgScene = null; dbgSirenLine = null; dbgSirenTarget = null; dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; dbgPlayersGroup = null; }
+      if (dbgGroup) { disposeGroup(dbgGroup); dbgGroup = null; dbgScene = null; dbgSirenLine = null; dbgSirenTarget = null; dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; dbgPlayersGroup = null; dbgHighlightGroup = null; }
       return;
     }
 
@@ -221,7 +228,7 @@
       scene.add(dbgGroup);
       dbgScene = scene;
       dbgSirenLine = null; dbgSirenTarget = null;
-      dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; dbgPlayersGroup = null;
+      dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; dbgPlayersGroup = null; dbgHighlightGroup = null;
     }
 
     // 1. Siren Head path & target marker
@@ -383,6 +390,151 @@
       });
     } else if (dbgPlayersGroup) {
       dbgPlayersGroup.visible = false;
+    }
+
+    // 6. Highlight All Active Entities in Red (X-Ray outlines + sky tracers)
+    if (admin.dbgHighlightEntities) {
+      if (!dbgHighlightGroup) {
+        dbgHighlightGroup = new THREE.Group();
+        dbgHighlightGroup._slots = [];
+        dbgHighlightGroup._boxGeo = new THREE.BoxGeometry(1, 1, 1);
+        dbgHighlightGroup._beamGeo = new THREE.CylinderGeometry(0.12, 0.12, 1, 6);
+        dbgHighlightGroup._gemGeo = new THREE.OctahedronGeometry(0.42, 0);
+        dbgHighlightGroup._wireMat = new THREE.MeshBasicMaterial({
+          color: 0xff2424,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.94,
+          depthTest: false,
+          depthWrite: false,
+          fog: false,
+        });
+        dbgHighlightGroup._beamMat = new THREE.MeshBasicMaterial({
+          color: 0xff2828,
+          transparent: true,
+          opacity: 0.38,
+          depthTest: false,
+          depthWrite: false,
+          fog: false,
+        });
+        dbgHighlightGroup._dormantWireMat = new THREE.MeshBasicMaterial({
+          color: 0xff5252,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.62,
+          depthTest: false,
+          depthWrite: false,
+          fog: false,
+        });
+        dbgGroup.add(dbgHighlightGroup);
+      }
+      dbgHighlightGroup.visible = true;
+
+      let slotIdx = 0;
+      const placeHighlight = (x, y, z, w, h, d, beamH, yaw, soft) => {
+        let entry = dbgHighlightGroup._slots[slotIdx];
+        if (!entry) {
+          const grp = new THREE.Group();
+          const box = new THREE.Mesh(dbgHighlightGroup._boxGeo, dbgHighlightGroup._wireMat);
+          const beam = new THREE.Mesh(dbgHighlightGroup._beamGeo, dbgHighlightGroup._beamMat);
+          const gem = new THREE.Mesh(dbgHighlightGroup._gemGeo, dbgHighlightGroup._wireMat);
+          box.renderOrder = 999;
+          beam.renderOrder = 998;
+          gem.renderOrder = 999;
+          box.frustumCulled = false;
+          beam.frustumCulled = false;
+          gem.frustumCulled = false;
+          grp.add(box, beam, gem);
+          dbgHighlightGroup.add(grp);
+          entry = { grp, box, beam, gem };
+          dbgHighlightGroup._slots[slotIdx] = entry;
+        }
+        slotIdx++;
+        entry.grp.visible = true;
+        entry.grp.position.set(x, y || 0, z);
+        entry.grp.rotation.y = yaw || 0;
+        entry.box.material = soft ? dbgHighlightGroup._dormantWireMat : dbgHighlightGroup._wireMat;
+        entry.gem.material = soft ? dbgHighlightGroup._dormantWireMat : dbgHighlightGroup._wireMat;
+        entry.box.scale.set(w, h, d);
+        entry.box.position.set(0, h * 0.5, 0);
+        if (beamH > 0) {
+          entry.beam.visible = true;
+          entry.beam.scale.set(1, beamH, 1);
+          entry.beam.position.set(0, beamH * 0.5, 0);
+        } else {
+          entry.beam.visible = false;
+        }
+        entry.gem.position.set(0, h + 0.9, 0);
+        entry.gem.rotation.y += 0.05;
+      };
+
+      const fastone = H.getFastOne ? H.getFastOne() : null;
+      const sneaky = H.getSneaky ? H.getSneaky() : null;
+      const moths = H.getMoths ? H.getMoths() : null;
+      const ev285 = H.getEntitiesV285 ? H.getEntitiesV285() : null;
+
+      if (siren && siren.root && siren.root.visible && siren.pos) {
+        placeHighlight(siren.pos.x, siren.pos.y || 0, siren.pos.z, 2.7, 11.4, 2.3, 30, siren.yaw || 0, false);
+      }
+      if (!admin.noFastOne && fastone && fastone.state !== 'idle' && fastone.root && fastone.root.visible && fastone.pos) {
+        placeHighlight(fastone.pos.x, fastone.pos.y || 0, fastone.pos.z, 1.5, 2.4, 1.3, 22, fastone.root.rotation ? fastone.root.rotation.y : 0, false);
+      }
+      if (!admin.noSneaky && sneaky && sneaky.attacking && sneaky.root && sneaky.root.visible) {
+        const sp = sneaky.root.position;
+        placeHighlight(sp.x, sp.y || 0, sp.z, 1.2, 2.1, 1.2, 20, sneaky.root.rotation ? sneaky.root.rotation.y : 0, false);
+      }
+      if (!admin.noMoths && moths && (!moths.root || moths.root.visible) && Array.isArray(moths.moths)) {
+        for (let i = 0; i < moths.moths.length; i++) {
+          const m = moths.moths[i];
+          if (m && m.active && m.g && m.g.visible) {
+            placeHighlight(m.g.position.x, m.g.position.y - 0.5, m.g.position.z, 1.4, 1.4, 1.4, 10, m.g.rotation ? m.g.rotation.y : 0, m.lit <= 0.1);
+          }
+        }
+      }
+      const v285On = !LO.ver || LO.ver().v285;
+      if (v285On && ev285 && (!ev285.root || ev285.root.visible)) {
+        if (!admin.noTrailhound && ev285.hound && ev285.hound.group && ev285.hound.group.visible && ev285.hound.state !== 'cooldown') {
+          const h = ev285.hound;
+          placeHighlight(h.pos.x, h.pos.y || 0, h.pos.z, 1.2, 1.35, 1.9, 22, h.group.rotation ? h.group.rotation.y : 0, false);
+        }
+        if (!admin.noMimic && ev285.mimic && ev285.mimic.group && ev285.mimic.group.visible && ev285.mimic.state !== 'cooldown') {
+          const m = ev285.mimic;
+          placeHighlight(m.pos.x, m.pos.y || 0, m.pos.z, 1.15, 2.25, 1.15, 22, m.group.rotation ? m.group.rotation.y : 0, false);
+        }
+        if (!admin.noTimber && Array.isArray(ev285.timbers)) {
+          for (let i = 0; i < ev285.timbers.length; i++) {
+            const t = ev285.timbers[i];
+            if (!t || !t.pos) continue;
+            if (t.state === 'stalk') {
+              placeHighlight(t.pos.x, t.pos.y || 0, t.pos.z, 1.9, 6.2, 1.9, 22, t.group ? t.group.rotation.y : 0, false);
+            } else if (t.cooldown <= 0) {
+              placeHighlight(t.pos.x, t.pos.y || 0, t.pos.z, 1.4, 5.2, 1.4, 10, t.group ? t.group.rotation.y : 0, true);
+            }
+          }
+        }
+        if (!admin.noRootSnare && Array.isArray(ev285.snares)) {
+          for (let i = 0; i < ev285.snares.length; i++) {
+            const s = ev285.snares[i];
+            if (s && s.pos && (s.cooldown <= 0 || s.snapT > 0)) {
+              placeHighlight(s.pos.x, s.pos.y || 0, s.pos.z, 2.0, 0.75, 2.0, 8, 0, s.snapT <= 0);
+            }
+          }
+        }
+        if (!admin.noCrowFlock && Array.isArray(ev285.flocks)) {
+          for (let i = 0; i < ev285.flocks.length; i++) {
+            const f = ev285.flocks[i];
+            if (f && f.pos && (f.cooldown <= 0 || f.burstTimer > 0)) {
+              placeHighlight(f.pos.x, f.pos.y || 0, f.pos.z, 2.8, 1.4, 2.8, 12, 0, f.burstTimer <= 0 && (f.agitation || 0) < 0.25);
+            }
+          }
+        }
+      }
+
+      for (let i = slotIdx; i < dbgHighlightGroup._slots.length; i++) {
+        dbgHighlightGroup._slots[i].grp.visible = false;
+      }
+    } else if (dbgHighlightGroup) {
+      dbgHighlightGroup.visible = false;
     }
   }
 
@@ -697,6 +849,191 @@
         setStatus('Exposure cleared.');
         break;
 
+      // ---- v2.8.5 Forest Entities & Easter Eggs ----
+      case 'v285-hound':
+        if (!ensurePlayContext() || !H.forceTrailhound) return;
+        admin.noTrailhound = false;
+        H.forceTrailhound();
+        setStatus('The Trailhound locked onto your breadcrumb trail!');
+        break;
+      case 'v285-hound-lunge': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.forceTrailhoundLunge) return;
+        admin.noTrailhound = false;
+        ev.forceTrailhoundLunge(player);
+        setStatus('The Trailhound lunged along your trail!');
+        break;
+      }
+      case 'v285-hound-flee': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.forceTrailhoundFlee) return;
+        ev.forceTrailhoundFlee(player, siren);
+        setStatus('The Trailhound panicked and fled into the forest!');
+        break;
+      }
+      case 'v285-hound-clear': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.dismissTrailhound) return;
+        ev.dismissTrailhound();
+        setStatus('The Trailhound dismissed into cooldown.');
+        break;
+      }
+      case 'v285-hound-tp': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.hound) return;
+        if (ev.hound.state === 'cooldown' && H.forceTrailhound) {
+          admin.noTrailhound = false;
+          H.forceTrailhound();
+        }
+        safeTeleport({ x: ev.hound.pos.x + 5.5, y: 0, z: ev.hound.pos.z + 5.5 }, ev.hound.pos);
+        setStatus('Teleported near The Trailhound.');
+        break;
+      }
+      case 'v285-mimic':
+        if (!ensurePlayContext() || !H.forceMimic) return;
+        admin.noMimic = false;
+        H.forceMimic();
+        setStatus('The Mimic is lurking just beyond your beam!');
+        break;
+      case 'v285-mimic-decoy': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.emitMimicDecoyNow) return;
+        admin.noMimic = false;
+        const names = (LO.Net && LO.Net.players) ? LO.Net.players.map(p => p.name) : [];
+        ev.emitMimicDecoyNow(player, { coopNames: names });
+        setStatus('The Mimic emitted an audio decoy cue!');
+        break;
+      }
+      case 'v285-mimic-surge': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.forceMimicSurge) return;
+        admin.noMimic = false;
+        const names = (LO.Net && LO.Net.players) ? LO.Net.players.map(p => p.name) : [];
+        ev.forceMimicSurge(player, { coopNames: names });
+        setStatus('The Mimic began surging toward you!');
+        break;
+      }
+      case 'v285-mimic-clear': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.dismissMimic) return;
+        ev.dismissMimic();
+        setStatus('The Mimic dismissed into cooldown.');
+        break;
+      }
+      case 'v285-mimic-tp': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.mimic) return;
+        if (ev.mimic.state === 'cooldown' && H.forceMimic) {
+          admin.noMimic = false;
+          H.forceMimic();
+        }
+        safeTeleport({ x: ev.mimic.pos.x + 6.0, y: 0, z: ev.mimic.pos.z + 6.0 }, ev.mimic.pos);
+        setStatus('Teleported facing The Mimic.');
+        break;
+      }
+      case 'v285-timber':
+        if (!ensurePlayContext() || !H.forceTimber) return;
+        admin.noTimber = false;
+        H.forceTimber();
+        setStatus('A False Pine cracked open nearby — watch it to freeze it!');
+        break;
+      case 'v285-timber-all': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.forceAllTimbers) return;
+        admin.noTimber = false;
+        const n = ev.forceAllTimbers(player);
+        setStatus(`Awakened all ${n} Timber Mimic${n === 1 ? '' : 's'}!`);
+        break;
+      }
+      case 'v285-timber-clear': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.dismissTimbers) return;
+        const n = ev.dismissTimbers();
+        setStatus(`Returned ${n} Timber Mimic${n === 1 ? '' : 's'} to dormant trunks.`);
+        break;
+      }
+      case 'v285-timber-tp': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.timbers || !ev.timbers.length) { setStatus('No Timber Mimics spawned.'); break; }
+        const pick = ev.timbers.slice().sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos))[0];
+        safeTeleport({ x: pick.pos.x + 6.5, y: 0, z: pick.pos.z + 6.5 }, pick.pos);
+        setStatus('Teleported facing nearest False Pine.');
+        break;
+      }
+      case 'v285-snare-tp': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.snares || !ev.snares.length) { setStatus('No Root-Snares spawned.'); break; }
+        const s = ev.snares.slice().sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos))[0];
+        safeTeleport({ x: s.pos.x + 2.4, y: 0, z: s.pos.z + 2.4 }, s.pos);
+        setStatus('Teleported near nearest Root-Snare.');
+        break;
+      }
+      case 'v285-snare-pin': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.triggerRootPin) return;
+        admin.noRootSnare = false;
+        ev.triggerRootPin(player);
+        setStatus('Snapped Root-Snare & pinned movement (2.6s)!');
+        break;
+      }
+      case 'v285-snare-reset': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.resetAllSnares) return;
+        const n = ev.resetAllSnares(player);
+        setStatus(`Re-armed all ${n} Root-Snare${n === 1 ? '' : 's'} & freed movement.`);
+        break;
+      }
+      case 'v285-crow-tp': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.flocks || !ev.flocks.length) { setStatus('No Carrion Flocks spawned.'); break; }
+        const f = ev.flocks.slice().sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos))[0];
+        safeTeleport({ x: f.pos.x + 4.5, y: 0, z: f.pos.z + 4.5 }, f.pos);
+        setStatus('Teleported near nearest Carrion Flock roost.');
+        break;
+      }
+      case 'v285-crow-startle': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.triggerCrowStartle) return;
+        admin.noCrowFlock = false;
+        ev.triggerCrowStartle(player, siren);
+        setStatus('Carrion Flock burst skyward — Siren Head alerted!');
+        break;
+      }
+      case 'v285-crow-reset': {
+        if (!ensurePlayContext()) return;
+        const ev = H.getEntitiesV285 && H.getEntitiesV285();
+        if (!ev || !ev.resetAllFlocks) return;
+        const n = ev.resetAllFlocks(player);
+        setStatus(`Restored all ${n} Carrion Flock roost${n === 1 ? '' : 's'}.`);
+        break;
+      }
+      case 'v285-morse':
+        if (!ensurePlayContext() || !H.triggerMorseEasterEgg) return;
+        H.triggerMorseEasterEgg();
+        setStatus('Water Tower Morse beacon pulsing HELP / RUN.');
+        break;
+      case 'v285-gate':
+        if (!ensurePlayContext() || !world || !world.gateZone) return;
+        safeTeleport({ x: world.gateZone.x, y: 0, z: world.gateZone.z + 4.5 }, world.gateZone.radioPos);
+        setStatus('Teleported to South Roadblock gate zone.');
+        break;
+
       // ---- Player Meters & Cheats ----
       case 'p-heal':
         if (!ensurePlayContext()) return;
@@ -762,7 +1099,9 @@
       case 'p-clear-slow':
         if (!ensurePlayContext()) return;
         player.trapSlowTimer = 0;
-        setStatus('Cleared bear trap slow.');
+        player.rootPinTimer = 0;
+        player.crowStaticTimer = 0;
+        setStatus('Cleared bear trap, root-snare pin & crow static.');
         break;
 
       // ---- World / Evidence / Teleports ----
@@ -1049,7 +1388,7 @@
       LO.Settings && LO.Settings.set('showFps', !LO.settings.showFps);
       admin.showFps = !!LO.settings.showFps;
     }
-    if (key === 'dbgSiren' || key === 'dbgEvidence' || key === 'dbgHideSpots' || key === 'dbgHazards' || key === 'dbgPlayers') syncDebugVisuals();
+    if (key === 'dbgSiren' || key === 'dbgEvidence' || key === 'dbgHideSpots' || key === 'dbgHazards' || key === 'dbgPlayers' || key === 'dbgHighlightEntities') syncDebugVisuals();
     if (H && H.addLocalAdminLog) {
       const valNow = key === 'showFps' ? !!(LO.settings && LO.settings.showFps) : !!admin[key];
       H.addLocalAdminLog({
@@ -1122,6 +1461,16 @@
     }
 
     if (admin.activeTab === 'entities') {
+      const ev285 = H && H.getEntitiesV285 ? H.getEntitiesV285() : null;
+      const evSum = ev285 && ev285.getSummary ? ev285.getSummary() : null;
+
+      body.appendChild(group('ENTITY VISIBILITY & GLOBAL OVERRIDES', [
+        toggleBtn('Highlight All Active Entities (Red)', 'dbgHighlightEntities', 'Crimson X-ray outline & beacons on active threats'),
+        toggleBtn('Freeze All Entities', 'freezeAllEntities', 'Pauses Siren, Moths, Ambushers & Forest AI'),
+        toggleBtn('Chaos Mode (Max Aggro)', 'chaosMode', '100% anger + 2.5x spawn & ambush rate'),
+        toggleBtn('Ignore Player / No Catch', 'sirenIgnore', 'Allows watching AI safely'),
+      ]));
+
       body.appendChild(group('THE FAST ONE (PHENOMENON-242)', [
         btn('Spawn Breach Now', 'fo-spawn', null, 'danger'),
         btn('Skip Telegraph -> Chase', 'fo-chase'),
@@ -1139,7 +1488,7 @@
         toggleBtn('Disable Sneaky One', 'noSneaky'),
       ]));
 
-      body.appendChild(group('SIREN HEAD & GLOBAL ENTITY CONTROL', [
+      body.appendChild(group('SIREN HEAD (PHENOMENON-240)', [
         btn('State: Wander', 'sh-wander'),
         btn('State: Investigate Here', 'sh-investigate'),
         btn('State: Breach Far Fence', 'sh-breach-far'),
@@ -1150,10 +1499,7 @@
         btn('TP Far Corner', 'sh-tp-far'),
         btn('Anger -> 0%', 'sh-anger-0'),
         btn('Anger -> 100%', 'sh-anger-100'),
-        toggleBtn('Ignore Player / No Catch', 'sirenIgnore', 'Allows watching AI safely'),
         toggleBtn('Freeze Siren AI', 'sirenFreeze'),
-        toggleBtn('Freeze All Entities', 'freezeAllEntities', 'Pauses Siren, Moths, Ambushers'),
-        toggleBtn('Chaos Mode (Max Aggro)', 'chaosMode', '100% anger + 2.5x ambush rate'),
       ]));
 
       const shSpdCard = document.createElement('div');
@@ -1185,6 +1531,52 @@
         btn('Exposure: Pre-Lunge (9.5s)', 'expo-lunge', null, 'danger'),
         btn('Exposure: Clear', 'expo-clear'),
         toggleBtn('Disable Exposure', 'noExposure'),
+      ]));
+
+      const v285Banner = document.createElement('div');
+      v285Banner.className = 'adm-banner';
+      const v285Txt = document.createElement('span');
+      v285Txt.textContent = evSum
+        ? `v2.8.5 LIVE — Hound:${String(evSum.houndState).toUpperCase()} · Mimic:${String(evSum.mimicState).toUpperCase()} · False Pines:${evSum.timberAwake}/${evSum.timberCount} · Snares:${evSum.snaresArmed}/${evSum.snaresTotal} · Crows:${evSum.flocksReady}/${evSum.flocksTotal}`
+        : 'v2.8.5 Forest & Paranoia entities spawn during active play.';
+      v285Banner.appendChild(v285Txt);
+      body.appendChild(v285Banner);
+
+      body.appendChild(group('THE TRAILHOUND (PHENOMENON-246)', [
+        btn('Spawn Scent-Lock', 'v285-hound', null, 'danger'),
+        btn('Force Backtrack Lunge', 'v285-hound-lunge', null, 'danger'),
+        btn('Force Siren-Flee', 'v285-hound-flee'),
+        btn('TP Near Trailhound', 'v285-hound-tp'),
+        btn('Dismiss / Cooldown', 'v285-hound-clear'),
+        toggleBtn('Disable Trailhound', 'noTrailhound', 'Blocks scent-lock ambushes'),
+      ]));
+
+      body.appendChild(group('THE MIMIC (PHENOMENON-255)', [
+        btn('Spawn Near Beam', 'v285-mimic', null, 'danger'),
+        btn('Emit Voice / Click Decoy', 'v285-mimic-decoy'),
+        btn('Force Stalk Surge', 'v285-mimic-surge', null, 'danger'),
+        btn('TP Facing Mimic', 'v285-mimic-tp'),
+        btn('Dismiss / Cooldown', 'v285-mimic-clear'),
+        toggleBtn('Disable The Mimic', 'noMimic', 'Blocks co-op voice/flashlight decoys'),
+      ]));
+
+      body.appendChild(group('THE TIMBER MIMIC (FALSE PINE)', [
+        btn('Awaken Nearest False Pine', 'v285-timber', null, 'danger'),
+        btn('Awaken All False Pines', 'v285-timber-all', null, 'danger'),
+        btn('TP Facing False Pine', 'v285-timber-tp'),
+        btn('Reset All to Dormant', 'v285-timber-clear'),
+        toggleBtn('Disable Timber Mimics', 'noTimber', 'Keeps False Pines harmless'),
+      ]));
+
+      body.appendChild(group('THE ROOT-SNARE & CARRION FLOCK', [
+        btn('TP Nearest Root-Snare', 'v285-snare-tp'),
+        btn('Snap & Pin Player (2.6s)', 'v285-snare-pin', null, 'danger'),
+        btn('Reset All Root-Snares', 'v285-snare-reset'),
+        toggleBtn('Disable Root-Snares', 'noRootSnare', 'Disables ground vine traps'),
+        btn('TP Nearest Carrion Flock', 'v285-crow-tp'),
+        btn('Startle Flock + Alert Siren', 'v285-crow-startle', null, 'danger'),
+        btn('Restore All Flocks', 'v285-crow-reset'),
+        toggleBtn('Disable Carrion Flocks', 'noCrowFlock', 'Disables crow roost alerts'),
       ]));
     } else if (admin.activeTab === 'hazards') {
       const haz = H && H.getHazards && H.getHazards();
@@ -1351,6 +1743,8 @@
         btn('Nearest Exterior Dumpster', 'tp-dumpster'),
         btn('Farthest Perimeter Fence', 'tp-fence'),
         btn('Wall Map Location', 'tp-wallmap'),
+        btn('South Gate Roadblock', 'v285-gate'),
+        btn('Trigger Water Tower Morse', 'v285-morse'),
       ]));
 
       body.appendChild(group('WORLD & PROPS', [
@@ -1426,7 +1820,8 @@
       const dBody = document.createElement('div');
       dBody.className = 'adm-muted';
       dBody.style.lineHeight = '1.55';
-      let shDist = '-', mothDist = '-', evDist = '-', hideDist = '-';
+      const ev285 = H && H.getEntitiesV285 && H.getEntitiesV285();
+      let shDist = '-', mothDist = '-', evDist = '-', hideDist = '-', houndDist = '-', mimicDist = '-', timberDist = '-';
       if (player && player.pos) {
         if (siren && siren.pos) shDist = Math.round(Math.hypot(siren.pos.x - player.pos.x, siren.pos.z - player.pos.z)) + 'm';
         if (moths && Array.isArray(moths.moths)) {
@@ -1450,15 +1845,27 @@
           });
           if (best < Infinity) hideDist = Math.round(best) + 'm';
         }
+        if (ev285) {
+          if (ev285.hound && ev285.hound.state !== 'cooldown') houndDist = Math.round(ev285.hound.pos.distanceTo(player.pos)) + 'm';
+          if (ev285.mimic && ev285.mimic.state !== 'cooldown') mimicDist = Math.round(ev285.mimic.pos.distanceTo(player.pos)) + 'm';
+          if (Array.isArray(ev285.timbers) && ev285.timbers.length) {
+            let best = Infinity;
+            ev285.timbers.forEach(t => { if (t && t.pos) best = Math.min(best, t.pos.distanceTo(player.pos)); });
+            if (best < Infinity) timberDist = Math.round(best) + 'm';
+          }
+        }
       }
       const repCnt = H && H.getReplayCount ? H.getReplayCount() : 0;
+      const evSum = ev285 && ev285.getSummary ? ev285.getSummary() : null;
       dBody.innerHTML =
         `Siren Head: <b>${shDist}</b> · Nearest Moth: <b>${mothDist}</b> · Nearest Evidence: <b>${evDist}</b> · Nearest Hide Spot: <b>${hideDist}</b><br>` +
+        `Trailhound: <b>${evSum ? String(evSum.houndState).toUpperCase() : '-'} (${houndDist})</b> · Mimic: <b>${evSum ? String(evSum.mimicState).toUpperCase() : '-'} (${mimicDist})</b> · False Pine: <b>${timberDist}</b><br>` +
         `Replay Buffer: <b>${repCnt}</b> frames`;
       distCard.append(dh, dBody);
       body.appendChild(distCard);
 
       body.appendChild(group('3D DEBUG OVERLAYS & STATS', [
+        toggleBtn('Highlight All Active Entities (Red)', 'dbgHighlightEntities', 'Crimson X-ray wireframe & sky beacons'),
         toggleBtn('Siren Head Path & Target', 'dbgSiren', 'Red line + target sphere'),
         toggleBtn('Unfound Evidence Beams', 'dbgEvidence', 'Tall cyan beacons'),
         toggleBtn('Hiding Spot Markers', 'dbgHideSpots', 'Blue dumpster · Green locker'),
@@ -1482,6 +1889,11 @@
         btn('Die: Bear Trap', 'die', 'beartrap', 'danger'),
         btn('Die: Steam Leak', 'die', 'steam', 'danger'),
         btn('Die: Fall Damage', 'die', 'fall', 'danger'),
+        btn('Die: The Trailhound', 'die', 'trailhound', 'danger'),
+        btn('Die: The Mimic', 'die', 'mimic', 'danger'),
+        btn('Die: Timber Mimic', 'die', 'timber', 'danger'),
+        btn('Die: Root-Snare', 'die', 'rootsnare', 'danger'),
+        btn('Die: Carrion Flock', 'die', 'crowflock', 'danger'),
       ]));
     } else if (admin.activeTab === 'multiplayer') {
       const Net = LO.Net;
@@ -2457,14 +2869,21 @@
     const dc = rend && rend.info ? rend.info.render.calls : '-';
     const tris = rend && rend.info ? rend.info.render.triangles : '-';
     const slowTxt = player && player.trapSlowTimer > 0 ? ` · SLOW ${player.trapSlowTimer.toFixed(1)}s` : '';
+    const pinTxt = player && player.rootPinTimer > 0 ? ` · PIN ${player.rootPinTimer.toFixed(1)}s` : '';
+    const ev285 = H.getEntitiesV285 && H.getEntitiesV285();
+    const evSum = ev285 && ev285.getSummary ? ev285.getSummary() : null;
+    const v285Txt = evSum
+      ? `HOUND:${String(evSum.houndState).toUpperCase()} · MIMIC:${String(evSum.mimicState).toUpperCase()} · PINES:${evSum.timberAwake}/${evSum.timberCount} · SNARES:${evSum.snaresArmed}/${evSum.snaresTotal} · CROWS:${evSum.flocksReady}/${evSum.flocksTotal}`
+      : '-';
 
     strip.innerHTML =
       `<div><b>STATE</b> ${st.toUpperCase()} (${LO.settings ? 'v' + LO.settings.gameVersion : ''})</div>` +
       `<div><b>POS</b> ${px}, ${py}, ${pz}</div>` +
-      `<div><b>PLAYER</b> ${hp}HP · ${sta}% STA · ${bat}% BAT · ${noise}m NOISE · MAP ${mapTxt}${slowTxt}</div>` +
+      `<div><b>PLAYER</b> ${hp}HP · ${sta}% STA · ${bat}% BAT · ${noise}m NOISE · MAP ${mapTxt}${slowTxt}${pinTxt}</div>` +
       `<div><b>ADRENALINE</b> ${adr}${player && player.windedTimer > 0 ? ` · WINDED ${player.windedTimer.toFixed(1)}s` : ''}</div>` +
       `<div><b>SIREN</b> ${shState} · ${shDist} · ANGER ${shAnger}</div>` +
       `<div><b>AMBUSH</b> FAST:${foTxt} · SNEAKY:${snTxt}</div>` +
+      `<div><b>v2.8.5</b> ${v285Txt}</div>` +
       `<div><b>WORLD</b> EV ${H.getEvidenceCount()}/5 · FENCES BROKEN ${brokenFences} · SMASHED ${smashedBldgs} · HAZ ${hazCnt}</div>` +
       `<div><b>PERF</b> CALLS ${dc} · TRIS ${tris}</div>`;
   }

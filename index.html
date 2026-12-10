@@ -6,7 +6,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.8.4">
+<link rel="stylesheet" href="css/style.css?v=2.8.5">
 </head>
 <body>
 
@@ -45,7 +45,7 @@
     </nav>
   </div>
   <div class="title-footer">
-    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.8.4</button>
+    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.8.5</button>
     <span class="ver-sep" aria-hidden="true">&nbsp;·&nbsp;</span>
     <button type="button" id="footer-settings-btn" class="footer-settings-btn" data-action="settings" title="Open Settings" aria-label="Settings">
       <svg class="footer-cog" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
@@ -132,7 +132,7 @@
               <div class="coop-label">BUILD VERSION</div>
               <div class="mp-field-hint">All joining teammates sync to this build.</div>
             </div>
-            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.8.4</button>
+            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.8.5</button>
           </div>
         </div>
         <div id="coop-host-status" class="coop-status"></div>
@@ -171,7 +171,7 @@
         </div>
         <div class="coop-ver-wrap">
           <div class="coop-label">BUILD VERSION</div>
-          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.8.4</button>
+          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.8.5</button>
         </div>
         <div class="coop-ping-wrap">
           <div class="coop-label">PING</div>
@@ -271,7 +271,13 @@
       <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
     </div>
     <div class="panel-body">
-      <div class="upd" data-ver="2.8.4"><h3>v2.8.4 <span>current</span></h3><ul>
+      <div class="upd" data-ver="2.8.5"><h3>v2.8.5 <span>current</span></h3><ul>
+          <li>Added 5 new Hollow Creek entities: The Trailhound (Phenomenon-246), The Mimic (Phenomenon-255), The Timber Mimic (False Pine), The Root-Snare (Hollow Stalker), and The Carrion Flock (Wraith Crows)</li>
+          <li>The Trailhound locks onto your recent footsteps with a &ldquo;DO NOT BACKTRACK&rdquo; cue and bolts into the forest whenever Siren Head closes in</li>
+          <li>Added 5 hidden Easter eggs across Sheriff HQ, the South Gate blockade, the Fire Lookout / Water Tower beacon, and the Death Room CRT tape</li>
+          <li>Expanded the Bestiary dossier &amp; Death Room sketch/tape reels to 12 full entity profiles</li>
+        </ul></div>
+      <div class="upd" data-ver="2.8.4"><h3>v2.8.4</h3><ul>
           <li>Revamped Multiplayer screen with side-by-side JOIN &amp; HOST tabs</li>
           <li>Added live Public Room Browser &amp; Find Random Room matchmaking alongside 5-character room codes</li>
           <li>Added Public/Private visibility, optional Room Names &amp; Room Password protection when hosting</li>
@@ -404,6 +410,7 @@
         <div class="credit-item"><b>The Tenant &amp; The Sneaky One</b> — Hiding-spot impatience and behind-you audio/flicker ambushes inspired by <b>Hide</b> and <b>Screech</b> from <span class="credit-src">DOORS</span> (Roblox).</div>
         <div class="credit-item"><b>The Fast One (Phenomenon-242)</b> — High-speed rusher telegraphs and locker/dumpster sprint counters inspired by <b>A-60</b> (<span class="credit-src">Rooms &amp; Doors</span>) and <b>Rush / Ambush</b> (<span class="credit-src">DOORS</span>).</div>
         <div class="credit-item"><b>The Moths (Phenomenon-250)</b> — Inspired by classic <span class="credit-src">Mothman</span> cryptid folklore and light-reactive ambush horror.</div>
+        <div class="credit-item"><b>The Root-Snare &amp; Forest Stalkers</b> — Briar snare traps and weeping-angel woodland ambush mechanics inspired by <b>Snare</b> (<span class="credit-src">DOORS</span>, Roblox) and nocturnal trail folklore.</div>
         <div class="credit-item"><b>The Exposure &amp; Investigation Loop</b> — Camera viewfinder horror and evidence-gathering stealth inspired by <span class="credit-src">Fatal Frame</span>, <span class="credit-src">Outlast</span>, <span class="credit-src">Phasmophobia</span>, <span class="credit-src">Slender: The Eight Pages</span>, and analog VHS found-footage horror.</div>
       </div>
       <div class="credit-group">
@@ -452,6 +459,15 @@
   <div id="crosshair"></div>
   <div id="prompt"></div>
   <div id="hint"></div>
+  <div id="scent-lock-warn" role="status" aria-live="polite">
+    <div class="scent-title">DO NOT BACKTRACK</div>
+    <div class="scent-sub">THE TRAILHOUND HAS YOUR SCENT</div>
+    <div class="scent-meter"><div id="scent-fill"></div></div>
+  </div>
+  <div id="root-snare-bar" role="status" aria-live="assertive">
+    <div class="snare-label">PINNED BY ROOT-SNARE — TAP [SPACE] TO STRUGGLE FREE</div>
+    <div class="snare-track"><div id="root-snare-fill"></div></div>
+  </div>
   <div id="objective">
     <div class="obj-title">EVIDENCE</div>
     <div class="obj-count"><span id="ev-count">0</span> / <span id="ev-need">4</span></div>
@@ -556,6 +572,7 @@
     <svg viewBox="0 0 100 220" aria-hidden="true"><ellipse cx="50" cy="34" rx="24" ry="30" fill="#c9c4b8"/><path d="M22 70 C18 110 20 170 26 220 L74 220 C80 170 82 110 78 70 Z" fill="#c9c4b8"/><ellipse cx="40" cy="32" rx="6" ry="9" fill="#111"/><ellipse cx="60" cy="32" rx="6" ry="9" fill="#111"/></svg>
   </div>
 </div>
+<div id="crow-static" aria-hidden="true"></div>
 <div id="flash"></div>
 <div id="echo-ring"></div>
 <!-- The Silent One (Phenomenon-249) -->
@@ -653,6 +670,7 @@
       <button type="button" id="death-replay-btn" data-action="replay" style="display:none">WATCH REPLAY</button>
       <button data-action="quit">QUIT TO TITLE</button>
     </nav>
+    <div id="death-archive-hint">CLICK CRT TV OR PRESS [V] TO SWAP ARCHIVE REEL</div>
   </div>
 </div>
 
@@ -730,26 +748,27 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.8.4"></script>
-<script src="js/net.js?v=2.8.4"></script>
-<script src="js/remoteplayer.js?v=2.8.4"></script>
-<script src="audio/sounds.js?v=2.8.4"></script>
-<script src="audio/voice.js?v=2.8.4"></script>
-<script src="js/audio.js?v=2.8.4"></script>
-<script src="js/textures.js?v=2.8.4"></script>
-<script src="js/world.js?v=2.8.4"></script>
-<script src="js/sirenhead.js?v=2.8.4"></script>
-<script src="js/player.js?v=2.8.4"></script>
-<script src="js/moths.js?v=2.8.4"></script>
-<script src="js/deathroom.js?v=2.8.4"></script>
-<script src="js/sneaky.js?v=2.8.4"></script>
-<script src="js/fastone.js?v=2.8.4"></script>
-<script src="js/cutscenes.js?v=2.8.4"></script>
-<script src="js/tvfx.js?v=2.8.4"></script>
-<script src="js/admin.js?v=2.8.4"></script>
-<script src="js/map.js?v=2.8.4"></script>
-<script src="js/hazards.js?v=2.8.4"></script>
-<script src="js/main.js?v=2.8.4"></script>
-<script src="js/touch.js?v=2.8.4"></script>
+<script src="js/settings.js?v=2.8.5"></script>
+<script src="js/net.js?v=2.8.5"></script>
+<script src="js/remoteplayer.js?v=2.8.5"></script>
+<script src="audio/sounds.js?v=2.8.5"></script>
+<script src="audio/voice.js?v=2.8.5"></script>
+<script src="js/audio.js?v=2.8.5"></script>
+<script src="js/textures.js?v=2.8.5"></script>
+<script src="js/world.js?v=2.8.5"></script>
+<script src="js/sirenhead.js?v=2.8.5"></script>
+<script src="js/player.js?v=2.8.5"></script>
+<script src="js/moths.js?v=2.8.5"></script>
+<script src="js/deathroom.js?v=2.8.5"></script>
+<script src="js/sneaky.js?v=2.8.5"></script>
+<script src="js/fastone.js?v=2.8.5"></script>
+<script src="js/cutscenes.js?v=2.8.5"></script>
+<script src="js/tvfx.js?v=2.8.5"></script>
+<script src="js/admin.js?v=2.8.5"></script>
+<script src="js/map.js?v=2.8.5"></script>
+<script src="js/hazards.js?v=2.8.5"></script>
+<script src="js/entities_v285.js?v=2.8.5"></script>
+<script src="js/main.js?v=2.8.5"></script>
+<script src="js/touch.js?v=2.8.5"></script>
 </body>
 </html>
