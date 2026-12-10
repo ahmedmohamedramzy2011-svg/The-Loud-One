@@ -413,6 +413,81 @@
       tvoffScheduled = t0;
     }
   };
+  A.playJumpscareSting = function (cause) {
+    if (!ctx) return;
+    if (cause !== 'trailhound' && cause !== 'mimic' && cause !== 'timber' && cause !== 'crowflock') return;
+    const t = ctx.currentTime;
+    const vol = 0.85 * Math.min(1, S.master * 1.2) * Math.max(0.4, S.sfx) * coopScale();
+    const out = ctx.createGain();
+    out.gain.value = vol;
+    out.connect(ctx.destination);
+
+    if (cause === 'trailhound') {
+      // savage canine snarl sweep + sub-bass impact + bone snap
+      const roar = ctx.createOscillator(); roar.type = 'sawtooth';
+      roar.frequency.setValueAtTime(220, t);
+      roar.frequency.linearRampToValueAtTime(340, t + 0.08);
+      roar.frequency.exponentialRampToValueAtTime(58, t + 0.72);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+      const rg = ctx.createGain(); env(rg, t, 0.01, 0.9, 0.7, 0.0001);
+      roar.connect(lp); lp.connect(rg); rg.connect(out); roar.start(t); roar.stop(t + 0.78);
+
+      const snap = noiseSrc(false, false);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2100; bp.Q.value = 1.1;
+      const sg = ctx.createGain(); env(sg, t + 0.04, 0.003, 0.95, 0.22, 0.0001);
+      snap.connect(bp); bp.connect(sg); sg.connect(out); snap.start(t + 0.04); snap.stop(t + 0.28);
+    } else if (cause === 'mimic') {
+      // uncanny metallic-humanoid screech + torn radio static shriek
+      [410, 615, 935].forEach((freq, i) => {
+        const o = ctx.createOscillator(); o.type = i === 1 ? 'sawtooth' : 'square';
+        o.frequency.setValueAtTime(freq, t);
+        o.frequency.linearRampToValueAtTime(freq * 1.38, t + 0.14);
+        o.frequency.exponentialRampToValueAtTime(freq * 0.48, t + 0.85);
+        const og = ctx.createGain(); env(og, t, 0.006, 0.36, 0.82, 0.0001);
+        o.connect(og); og.connect(out); o.start(t); o.stop(t + 0.9);
+      });
+      const stat = noiseSrc(false, false);
+      const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 2600; hp.Q.value = 1.4;
+      const ng = ctx.createGain(); env(ng, t, 0.005, 0.72, 0.55, 0.0001);
+      stat.connect(hp); hp.connect(ng); ng.connect(out); stat.start(t); stat.stop(t + 0.6);
+    } else if (cause === 'timber') {
+      // violent trunk crack + deep hollow wood slam + dissonant shriek
+      const slam = ctx.createOscillator(); slam.type = 'triangle';
+      slam.frequency.setValueAtTime(140, t); slam.frequency.exponentialRampToValueAtTime(34, t + 0.65);
+      const sg = ctx.createGain(); env(sg, t, 0.005, 1.0, 0.62, 0.0001);
+      slam.connect(sg); sg.connect(out); slam.start(t); slam.stop(t + 0.7);
+
+      [195, 580].forEach((freq, i) => {
+        const cr = ctx.createOscillator(); cr.type = 'sawtooth';
+        cr.frequency.setValueAtTime(freq, t + 0.03);
+        cr.frequency.exponentialRampToValueAtTime(freq * 0.6, t + 0.72);
+        const cg = ctx.createGain(); env(cg, t + 0.03, 0.008, i ? 0.35 : 0.6, 0.7, 0.0001);
+        cr.connect(cg); cg.connect(out); cr.start(t + 0.03); cr.stop(t + 0.78);
+      });
+      const spl = noiseSrc(false, false);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1450; bp.Q.value = 1.0;
+      const spg = ctx.createGain(); env(spg, t, 0.003, 0.9, 0.36, 0.0001);
+      spl.connect(bp); bp.connect(spg); spg.connect(out); spl.start(t); spl.stop(t + 0.42);
+    } else if (cause === 'crowflock') {
+      // explosive overlapping crow caws + frantic wing flaps
+      [0, 0.06, 0.14, 0.22, 0.34].forEach((off, idx) => {
+        const f = 780 + (idx % 3) * 210;
+        const caw = ctx.createOscillator(); caw.type = 'sawtooth';
+        caw.frequency.setValueAtTime(f, t + off);
+        caw.frequency.exponentialRampToValueAtTime(f * 0.54, t + off + 0.26);
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1650; bp.Q.value = 2.2;
+        const g = ctx.createGain(); env(g, t + off, 0.006, 0.42, 0.25, 0.0001);
+        caw.connect(bp); bp.connect(g); g.connect(out); caw.start(t + off); caw.stop(t + off + 0.29);
+      });
+      for (let i = 0; i < 4; i++) {
+        const st = t + i * 0.1;
+        const n = noiseSrc(false, false);
+        const lp = ctx.createBiquadFilter(); lp.type = 'bandpass'; lp.frequency.value = 1100;
+        const ng = ctx.createGain(); env(ng, st, 0.008, 0.5, 0.12, 0.0001);
+        n.connect(lp); lp.connect(ng); ng.connect(out); n.start(st); n.stop(st + 0.16);
+      }
+    }
+  };
   A.stopRinging = function () { if (ringSrc) { try { ringSrc.stop(); } catch (e) {} ringSrc = null; } };
 
   // the wind has stopped: silence music, voices and every sound the world makes

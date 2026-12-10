@@ -172,6 +172,190 @@
       g.lineTo(s * 0.48, s * 0.36);
       g.closePath(); g.fill();
     },
+    trailhound(g, s, k) {
+      // front-lunging bone skull hound with snapping jaws, curved horns, fanned ribcage & reaching claws
+      const snap = Math.abs(Math.sin(k * 28)) * s * 0.08;
+      g.fillStyle = 'rgba(10,0,0,0.94)'; g.strokeStyle = 'rgba(10,0,0,0.94)'; g.lineCap = 'round';
+      // swept-back horns
+      [-1, 1].forEach(d => {
+        g.lineWidth = s * 0.042;
+        g.beginPath();
+        g.moveTo(d * s * 0.12, -s * 0.14);
+        g.quadraticCurveTo(d * s * 0.28, -s * 0.36, d * s * 0.42, -s * 0.48);
+        g.stroke();
+      });
+      // hunched shoulders & splayed ribcage behind snout
+      g.lineWidth = s * 0.032;
+      for (let i = 0; i < 4; i++) {
+        const ry = s * (0.04 + i * 0.085);
+        g.beginPath();
+        g.moveTo(-s * (0.34 - i * 0.04), ry);
+        g.quadraticCurveTo(0, ry - s * 0.06, s * (0.34 - i * 0.04), ry);
+        g.stroke();
+      }
+      // skull dome & upper jaw + fangs
+      g.beginPath();
+      g.moveTo(-s * 0.24, -s * 0.16);
+      g.quadraticCurveTo(0, -s * 0.34, s * 0.24, -s * 0.16);
+      g.lineTo(s * 0.19, s * 0.06);
+      g.lineTo(-s * 0.19, s * 0.06);
+      g.closePath(); g.fill();
+      // lower hinged jaw snapping wide
+      g.beginPath();
+      g.moveTo(-s * 0.15, s * 0.12 + snap);
+      g.lineTo(s * 0.15, s * 0.12 + snap);
+      g.lineTo(0, s * 0.34 + snap);
+      g.closePath(); g.fill();
+      // white bone teeth silhouettes against red void
+      g.fillStyle = 'rgba(255,215,195,0.88)';
+      [-0.12, -0.06, 0, 0.06, 0.12].forEach(fx => {
+        g.beginPath();
+        g.moveTo(fx * s - s * 0.018, s * 0.05);
+        g.lineTo(fx * s, s * 0.14);
+        g.lineTo(fx * s + s * 0.018, s * 0.05);
+        g.fill();
+      });
+      // reaching foreclaws at bottom corners
+      g.strokeStyle = 'rgba(10,0,0,0.94)'; g.lineWidth = s * 0.028;
+      [-1, 1].forEach(d => {
+        for (let c = 0; c < 3; c++) {
+          g.beginPath();
+          g.moveTo(d * s * (0.28 + c * 0.05), s * 0.48);
+          g.lineTo(d * s * (0.18 + c * 0.04), s * (0.22 + c * 0.04));
+          g.stroke();
+        }
+      });
+      // blazing amber-red predator eyes
+      g.fillStyle = 'rgba(255,155,35,0.95)';
+      [-1, 1].forEach(d => {
+        g.beginPath();
+        g.ellipse(d * s * 0.11, -s * 0.09, s * 0.048, s * 0.028, d * -0.28, 0, 7);
+        g.fill();
+      });
+    },
+    mimic(g, s, k) {
+      // uncanny crooked trenchcoat figure looming inches away with pale split face & dead pinprick eyes
+      const jitter = Math.sin(k * 32) * 0.04;
+      g.save();
+      g.rotate(0.14 + jitter);
+      // looming trenchcoat shoulders & reaching arms
+      g.fillStyle = 'rgba(10,0,0,0.95)';
+      g.beginPath();
+      g.moveTo(-s * 0.44, s * 0.56);
+      g.lineTo(-s * 0.36, -s * 0.02);
+      g.quadraticCurveTo(0, -s * 0.14, s * 0.36, -s * 0.02);
+      g.lineTo(s * 0.44, s * 0.56);
+      g.closePath(); g.fill();
+      // pale gaunt oval mask head
+      g.fillStyle = 'rgba(225,210,205,0.9)';
+      g.beginPath();
+      g.ellipse(0, -s * 0.16, s * 0.17, s * 0.25, 0, 0, 7);
+      g.fill();
+      // dark eye hollows + cold white pinpricks
+      g.fillStyle = 'rgba(12,0,0,0.96)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.ellipse(d * s * 0.068, -s * 0.21, s * 0.042, s * 0.052, 0, 0, 7); g.fill();
+      });
+      g.fillStyle = 'rgba(235,248,255,0.98)';
+      [-1, 1].forEach(d => {
+        g.beginPath(); g.arc(d * s * 0.068, -s * 0.21, s * 0.011, 0, 7); g.fill();
+      });
+      // torn gaping black jaw scream
+      g.fillStyle = 'rgba(8,0,0,0.97)';
+      g.beginPath();
+      g.ellipse(0, -s * 0.03, s * 0.075, s * 0.115, 0, 0, 7);
+      g.fill();
+      // horizontal VHS interference glitch slices across neck/face
+      g.fillStyle = 'rgba(255,50,40,0.55)';
+      g.fillRect(-s * 0.24, -s * 0.13 + (Math.random() - 0.5) * s * 0.08, s * 0.48, s * 0.016);
+      g.restore();
+    },
+    timber(g, s, k) {
+      // towering split False Pine trunk opening into a jagged glowing amber fissure + lunging boughs
+      const tw = Math.sin(k * 24) * s * 0.015;
+      g.fillStyle = 'rgba(10,0,0,0.95)'; g.strokeStyle = 'rgba(10,0,0,0.95)'; g.lineCap = 'round';
+      // jagged pine boughs framing upper screen
+      for (let tier = 0; tier < 3; tier++) {
+        const y = -s * (0.44 - tier * 0.16);
+        const w = s * (0.28 + tier * 0.15);
+        g.beginPath(); g.moveTo(0, y - s * 0.12); g.lineTo(-w, y + s * 0.08); g.lineTo(w, y + s * 0.08); g.closePath(); g.fill();
+      }
+      // thick split trunk halves
+      g.fillRect(-s * 0.22 - tw, -s * 0.34, s * 0.16, s * 0.92);
+      g.fillRect(s * 0.06 + tw, -s * 0.34, s * 0.16, s * 0.92);
+      // crooked grasping branch-arms reaching toward center edges
+      g.lineWidth = s * 0.048;
+      [-1, 1].forEach(d => {
+        g.beginPath();
+        g.moveTo(d * s * 0.16, s * 0.04);
+        g.lineTo(d * s * 0.42, -s * 0.06);
+        g.lineTo(d * s * 0.32, s * 0.24);
+        g.stroke();
+      });
+      // glowing amber sap-cavity down center
+      g.fillStyle = 'rgba(255,165,45,0.92)';
+      g.beginPath();
+      g.moveTo(0, -s * 0.24);
+      g.lineTo(s * 0.08, s * 0.02);
+      g.lineTo(0, s * 0.34);
+      g.lineTo(-s * 0.08, s * 0.02);
+      g.closePath(); g.fill();
+      // dark wooden tooth splinters inside vertical maw
+      g.fillStyle = 'rgba(12,0,0,0.96)';
+      for (let i = -2; i <= 2; i++) {
+        const py = i * s * 0.075 + s * 0.04;
+        g.beginPath(); g.moveTo(-s * 0.085, py - s * 0.02); g.lineTo(-s * 0.01, py); g.lineTo(-s * 0.085, py + s * 0.02); g.fill();
+        g.beginPath(); g.moveTo(s * 0.085, py - s * 0.02); g.lineTo(s * 0.01, py + s * 0.015); g.lineTo(s * 0.085, py + s * 0.02); g.fill();
+      }
+      // slanted bright slit eyes
+      g.fillStyle = 'rgba(255,215,105,0.96)';
+      [-1, 1].forEach(d => {
+        g.beginPath();
+        g.ellipse(d * s * 0.095, -s * 0.14, s * 0.055, s * 0.018, d * -0.35, 0, 7);
+        g.fill();
+      });
+    },
+    crowflock(g, s, k) {
+      // explosive wraith crow swarm: giant central diving crow + flanking screeching birds
+      const fl = Math.sin(k * 42) * s * 0.06;
+      g.fillStyle = 'rgba(10,0,0,0.94)';
+      // giant central wings
+      [-1, 1].forEach(d => {
+        g.beginPath();
+        g.moveTo(0, -s * 0.06);
+        g.lineTo(d * s * 0.36, -s * 0.38 + fl);
+        g.lineTo(d * s * 0.62, -s * 0.12 - fl * 0.5);
+        g.lineTo(d * s * 0.44, s * 0.14);
+        g.lineTo(0, s * 0.08);
+        g.closePath(); g.fill();
+      });
+      // central diving body + hooked open beak
+      g.beginPath(); g.ellipse(0, s * 0.04, s * 0.11, s * 0.22, 0, 0, 7); g.fill();
+      g.beginPath();
+      g.moveTo(-s * 0.07, -s * 0.1);
+      g.lineTo(0, -s * 0.34);
+      g.lineTo(s * 0.16, -s * 0.18);
+      g.lineTo(0, -s * 0.13);
+      g.lineTo(s * 0.12, -s * 0.04);
+      g.closePath(); g.fill();
+      // fierce crimson eye on lead crow
+      g.fillStyle = 'rgba(255,55,35,0.95)';
+      g.beginPath(); g.arc(s * 0.025, -s * 0.18, s * 0.028, 0, 7); g.fill();
+      // 6 orbiting swarm crows filling peripheral screen
+      g.fillStyle = 'rgba(12,0,0,0.9)';
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.05 + k * 2.5;
+        const rad = s * (0.34 + (i % 2) * 0.11);
+        const bx = Math.cos(a) * rad, by = Math.sin(a) * rad * 0.72;
+        const w = s * 0.11, h = Math.sin(k * 36 + i * 1.3) * s * 0.045;
+        g.beginPath();
+        g.moveTo(bx - w, by - h);
+        g.quadraticCurveTo(bx - w * 0.4, by - s * 0.06, bx, by);
+        g.quadraticCurveTo(bx + w * 0.4, by - s * 0.06, bx + w, by + h);
+        g.quadraticCurveTo(bx, by - s * 0.015, bx - w, by - h);
+        g.fill();
+      }
+    },
   };
 
   const FX = {
@@ -188,8 +372,8 @@
       const gr = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.15, W / 2, H / 2, Math.max(W, H) * 0.7);
       gr.addColorStop(0, 'rgba(200,20,10,0.15)'); gr.addColorStop(1, `rgba(40,0,0,${0.7 * red})`);
       g.fillStyle = gr; g.fillRect(0, 0, W, H);
-      // 2) the thing that got you, burned into the red (entities only — hazards have no creature burn-in)
-      const noBurn = cause === 'powerline' || cause === 'beartrap' || cause === 'steam' || cause === 'fall';
+      // 2) the thing that got you, burned into the red (entities only — hazards & root-snare have no creature burn-in)
+      const noBurn = cause === 'powerline' || cause === 'beartrap' || cause === 'steam' || cause === 'fall' || cause === 'rootsnare';
       if (!noBurn && k > P.silIn && k < P.silGone) {
         const a = Math.min(1, (k - P.silIn) / 0.12) * (k > P.silFade ? Math.max(0, 1 - (k - P.silFade) / (P.silGone - P.silFade)) : 1);
         const jx = (Math.random() - 0.5) * W * 0.012, jy = (Math.random() - 0.5) * H * 0.012;

@@ -450,6 +450,166 @@ window.LO = window.LO || {};
         b.wingR.rotation.z = 0;
       });
     });
+    this._jumpscare = null;
+  };
+
+  EntitiesV285.prototype.triggerJumpscare = function (cause, camera, player) {
+    if (cause !== 'trailhound' && cause !== 'mimic' && cause !== 'timber' && cause !== 'crowflock') return false;
+    const fx = camera ? (camera.getWorldDirection(this._camDir), this._camDir.x) : -Math.sin(player ? player.yaw : 0);
+    const fz = camera ? this._camDir.z : -Math.cos(player ? player.yaw : 0);
+    const len = Math.hypot(fx, fz) || 1;
+    const dx = fx / len, dz = fz / len;
+    const baseY = player && player.pos ? player.pos.y : 0;
+    const camX = camera && camera.position ? camera.position.x : (player && player.pos ? player.pos.x : 0);
+    const camY = camera && camera.position ? camera.position.y : (baseY + 1.62);
+    const camZ = camera && camera.position ? camera.position.z : (player && player.pos ? player.pos.z : 0);
+    const faceYaw = Math.atan2(-dx, -dz);
+
+    let target = null;
+    if (cause === 'trailhound' && this.hound) {
+      const h = this.hound;
+      h.group.visible = true;
+      h.pos.set(camX + dx * 2.1, baseY + 0.45, camZ + dz * 2.1);
+      h.group.rotation.y = faceYaw;
+      target = h;
+    } else if (cause === 'mimic' && this.mimic) {
+      const m = this.mimic;
+      m.group.visible = true;
+      m.pos.set(camX + dx * 1.9, baseY, camZ + dz * 1.9);
+      m.group.rotation.y = faceYaw;
+      target = m;
+    } else if (cause === 'timber' && this.timbers && this.timbers.length) {
+      const pVec = player && player.pos ? player.pos : { x: camX, y: baseY, z: camZ };
+      const sorted = this.timbers.slice().sort((a, b) => a.pos.distanceTo(pVec) - b.pos.distanceTo(pVec));
+      const t = sorted[0];
+      t.state = 'stalk';
+      t.pos.set(camX + dx * 2.5, baseY, camZ + dz * 2.5);
+      t.group.rotation.y = faceYaw;
+      t.facePanel.visible = true;
+      t.armL.visible = true;
+      t.armR.visible = true;
+      target = t;
+    } else if (cause === 'crowflock' && this.flocks && this.flocks.length) {
+      const pVec = player && player.pos ? player.pos : { x: camX, y: baseY, z: camZ };
+      const sorted = this.flocks.slice().sort((a, b) => a.pos.distanceTo(pVec) - b.pos.distanceTo(pVec));
+      const f = sorted[0];
+      f.group.visible = true;
+      f.pos.set(camX + dx * 1.2, camY - 0.1, camZ + dz * 1.2);
+      target = f;
+    }
+
+    this._jumpscare = {
+      cause,
+      t: 0,
+      dx,
+      dz,
+      faceYaw,
+      baseY,
+      camX,
+      camY,
+      camZ,
+      startFov: camera && typeof camera.fov === 'number' ? camera.fov : 75,
+      target,
+    };
+    return true;
+  };
+
+  EntitiesV285.prototype.updateJumpscare = function (dt, camera, player) {
+    const j = this._jumpscare;
+    if (!j) return false;
+    j.t += dt;
+    const lunge = 1 - Math.pow(1 - Math.min(1, j.t / 0.18), 3);
+    const jitterX = (Math.random() - 0.5) * 0.11;
+    const jitterY = (Math.random() - 0.5) * 0.09;
+    const jx = j.camX + jitterX, jy = j.camY + jitterY, jz = j.camZ + (Math.random() - 0.5) * 0.11;
+
+    let lookX = j.camX + j.dx * 1.2;
+    let lookY = j.camY;
+    let lookZ = j.camZ + j.dz * 1.2;
+
+    if (j.cause === 'trailhound' && j.target) {
+      const h = j.target;
+      const dist = 2.1 - lunge * 1.18;
+      h.pos.set(j.camX + j.dx * dist, j.baseY + 0.45 + lunge * 0.18, j.camZ + j.dz * dist);
+      h.group.rotation.y = j.faceYaw + Math.sin(j.t * 38) * 0.08;
+      if (h.head) {
+        h.head.rotation.x = Math.sin(j.t * 42) * 0.24 - 0.12;
+        h.head.rotation.z = Math.cos(j.t * 34) * 0.18;
+      }
+      if (h.legs) {
+        h.legs[0].rotation.x = -0.95 + Math.sin(j.t * 44) * 0.35;
+        h.legs[1].rotation.x = -0.95 - Math.sin(j.t * 44) * 0.35;
+      }
+      lookX = h.pos.x; lookY = h.pos.y + 0.92; lookZ = h.pos.z;
+    } else if (j.cause === 'mimic' && j.target) {
+      const m = j.target;
+      const dist = 1.9 - lunge * 0.98;
+      m.pos.set(j.camX + j.dx * dist, j.baseY, j.camZ + j.dz * dist);
+      m.group.rotation.y = j.faceYaw + Math.sin(j.t * 28) * 0.06;
+      if (m.head) {
+        m.head.rotation.z = Math.sin(j.t * 36) * 0.46;
+        m.head.rotation.x = -0.1 + Math.sin(j.t * 22) * 0.1;
+      }
+      if (m.arms && m.arms.length >= 2) {
+        m.arms[0].rotation.x = -1.25 + Math.sin(j.t * 32) * 0.25;
+        m.arms[1].rotation.x = -1.25 - Math.sin(j.t * 32) * 0.25;
+      }
+      lookX = m.pos.x; lookY = m.pos.y + 1.84; lookZ = m.pos.z;
+    } else if (j.cause === 'timber' && j.target) {
+      const t = j.target;
+      const dist = 2.5 - lunge * 1.32;
+      t.pos.set(j.camX + j.dx * dist, j.baseY, j.camZ + j.dz * dist);
+      t.group.rotation.y = j.faceYaw + Math.sin(j.t * 24) * 0.04;
+      if (t.armL && t.armR) {
+        t.armL.rotation.x = -1.05 + Math.sin(j.t * 30) * 0.25;
+        t.armR.rotation.x = -1.05 - Math.sin(j.t * 30) * 0.25;
+      }
+      lookX = t.pos.x; lookY = t.pos.y + 1.78; lookZ = t.pos.z;
+    } else if (j.cause === 'crowflock' && j.target) {
+      const f = j.target;
+      f.pos.set(j.camX + j.dx * (1.2 - lunge * 0.35), j.camY - 0.08, j.camZ + j.dz * (1.2 - lunge * 0.35));
+      (f.birds || []).forEach((b, bi) => {
+        if (bi === 0) {
+          // Lead wraith crow plunging straight toward eyes
+          b.g.position.set(0, Math.sin(j.t * 36) * 0.08, (0.35 - lunge * 0.45));
+          b.g.rotation.y = j.faceYaw;
+        } else {
+          const oa = b.angOffset + j.t * 11;
+          const r = 0.52 + (bi % 2) * 0.22;
+          b.g.position.set(Math.cos(oa) * r, Math.sin(oa * 1.3) * 0.32, Math.sin(oa) * r);
+          b.g.rotation.y = oa + Math.PI * 0.5;
+        }
+        const fl = Math.sin(j.t * 48 + bi * 1.4) * 0.95;
+        b.wingL.rotation.z = fl;
+        b.wingR.rotation.z = -fl;
+      });
+      lookX = f.pos.x; lookY = f.pos.y + 0.06; lookZ = f.pos.z;
+    }
+
+    if (camera) {
+      if (camera.position) camera.position.set(jx, jy, jz);
+      if (camera.lookAt) camera.lookAt(lookX, lookY, lookZ);
+      if (typeof camera.fov === 'number' && typeof camera.updateProjectionMatrix === 'function') {
+        const wantFov = Math.max(48, j.startFov - lunge * 16);
+        if (Math.abs(camera.fov - wantFov) > 0.1) {
+          camera.fov = wantFov;
+          camera.updateProjectionMatrix();
+        }
+      }
+    }
+    return true;
+  };
+
+  EntitiesV285.prototype.endJumpscare = function (camera) {
+    const j = this._jumpscare;
+    if (!j) return;
+    if (camera && typeof j.startFov === 'number' && typeof camera.fov === 'number' && typeof camera.updateProjectionMatrix === 'function') {
+      if (Math.abs(camera.fov - j.startFov) > 0.05) {
+        camera.fov = j.startFov;
+        camera.updateProjectionMatrix();
+      }
+    }
+    this._jumpscare = null;
   };
 
   EntitiesV285.prototype.setCompileWarmup = function (on) {

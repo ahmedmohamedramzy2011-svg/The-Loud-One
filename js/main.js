@@ -2966,6 +2966,7 @@
     sneaky.reset();
     if (fastone) fastone.reset();
     if (hazards && hazards.reset) hazards.reset();
+    if (entitiesV285 && entitiesV285.endJumpscare) entitiesV285.endJumpscare(camera);
     if (entitiesV285 && entitiesV285.reset) entitiesV285.reset();
     resetEasterEggs();
     gameTime = 0;
@@ -3523,6 +3524,10 @@
     if (document.pointerLockElement) document.exitPointerLock();
     A.playMusic(null, 0.5);
     startDeathSound();
+    A.playJumpscareSting && A.playJumpscareSting(cause);
+    if ((!Net || !Net.isCoop()) && entitiesV285 && entitiesV285.triggerJumpscare) {
+      entitiesV285.triggerJumpscare(cause, camera, player);
+    }
     A.setMothFlutter(0);
   }
   function onCaught() {
@@ -3568,7 +3573,12 @@
     const P = deathP || LO.TVFX.profile(S.fastDeath);
     LO.TVFX.dying(dieT, dieCause, P);    // red flood + the creature, red static, grey static
     if (dieCause !== 'siren' || (Net && Net.isCoop())) {
-      // collapse to the ground (in co-op, Siren Head stays live for surviving teammates)
+      if ((!Net || !Net.isCoop()) && entitiesV285 && entitiesV285._jumpscare && entitiesV285.updateJumpscare) {
+        entitiesV285.updateJumpscare(dt, camera, player);
+        if (dieT > P.end && state === 'dying') finishDeath();
+        return;
+      }
+      // collapse to the ground (in co-op, Siren Head stays live for surviving teammates; hazards & Root-Snare fall cleanly)
       const k = Math.min(1, dieT / 1.4);
       camera.position.y = Math.max(0.25, camera.position.y - dt * 1.4);
       camera.rotation.z = k * 1.2;
@@ -3722,6 +3732,7 @@
   function finishDeath() {
     {
       if (state !== 'dying') return;
+      if (entitiesV285 && entitiesV285.endJumpscare) entitiesV285.endJumpscare(camera);
       if (Net && Net.isCoop()) {
         if (Net.isHost()) checkMatchOver();
         if (coopTeamWiped) {
