@@ -33,19 +33,20 @@ window.LO = window.LO || {};
     discoveredEntities: {},
     investigatedEntities: {},
     // playable version
-    gameVersion: '2.8.5',
-    autoLatest: '2.8.5',
+    gameVersion: '2.9.0',
+    autoLatest: '2.9.0',
   }, PRESETS.medium);
 
   const VERSIONS = [
-    { id: '2.8.5', label: 'v2.8.5', era: '5 New Entities (Trailhound, Mimic, Timber Mimic, Root-Snare, Carrion Flock) & 5 Easter eggs' },
-    { id: '2.8.4', label: 'v2.8.4', era: 'Revamped Multiplayer browser, Public/Private rooms, 3-strike chat filter & Bestiary' },
+    { id: '2.9.0', label: 'v2.9.0', era: 'Expanded Objective Loop, Final Evacuation, Chromatic Shockwaves & Timeout Jumpscare' },
+    { id: '2.8.5', label: 'v2.8.5', era: '5 New Entities, Hidden Easter Eggs, Flickering Bulbs & Audio/Jumpscare Rework' },
+    { id: '2.8.4', label: 'v2.8.4', era: 'Revamped Multiplayer browser, Public/Private rooms, chat filter & Bestiary' },
     { id: '2.8.3', label: 'v2.8.3', era: 'Location reverb, unified Multiplayer, 3D proximity voice & text chat' },
-    { id: '2.8.2', label: 'v2.8.2', era: 'Co-op disconnect/spectate fixes & synchronized Sneaky/Fast One waves' },
-    { id: '2.8.1', label: 'v2.8.1', era: 'Rebalanced fall damage, falling HUD/camera telegraph & hazard death transition' },
+    { id: '2.8.2', label: 'v2.8.2', era: 'Co-op disconnect/spectate fixes & co-op entity synchronization' },
+    { id: '2.8.1', label: 'v2.8.1', era: 'Rebalanced fall damage, falling HUD/camera effects & hazard transitions' },
     { id: '2.8',   label: 'v2.8',   era: 'Fall damage, open rooftops & clipping fixes' },
     { id: '2.7.7', label: 'v2.7.7', era: 'Bug fixes' },
-    { id: '2.7.6', label: 'v2.7.6', era: '6 hazards, hazard death tapes, FPS optimization & Admin Panel' },
+    { id: '2.7.6', label: 'v2.7.6', era: '6 hazards, hazard death tapes & FPS optimization' },
     { id: '2.7.5', label: 'v2.7.5', era: 'Camera strobe flash & 3 Town Map wall locations' },
     { id: '2.7.4', label: 'v2.7.4', era: 'Viewfinder lens flare, 12s panting audio & ending camera fix' },
     { id: '2.7.3', label: 'v2.7.3', era: 'Low-HP heartbeat pulse, Moth legs fix, Settings menu & Credits' },
@@ -58,21 +59,21 @@ window.LO = window.LO || {};
     { id: '2.6',   label: 'v2.6',   era: 'Multi-floor interiors, forest audio & performance pass' },
     { id: '2.5.1', label: 'v2.5.1', era: 'Flashlight sway, color-coded subtitles & title polish' },
     { id: '2.5',   label: 'v2.5',   era: 'Dispatcher audio, locker slits, 2x stamina & foliage' },
-    { id: '2.4.5', label: 'v2.4.5', era: 'Roadblocks, intro barricade ramming & fence collisions' },
-    { id: '2.4.4', label: 'v2.4.4', era: 'Clearer footprint, Fast One cooldown & random Sheriff HQ' },
-    { id: '2.4.3', label: 'v2.4.3', era: 'Fast One breach telegraph, adrenaline & dumpsters' },
+    { id: '2.4.5', label: 'v2.4.5', era: 'Roadblocks, highway signs & fence collisions' },
+    { id: '2.4.4', label: 'v2.4.4', era: 'Clearer footprint, Fast One balance & random Sheriff HQ' },
+    { id: '2.4.3', label: 'v2.4.3', era: 'Exterior dumpsters & Fast One updates' },
     { id: '2.4.2', label: 'v2.4.2', era: 'Version switcher, death room sketches & CRT upgrade' },
-    { id: '2.4.1', label: 'v2.4.1', era: 'Siren Head building demolition & geometry pass' },
-    { id: '2.4',   label: 'v2.4',   era: 'The Fast One (Phenomenon-242) & balance changes' },
+    { id: '2.4.1', label: 'v2.4.1', era: 'Building destruction & geometry pass' },
+    { id: '2.4',   label: 'v2.4',   era: 'The Fast One & balance changes' },
     { id: '2.3',   label: 'v2.3',   era: 'Remodeled props, vehicles & hiding animations' },
-    { id: '2.2',   label: 'v2.2',   era: 'The Sneaky One & 24 faster Moths' },
-    { id: '2.1',   label: 'v2.1',   era: 'Death Room TV, voice lines & Tenant rework' },
+    { id: '2.2',   label: 'v2.2',   era: 'The Sneaky One & The Moths updates' },
+    { id: '2.1',   label: 'v2.1',   era: 'Death Room TV, voice lines & The Tenant rework' },
     { id: '2.0',   label: 'v2.0',   era: 'The Exposure & 3D Death Room' },
     { id: '1.9',   label: 'v1.9',   era: 'The Moths' },
-    { id: '1.8',   label: 'v1.8',   era: 'Echolocation, throwable rocks & wind stillness' },
+    { id: '1.8',   label: 'v1.8',   era: 'Throwable rocks & sound mechanics' },
     { id: '1.6',   label: 'v1.6',   era: 'Wind atmosphere' },
     { id: '1.5',   label: 'v1.5',   era: 'Health bar & The Silent One' },
-    { id: '1.4',   label: 'v1.4',   era: 'The Tenant & faster Siren Head' },
+    { id: '1.4',   label: 'v1.4',   era: 'The Tenant & Siren Head updates' },
     { id: '1.3',   label: 'v1.3',   era: 'Hint system & darker lighting' },
     { id: '1.0',   label: 'v1.0',   era: 'Original release (Siren Head only)' },
   ];
@@ -137,6 +138,7 @@ window.LO = window.LO || {};
       fallDamage: v >= 20800,
       reverb: v >= 20803,
       v285: v >= 20805,
+      extendedMission: v >= 20900,
     };
   }
 
@@ -151,7 +153,7 @@ window.LO = window.LO || {};
       Object.assign(S, parsed);
     }
   } catch (e) { /* storage unavailable — defaults are fine */ }
-  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === loadedAuto)) {
+  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === '2.8.5' || S.gameVersion === loadedAuto)) {
     S.gameVersion = LATEST_VER;
     S.autoLatest = LATEST_VER;
   }

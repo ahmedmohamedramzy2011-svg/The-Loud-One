@@ -411,6 +411,16 @@
       }
       m.head.rotation.z = quiver > 0.2 ? Math.sin(time * 23) * 0.25 * quiver : 0;
 
+      if (m.lit > 0.12 && !m.active === false) {
+        m._stepCd = (m._stepCd || 0) - dt;
+        if (m._stepCd <= 0) {
+          LO.audio.mothStep && LO.audio.mothStep(m.g.position);
+          m._stepCd = Math.max(0.18, 0.46 - k * 0.24);
+        }
+      } else {
+        m._stepCd = 0.12;
+      }
+
       if (m.lit >= stareLimit) this.shriek(m, litBy || localPlayer, idx);
     }
     LO.audio.setMothFlutter(Math.min(1, this.maxLit));

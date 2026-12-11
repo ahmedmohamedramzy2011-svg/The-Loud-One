@@ -45,6 +45,9 @@
     this.fenceDistractUntil = 0;
     this.ignorePlayerUntil = 0;
     this.fenceLockPos = null;
+    this.berserk = false;
+    this.berserkSmashCd = 0;
+    this.berserkTarget = null;
     this.voice = LO.audio.createMonsterVoice();
     this.spawnFar();
   }
@@ -296,6 +299,7 @@
 
     this.stateTime += dt;
     this.lastTime = time;
+    if (this.berserkSmashCd > 0) this.berserkSmashCd -= dt;
     const W = this.world;
     const sinY = Math.sin(this.yaw), cosY = Math.cos(this.yaw);
 
@@ -344,9 +348,35 @@
     }
 
     // ---------- HEARING ----------
-    if (fenceLocked) heard = false;
+    if (this.berserk) {
+      this.fenceLockPos = null;
+      this.ignorePlayerUntil = 0;
+      this.fenceDistractUntil = 0;
+      this.echoApproach = false;
+      this.glowOverride = 1.0;
+      this.anger = 100;
+      this.hunting = true;
+      if (!adminIgnore && nearestP) {
+        heard = true;
+        strength = 1;
+        heardP = nearestP;
+        this.lastHeard.set(nearestP.pos.x, 0, nearestP.pos.z);
+        this.lastHeardTime = time;
+      } else {
+        if (!this.berserkTarget || Math.hypot(this.berserkTarget.x - this.pos.x, this.berserkTarget.z - this.pos.z) < 8) {
+          this.berserkTarget = new V3((Math.random() - 0.5) * 180, 0, (Math.random() - 0.5) * 180);
+        }
+        this.lastHeard.copy(this.berserkTarget);
+        this.lastHeardTime = time;
+      }
+      if (this.state !== 'hunt') this.setState('hunt');
+    } else if (fenceLocked) {
+      heard = false;
+    }
     this.heardNow = heard;
-    if (fenceLocked) {
+    if (this.berserk) {
+      // handled above
+    } else if (fenceLocked) {
       this.anger = Math.max(0, this.anger - 35 * dt);
       this.hunting = false;
       this.echoApproach = false;
@@ -480,21 +510,21 @@
         break;
       }
       case 'hunt':
-        this.speed = V.sirenFast ? 7.4 : 6.0; // faster than you can sprint (or classic v1.0 speed)
+        this.speed = this.berserk ? 11.4 : (V.sirenFast ? 7.4 : 6.0); // faster than you can sprint (or classic v1.0 speed)
         this.goTo(this.lastHeard, dt);
-        if (sinceHeard > 9 && this.anger < 60 && this.stateTime > 6) {
+        if (!this.berserk && sinceHeard > 9 && this.anger < 60 && this.stateTime > 6) {
           this.setState('search');
           LO.audio.siren(this.voice, 'short', 0.7);
           this.onAudioEvent && this.onAudioEvent({ kind: 'siren', sirenKind: 'short', loud: 0.7 });
           this.hunting = false;
         }
-        // CATCH — check any living, noisy, unhidden player within 7m
+        // CATCH — check any living, noisy (or any unhidden in berserk), unhidden player within 7m
         if (!adminIgnore && !(LO.admin && LO.admin.god) && !fenceLocked && this.stateTime > 0.6) {
           for (let i = 0; i < players.length; i++) {
             const p = players[i];
-            if (p.hidden || (p.noiseRadius || 0) <= 0) continue;
+            if (p.hidden || (!this.berserk && (p.noiseRadius || 0) <= 0)) continue;
             const pd = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z);
-            if (pd < 7) {
+            if (pd < (this.berserk ? 7.3 : 7)) {
               this.onCatch && this.onCatch(p);
               return;
             }
@@ -537,7 +567,11 @@
     this.callTimer -= dt;
     this.lineTimer -= dt;
     if (this.state === 'hunt') {
-      if (this.callTimer <= 0) { LO.audio.siren(this.voice, 'blare', 1.3); this.onAudioEvent && this.onAudioEvent({ kind: 'siren', sirenKind: 'blare', loud: 1.3 }); this.callTimer = 3.5 + Math.random() * 2; }
+      if (this.callTimer <= 0) {
+        LO.audio.siren(this.voice, 'blare', this.berserk ? 1.55 : 1.3);
+        this.onAudioEvent && this.onAudioEvent({ kind: 'siren', sirenKind: 'blare', loud: this.berserk ? 1.55 : 1.3 });
+        this.callTimer = this.berserk ? (1.8 + Math.random() * 1.4) : (3.5 + Math.random() * 2);
+      }
       if (this.lineTimer <= 0 && !heard) { this.say('hunt', dist); this.lineTimer = 7 + Math.random() * 5; }
     } else if (this.state === 'search') {
       if (this.lineTimer <= 0) { this.say('search', dist); this.lineTimer = 9 + Math.random() * 6; }
@@ -643,7 +677,48 @@
     return best || [corners[0]];
   };
 
+  SirenHead.prototype.setBerserk = function (on) {
+    this.berserk = !!on;
+    if (this.berserk) {
+      this.anger = 100;
+      this.hunting = true;
+      this.fenceLockPos = null;
+      this.ignorePlayerUntil = 0;
+      this.fenceDistractUntil = 0;
+      this.echoApproach = false;
+      this.glowOverride = 1.0;
+      this.state = 'hunt';
+      this.stateTime = 0;
+      this.path = [];
+      this.berserkSmashCd = 0;
+      this.berserkTarget = null;
+      this.callTimer = 0.2;
+    } else {
+      this.glowOverride = undefined;
+      this.forceLean = undefined;
+      this.armRaise = 0;
+      this.pos.y = 0;
+    }
+  };
+
+  SirenHead.prototype.rushToCamera = function (camPos, fwdX, fwdZ, frac, dt) {
+    const k = Math.max(0, Math.min(1, frac));
+    const ease = k * k;
+    const dist = 14.0 - ease * 12.15;
+    this.pos.x = camPos.x + fwdX * dist;
+    this.pos.z = camPos.z + fwdZ * dist;
+    this.pos.y = Math.max(-10.5, (camPos.y - 11.45) * Math.min(1, k * 1.15));
+    this.yaw = Math.atan2(-fwdX, -fwdZ);
+    this.state = 'hunt';
+    this.speedNow = 95;
+    this.forceLean = 0.58;
+    this.armRaise = -1.05;
+    this.glowOverride = 1.0;
+    this.animate(dt || 0.016);
+  };
+
   SirenHead.prototype.clampOutsideEvidence = function (pt) {
+    if (this.berserk) return new V3(pt.x, 0, pt.z);
     const W = this.world;
     const out = new V3(pt.x, 0, pt.z);
     const b = W.evidenceBuildingAt && W.evidenceBuildingAt(out.x, out.z, 1.6);
@@ -668,7 +743,7 @@
       const along = (b.x - a.x) * (from.x - a.x) + (b.z - a.z) * (from.z - a.z);
       if (along > 0) p.shift();
     }
-    if (p.length && W.hitsEvidenceBuilding) {
+    if (!this.berserk && p.length && W.hitsEvidenceBuilding) {
       const evFirst = W.hitsEvidenceBuilding(from, p[0], 1.7);
       if (evFirst) {
         const det = this.detourPoint(from, p[0], evFirst);
@@ -676,7 +751,7 @@
       }
     }
     const last = p.length ? p[p.length - 1] : from;
-    const evLast = W.hitsEvidenceBuilding && W.hitsEvidenceBuilding(last, safeDest, 1.7);
+    const evLast = !this.berserk && W.hitsEvidenceBuilding && W.hitsEvidenceBuilding(last, safeDest, 1.7);
     if (evLast) {
       p.push(...this.detourPoint(last, safeDest, evLast));
     }
@@ -685,7 +760,7 @@
   };
 
   // go toward a point: cut straight across non-evidence blocks when close/hunting,
-  // but always path around buildings that contain evidence
+  // but always path around buildings that contain evidence (unless berserk)
   SirenHead.prototype.goTo = function (target, dt) {
     const W = this.world;
     const V = LO.ver ? LO.ver() : { forestRing: true };
@@ -694,6 +769,11 @@
     this.reached = d < 3.5;
     if (this.reached) { this.speedNow = 0; this.path = []; return; }
     this.repathTimer -= dt;
+    if (this.berserk) {
+      this.path = [dest];
+      this.followPath(dt);
+      return;
+    }
     const inForestArea = !!(V.forestRing && W.isForest && (W.isForest(this.pos) || W.isForest(dest)));
     const directLimit = inForestArea ? 78 : (this.state === 'hunt' ? 52 : 34);
     const blockedEv = W.hitsEvidenceBuilding && W.hitsEvidenceBuilding(this.pos, dest, 1.8);
@@ -726,18 +806,18 @@
     let diff = want - this.yaw;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    const turnRate = this.state === 'investigate_breach' ? 4.2 : 1.6;
+    const turnRate = this.berserk ? 6.5 : (this.state === 'investigate_breach' ? 4.2 : 1.6);
     this.yaw += Math.max(-turnRate * dt, Math.min(turnRate * dt, diff));
     const facing = Math.max(0, Math.cos(diff));
-    const forestSlow = (V.forestRing && W.isForest && W.isForest(this.pos)) ? 0.68 : 1;
+    const forestSlow = (!this.berserk && V.forestRing && W.isForest && W.isForest(this.pos)) ? 0.68 : 1;
     const admMult = (LO.admin && typeof LO.admin.sirenSpeedMult === 'number') ? LO.admin.sirenSpeedMult : 1;
     const step = this.speed * admMult * forestSlow * dt * (0.25 + 0.75 * facing);
     const move = Math.min(step, d);
     let nx = this.pos.x + Math.sin(this.yaw) * move;
     let nz = this.pos.z + Math.cos(this.yaw) * move;
 
-    // never clip into an evidence-containing building — slide outside its perimeter and detour
-    const evB = W.evidenceBuildingAt && W.evidenceBuildingAt(nx, nz, 1.5);
+    // never clip into an evidence-containing building — slide outside its perimeter and detour (unless berserk)
+    const evB = !this.berserk && W.evidenceBuildingAt && W.evidenceBuildingAt(nx, nz, 1.5);
     if (evB) {
       const pad = 1.65;
       const dL = Math.abs(nx - (evB.minX - pad)), dR = Math.abs((evB.maxX + pad) - nx);
@@ -757,8 +837,20 @@
     this.pos.z = nz;
     this.speedNow = step / Math.max(dt, 1e-4);
 
-    // smash straight through non-evidence buildings in our path (v2.4.1+)
-    if (!LO.ver || LO.ver().sirenSmash) {
+    // smash straight through buildings (every building in sight during Berserk evac!)
+    if (this.berserk && W.smashBuildingsInRadius) {
+      const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) };
+      const ax = this.pos.x + dir.x * 4.2, az = this.pos.z + dir.z * 4.2;
+      const smashed = W.smashBuildingsInRadius(ax, az, 15.5, dir, { forceAll: true });
+      if (smashed > 0) {
+        this.smashPulse = 0.95;
+        if ((this.berserkSmashCd || 0) <= 0) {
+          this.berserkSmashCd = 0.28;
+          LO.audio.buildingSmash(this.pos);
+          this.onSmash && this.onSmash({ cx: ax, cz: az }, this.pos, true);
+        }
+      }
+    } else if (!LO.ver || LO.ver().sirenSmash) {
       const hit = W.smashableBuildingAt && W.smashableBuildingAt(this.pos.x, this.pos.z, 1.3);
       if (hit) {
         const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) };
@@ -887,6 +979,7 @@
       hunting: !!this.hunting,
       reached: !!this.reached,
       smashPulse: +(this.smashPulse || 0).toFixed(2),
+      berserk: !!this.berserk,
     };
   };
 
@@ -907,6 +1000,10 @@
     this.anger = snap.anger || 0;
     this.hunting = !!snap.hunting;
     this.reached = !!snap.reached;
+    if (!!snap.berserk !== this.berserk) {
+      this.berserk = !!snap.berserk;
+      this.glowOverride = this.berserk ? 1.0 : undefined;
+    }
     if (snap.smashPulse > (this.smashPulse || 0)) this.smashPulse = snap.smashPulse;
     this.distToPlayer = refPos ? Math.hypot(this.pos.x - refPos.x, this.pos.z - refPos.z) : 999;
     this.animate(dt);

@@ -56,6 +56,15 @@
       noisyObjects: [],
       trails: [],
       lookout: null,
+      ladders: [],
+      generators: [],
+      fuelCans: [],
+      cellTower: null,
+      evacCar: null,
+      powerBlackout: false,
+      blackoutT: 0,
+      blackoutEnd: 4.0,
+      blackoutSparkCd: 0,
       _gridVersion: 0,
     };
     W.root.add(W.debrisGroup);
@@ -703,7 +712,7 @@
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,210,150,0.6)'), depthWrite: false, transparent: true }));
         glow.scale.set(3, 3, 1); glow.position.copy(wp); W.root.add(glow);
         head.userData.keepDynamic = true; light.userData.keepDynamic = true; glow.userData.keepDynamic = true;
-        W.flickers.push({ light, head, glow, base: 1.4, mode: state, t: rand() * 10, on: true });
+        W.flickers.push({ light, head, glow, base: 1.4, mode: state, normalMode: state, t: rand() * 10, on: true, x, z });
       }
     }
 
@@ -2878,7 +2887,8 @@
       for (let k = 0; k < NB; k++) {
         const along = BLOCK_C[k];
         const side = (k + i) % 2 ? 1 : -1;
-        const st = lampI++ % 7 === 3 ? 'flicker' : (rand() < 0.15 ? 'bent' : 'off');
+        const idxL = lampI++;
+        const st = idxL % 7 === 3 ? 'flicker' : (idxL % 4 === 1 ? 'on' : (rand() < 0.15 ? 'bent' : 'off'));
         const lx1 = s + side * (ST / 2 + 0.7), lz1 = along + R(-6, 6);
         if (canPlaceBox(lx1 - 0.5, lx1 + 0.5, lz1 - 0.5, lz1 + 0.5, 0.4)) {
           streetLamp(lx1, lz1, side > 0 ? -Math.PI / 2 : Math.PI / 2, st);
@@ -3424,9 +3434,15 @@
       reserveBox(-34.5, -19.5, 130.5, 145.5, 'landmark'); // Wrecked Ranger Truck clearing
       reserveBox(-14, 14, -520, -HALF, 'road');
       reserveBox(10, 25, -176, -162, 'hero');
+      if (!LO.ver || LO.ver().extendedMission) {
+        reserveBox(117.5, 134.5, -34.5, -17.5, 'celltower');
+      }
 
       // Outskirt buildings beyond the wooden fence: full town-styled models spaced with weaving paths between them
       const outskirtBoxes = [];
+      if (!LO.ver || LO.ver().extendedMission) {
+        outskirtBoxes.push({ x0: 120.5, x1: 131.5, z0: -31.5, z1: -20.5, cx: 126, cz: -26 });
+      }
       for (const side of [0, 1, 2, 3]) {
         for (let k = -HALF - 10; k <= HALF + 10; ) {
           const step = R(25, 31);
@@ -3507,6 +3523,9 @@
       addTrailPath([[109, 27], [116, 28.5], [123, 25.2], [129, 27.4], [133.5, 27.0]], 4.0); // East gate -> Fire Lookout
       addTrailPath([[123, 25.2], [121, 46], [142, 66], [120, 88], [142, 110], [134, 136], [104, 121], [72, 143], [38, 121], [4, 142], [-27, 138]], 4.2); // NE woodland loop
       addTrailPath([[123, 25.2], [120, 2], [142, -24], [120, -52], [142, -82], [134, -118], [96, -142], [60, -120], [22, -138]], 4.2); // SE woodland loop
+      if (!LO.ver || LO.ver().extendedMission) {
+        addTrailPath([[134, -26], [126, -30.5]], 3.6); // Spur trail to East Woodland Cell Tower ladder
+      }
       addTrailPath([[-27, 109], [-24.5, 117], [-29.2, 125], [-27, 138]], 4.0); // North gate -> Ranger Evidence
       addTrailPath([[-27, 138], [-58, 121], [-94, 143], [-134, 134], [-142, 98], [-120, 62], [-142, 24], [-121, -8], [-135, -24]], 4.2); // NW woodland loop
       addTrailPath([[-109, -27], [-116.5, -24.5], [-125.5, -29.2], [-135, -24]], 4.0); // West gate -> West loop
@@ -3573,6 +3592,299 @@
           W.root.add(rm);
           W.pickups.push({ type: 'rock', mesh: rm, pos: rm.position, baseY: deckY + 0.12, taken: false, still: true });
         });
+      }
+
+      // Extended Mission Loop (v2.8.5+): Climbable Steel Cell Tower, 3 Portable Generators, 5 Fuel Cans, White-Highlighted Evacuation Car
+      if (!LO.ver || LO.ver().extendedMission) {
+        // 1. East Woodland Lattice Cell Tower at (126, 0, -26)
+        {
+          const tx = 126, tz = -26, deckY = 14.0, mastTop = 21.2;
+          const steelMat = M.pole;
+          const beamMat = M.iron;
+          const hazardMat = mat({ color: 0xa83226, roughness: 0.65, metalness: 0.25 });
+          // concrete foundation slab
+          box(5.6, 0.12, 5.6, M.concrete, tx, 0.06, tz, { collide: false, cast: false, tile: 4 });
+          // 4 tapered steel lattice legs with concrete base piers
+          const bOff = 2.15, tOff = 1.45;
+          const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+          corners.forEach(([sx, sz]) => {
+            box(0.62, 0.85, 0.62, M.concrete, tx + sx * bOff, 0.425, tz + sz * bOff, { collide: true, minY: 0 });
+            decoStrut(hazardMat, tx + sx * bOff, 0.4, tz + sz * bOff, tx + sx * tOff, deckY, tz + sz * tOff, 0.14, 0.14);
+          });
+          // horizontal collars + diagonal lattice cross-bracing (4 vertical bays)
+          for (let bay = 0; bay < 4; bay++) {
+            const y0 = 0.5 + bay * 3.35, y1 = 0.5 + (bay + 1) * 3.35;
+            const k0 = y0 / deckY, k1 = y1 / deckY;
+            const w0 = bOff + (tOff - bOff) * k0, w1 = bOff + (tOff - bOff) * k1;
+            const ringEdges = [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]];
+            ringEdges.forEach(([a, b]) => {
+              decoStrut(steelMat, tx + a[0] * w1, y1, tz + a[1] * w1, tx + b[0] * w1, y1, tz + b[1] * w1, 0.08, 0.08);
+              if (bay > 0 || !(a[1] === -1 && b[1] === -1)) { // leave bottom north ladder entry clear
+                decoStrut(steelMat, tx + a[0] * w0, y0, tz + a[1] * w0, tx + b[0] * w1, y1, tz + b[1] * w1, 0.065, 0.065);
+                decoStrut(steelMat, tx + b[0] * w0, y0, tz + b[1] * w0, tx + a[0] * w1, y1, tz + a[1] * w1, 0.065, 0.065);
+              }
+            });
+          }
+          // steel ladder on North face (x = 126, z = -28.55), climbable from y = 0 to y = 14.05
+          const ladZ = tz - 2.55;
+          [-0.27, 0.27].forEach(ox => {
+            decoBox(steelMat, 0.055, deckY + 1.05, 0.055, tx + ox, (deckY + 1.05) * 0.5, ladZ);
+          });
+          for (let ry = 0.45; ry <= deckY + 0.85; ry += 0.46) {
+            decoBox(steelMat, 0.52, 0.036, 0.036, tx, ry, ladZ);
+          }
+          // top steel deck grating + walkSurface
+          boxAt(tx - 2.5, tx + 2.5, deckY - 0.16, deckY, tz - 2.5, tz + 2.5, beamMat, { collide: false, occlude: true, tile: 4 });
+          walkSurface({ type: 'flat', minX: tx - 2.5, maxX: tx + 2.5, minZ: tz - 2.5, maxZ: tz + 2.5, y: deckY });
+          // top perimeter guardrails (North side leaves ladder portal x: 125.1..126.9 open)
+          boxAt(tx - 2.52, tx + 2.52, deckY + 1.0, deckY + 1.08, tz + 2.42, tz + 2.54, beamMat, { collide: true, minY: deckY });
+          boxAt(tx - 2.52, tx + 2.52, deckY + 0.50, deckY + 0.56, tz + 2.44, tz + 2.52, beamMat, { collide: false });
+          boxAt(tx - 2.54, tx - 2.42, deckY + 1.0, deckY + 1.08, tz - 2.5, tz + 2.5, beamMat, { collide: true, minY: deckY });
+          boxAt(tx - 2.52, tx - 2.44, deckY + 0.50, deckY + 0.56, tz - 2.5, tz + 2.5, beamMat, { collide: false });
+          boxAt(tx + 2.42, tx + 2.54, deckY + 1.0, deckY + 1.08, tz - 2.5, tz + 2.5, beamMat, { collide: true, minY: deckY });
+          boxAt(tx + 2.44, tx + 2.52, deckY + 0.50, deckY + 0.56, tz - 2.5, tz + 2.5, beamMat, { collide: false });
+          boxAt(tx - 2.52, tx - 0.90, deckY + 1.0, deckY + 1.08, tz - 2.54, tz - 2.42, beamMat, { collide: true, minY: deckY });
+          boxAt(tx + 0.90, tx + 2.52, deckY + 1.0, deckY + 1.08, tz - 2.54, tz - 2.42, beamMat, { collide: true, minY: deckY });
+          // antenna mast + microwave drum + blinking aviation beacon
+          decoBox(steelMat, 0.24, mastTop - deckY, 0.24, tx + 1.45, deckY + (mastTop - deckY) * 0.5, tz + 1.45);
+          [0, 2.1, -2.1].forEach(ang => {
+            const sx = tx + 1.45 + Math.cos(ang) * 0.52, sz = tz + 1.45 + Math.sin(ang) * 0.52;
+            box(0.24, 1.55, 0.42, mat({ color: 0xc2c6ca, roughness: 0.45, metalness: 0.3 }), sx, mastTop - 1.8, sz, { ry: -ang, collide: false });
+          });
+          decoCyl(mat({ color: 0xcac6be, roughness: 0.4 }), 0.65, 0.65, 0.45, tx - 1.45, deckY + 2.6, tz + 1.45, 10, { rz: Math.PI / 2 });
+          decoBox(steelMat, 0.14, 2.8, 0.14, tx - 1.65, deckY + 1.4, tz + 1.45);
+          // Uplink Terminal Console on south deck edge
+          box(1.35, 1.25, 0.68, beamMat, tx, deckY + 0.625, tz + 1.55, { collide: true, minY: deckY });
+          decoBox(M.dark, 1.15, 0.65, 0.08, tx, deckY + 0.88, tz + 1.20);
+          const scrMat = new THREE.MeshBasicMaterial({ color: 0x3b1212 });
+          const scrMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.44), scrMat);
+          scrMesh.position.set(tx, deckY + 0.88, tz + 1.15);
+          scrMesh.rotation.y = Math.PI;
+          scrMesh.userData.keepDynamic = true;
+          W.root.add(scrMesh);
+          const ledMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
+          const ledMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.06), ledMat);
+          ledMesh.position.set(tx + 0.42, deckY + 1.26, tz + 1.24);
+          ledMesh.userData.keepDynamic = true;
+          W.root.add(ledMesh);
+          const consoleLight = new THREE.PointLight(0xff2b2b, 0.7, 7, 1.5);
+          consoleLight.position.set(tx, deckY + 1.55, tz + 1.05);
+          consoleLight.userData.keepDynamic = true;
+          W.root.add(consoleLight);
+          // tower peak red aviation beacon
+          const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff241a });
+          const beaconOrb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), beaconMat);
+          beaconOrb.position.set(tx + 1.45, mastTop + 0.22, tz + 1.45);
+          beaconOrb.userData.keepDynamic = true;
+          W.root.add(beaconOrb);
+          const beaconLight = new THREE.PointLight(0xff241a, 1.5, 36, 1.4);
+          beaconLight.position.copy(beaconOrb.position);
+          beaconLight.userData.keepDynamic = true;
+          W.root.add(beaconLight);
+          const beaconGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,48,32,0.85)'), depthWrite: false, transparent: true }));
+          beaconGlow.scale.set(3.2, 3.2, 1);
+          beaconGlow.position.copy(beaconOrb.position);
+          beaconGlow.userData.keepDynamic = true;
+          W.root.add(beaconGlow);
+
+          W.ladders.push({
+            x: tx, z: ladZ, climbZ: ladZ - 0.48,
+            bottomY: 0, topY: deckY + 0.05, radius: 1.85,
+            dismountTop: { x: tx, y: deckY + 0.05, z: tz - 1.35 },
+            dismountBottom: { x: tx, y: 0, z: ladZ - 1.35 },
+          });
+          W.cellTower = {
+            pos: new THREE.Vector3(tx, 0, tz),
+            deckY,
+            consolePos: new THREE.Vector3(tx, deckY + 1.0, tz + 1.25),
+            beaconMat, beaconLight, beaconGlow,
+            consoleScreenMat: scrMat, consoleLedMat: ledMat, consoleLight,
+            state: 'locked',
+            setTerminalState(st) {
+              this.state = st;
+              if (st === 'ready') {
+                scrMat.color.setHex(0x165e3a);
+                ledMat.color.setHex(0x38ff8c);
+                consoleLight.color.setHex(0x38ff8c);
+                consoleLight.intensity = 1.4;
+              } else if (st === 'uploading') {
+                scrMat.color.setHex(0x1a7fa8);
+                ledMat.color.setHex(0x4be3ff);
+                consoleLight.color.setHex(0x4be3ff);
+                consoleLight.intensity = 1.9;
+              } else if (st === 'done') {
+                scrMat.color.setHex(0x3aff9c);
+                ledMat.color.setHex(0xffffff);
+                consoleLight.color.setHex(0x3aff9c);
+                consoleLight.intensity = 2.1;
+              } else {
+                scrMat.color.setHex(0x3b1212);
+                ledMat.color.setHex(0xff2b2b);
+                consoleLight.color.setHex(0xff2b2b);
+                consoleLight.intensity = 0.7;
+              }
+            },
+          };
+        }
+
+        // 2. Three Portable Town Generators (spread across NW, NE, SW/Central quadrants)
+        {
+          const genFrameMat = mat({ color: 0xc98a18, roughness: 0.58, metalness: 0.35 });
+          const genEngMat = mat({ color: 0x26292d, roughness: 0.65, metalness: 0.5 });
+          const genGlowOff = glowTex('rgba(255,60,40,0.65)');
+          const genGlowOn = glowTex('rgba(70,255,140,0.85)');
+          const genSites = [
+            { label: 'NW Utility Generator', x: -62, z: 62, ry: 0 },
+            { label: 'NE Alley Generator', x: 62, z: 62, ry: Math.PI },
+            { label: 'West Substation Generator', x: -62, z: -32, ry: Math.PI / 2 },
+          ];
+          const genOffsets = [
+            [0, 0], [5, 0], [-5, 0], [0, 5], [0, -5],
+            [9, 4], [-9, -4], [4, -9], [-4, 9],
+            [14, 0], [-14, 0], [0, 14], [0, -14],
+            [18, 10], [-18, -10], [18, -10], [-18, 10],
+          ];
+          genSites.forEach((site, idx) => {
+            let gx = site.x, gz = site.z, gry = site.ry;
+            for (const [ox, oz] of genOffsets) {
+              const cx0 = site.x + ox, cz0 = site.z + oz;
+              const [bx0, bx1, bz0, bz1] = rotBoxExtents(cx0, cz0, 2.3, 1.5, gry);
+              if (canPlaceBox(bx0, bx1, bz0, bz1, 0.8)) {
+                gx = cx0; gz = cz0;
+                reserveBox(bx0, bx1, bz0, bz1, 'portable_gen');
+                break;
+              }
+            }
+            const gg = new THREE.Group();
+            gg.userData.keepDynamic = true;
+            const skid = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.14, 1.25), M.iron);
+            skid.position.y = 0.07; gg.add(skid);
+            const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.78, 1.12, 0.98), genFrameMat);
+            canopy.position.y = 0.70; gg.add(canopy);
+            const eng = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.62, 1.06), genEngMat);
+            eng.position.y = 0.56; gg.add(eng);
+            const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.10, 0.65, 6), M.pole);
+            muffler.position.set(-0.62, 1.50, -0.2); gg.add(muffler);
+            const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 1.05, 6), M.pole);
+            mast.position.set(0.65, 1.72, 0.25); gg.add(mast);
+            const ledMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
+            const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), ledMat);
+            beacon.position.set(0.65, 2.28, 0.25); gg.add(beacon);
+            const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: genGlowOff, depthWrite: false, transparent: true }));
+            glow.scale.set(2.0, 2.0, 1); glow.position.set(0.65, 2.28, 0.25); gg.add(glow);
+            const light = new THREE.PointLight(0xff3020, 0.9, 11, 1.6);
+            light.position.set(0.65, 2.35, 0.25); gg.add(light);
+            gg.position.set(gx, 0, gz); gg.rotation.y = gry;
+            if (shadows) gg.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+            W.root.add(gg);
+            const [cx0, cx1, cz0, cz1] = rotBoxExtents(gx, gz, 2.05, 1.25, gry);
+            collider(cx0, cx1, cz0, cz1, 1.6, 0);
+            W.generators.push({
+              idx, label: site.label, pos: new THREE.Vector3(gx, 0, gz),
+              active: false, group: gg, eng, ledMat, beacon, glow, light,
+              glowOff: genGlowOff, glowOn: genGlowOn,
+              setActive(on) {
+                this.active = !!on;
+                if (this.active) {
+                  ledMat.color.setHex(0x3cff88);
+                  light.color.setHex(0x3cff88);
+                  glow.material.map = genGlowOn;
+                } else {
+                  ledMat.color.setHex(0xff2b2b);
+                  light.color.setHex(0xff3020);
+                  glow.material.map = genGlowOff;
+                }
+              },
+            });
+          });
+        }
+
+        // 3. Five Red Fuel Cans placed in garages/alleys/ranger & lookout clearings
+        {
+          const canRedMat = mat({ color: 0xb91c18, roughness: 0.45, metalness: 0.22 });
+          const nozzleMat = mat({ color: 0xe6bf28, roughness: 0.4, metalness: 0.1 });
+          const canGlowTex = glowTex('rgba(255,70,45,0.58)');
+          const fuelCoords = [
+            [-92, -62],
+            [68, 92],
+            [-86, 78],
+            [130.6, 26.8],
+            [-23.5, 134.5],
+          ];
+          const fOffsets = [[0, 0], [2.5, 0], [-2.5, 0], [0, 2.5], [0, -2.5], [4.5, 3.5], [-4.5, -3.5], [6.5, -4.5], [-6.5, 4.5]];
+          fuelCoords.forEach(([fx0, fz0], idx) => {
+            let fx = fx0, fz = fz0;
+            for (const [ox, oz] of fOffsets) {
+              const cx = fx0 + ox, cz = fz0 + oz;
+              const hitCol = W.colliders.some(c => !c.disabled && c.minY < 1.2 && cx + 0.55 > c.minX && cx - 0.55 < c.maxX && cz + 0.55 > c.minZ && cz - 0.55 < c.maxZ);
+              if (!hitCol) { fx = cx; fz = cz; break; }
+            }
+            const cg = new THREE.Group();
+            cg.userData.keepDynamic = true;
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.22), canRedMat);
+            body.position.y = 0.22; cg.add(body);
+            const handle = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.08, 0.08), canRedMat);
+            handle.position.set(-0.04, 0.47, 0); cg.add(handle);
+            const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.18, 6), nozzleMat);
+            spout.position.set(0.14, 0.48, 0); spout.rotation.z = -0.45; cg.add(spout);
+            const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.10, 0.23), nozzleMat);
+            stripe.position.y = 0.24; cg.add(stripe);
+            const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: canGlowTex, depthWrite: false, transparent: true }));
+            glow.scale.set(1.25, 1.25, 1); glow.position.y = 0.30; cg.add(glow);
+            cg.position.set(fx, 0, fz);
+            cg.rotation.y = rand() * Math.PI * 2;
+            W.root.add(cg);
+            W.fuelCans.push({ idx, pos: new THREE.Vector3(fx, 0, fz), baseY: 0, taken: false, mesh: cg, glow });
+          });
+        }
+
+        // 4. White-Highlighted Evacuation Car at South Highway Gate (hidden until upload finishes)
+        {
+          const ex = 3.1, ez = -108.8, ery = Math.PI;
+          const evacGroup = car(ex, ez, ery, { police: true, headlightsOn: true, lightsOn: true, noCollide: true });
+          evacGroup.userData.keepDynamic = true;
+          const hlGroup = new THREE.Group();
+          const shellMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.BackSide, transparent: true, opacity: 0.92, fog: false });
+          const edgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.96, fog: false });
+          const shellParts = [
+            [1.96, 0.68, 4.44, 0, 0.60, 0],
+            [1.86, 0.22, 1.38, 0, 0.90, 1.50],
+            [1.84, 0.22, 0.98, 0, 0.92, -1.72],
+            [1.68, 0.68, 2.08, 0, 1.18, -0.22],
+          ];
+          shellParts.forEach(([w, h, d, px, py, pz]) => {
+            const boxG = new THREE.BoxGeometry(w, h, d);
+            const sm = new THREE.Mesh(boxG, shellMat);
+            sm.position.set(px, py, pz);
+            hlGroup.add(sm);
+            const edges = new THREE.LineSegments(new THREE.EdgesGeometry(boxG), edgeMat);
+            edges.position.set(px, py, pz);
+            hlGroup.add(edges);
+          });
+          const haloLight = new THREE.PointLight(0xffffff, 2.8, 30, 1.3);
+          haloLight.position.set(0, 2.2, 0);
+          hlGroup.add(haloLight);
+          const headBeam = new THREE.PointLight(0xfff6dd, 2.0, 24, 1.4);
+          headBeam.position.set(0, 0.9, 3.2);
+          hlGroup.add(headBeam);
+          evacGroup.add(hlGroup);
+          evacGroup.visible = false;
+          const evacCol = collider(ex - 1.25, ex + 1.25, ez - 2.35, ez + 2.35, 1.75, 0);
+          evacCol.disabled = true;
+          W.evacCar = {
+            pos: new THREE.Vector3(ex, 0, ez),
+            group: evacGroup,
+            collider: evacCol,
+            shellMat, edgeMat, haloLight,
+            active: false,
+          };
+          W.setEvacCarActive = function (on) {
+            if (!W.evacCar) return;
+            W.evacCar.active = !!on;
+            W.evacCar.group.visible = !!on;
+            W.evacCar.collider.disabled = !on;
+          };
+        }
       }
     } else {
       // legacy v1.0–v2.6.3 outskirts: backdrop ring beyond the fence
@@ -3878,7 +4190,8 @@
       return out;
     };
     W.isIndoor = function (p) {
-      if (Math.abs(p.x) > HALF + 2 && !(p.x > 130 && p.x < 146 && p.z > 23 && p.z < 31)) return false;
+      const inExt = (p.x > 130 && p.x < 146 && p.z > 23 && p.z < 31) || (p.x >= 120 && p.x <= 132 && p.z >= -32 && p.z <= -20);
+      if (Math.abs(p.x) > HALF + 2 && !inExt) return false;
       const py = p.y || 0;
       for (let i = 0; i < W.interiors.length; i++) {
         const r = W.interiors[i];
@@ -3889,7 +4202,8 @@
       return false;
     };
     W.floorHeightAt = function (x, z, curY) {
-      if (Math.abs(x) > HALF + 2 && !(x > 130 && x < 146 && z > 23 && z < 31)) return 0;
+      const inExt = (x > 130 && x < 146 && z > 23 && z < 31) || (x >= 120 && x <= 132 && z >= -32 && z <= -20);
+      if (Math.abs(x) > HALF + 2 && !inExt) return 0;
       const maxStep = (curY || 0) + 0.72;
       let best = 0;
       for (let i = 0; i < W.walkSurfaces.length; i++) {
@@ -4014,20 +4328,24 @@
       return null;
     };
 
-    W.smashableBuildingAt = function (x, z, pad) {
+    W.smashableBuildingAt = function (x, z, pad, opts) {
       pad = pad === undefined ? 1.3 : pad;
+      const forceAll = !!(opts && opts.forceAll);
       for (let i = 0; i < W.buildings.length; i++) {
         const b = W.buildings[i];
+        if (b.smashed) continue;
         const guardMap = !!(b.hasMap && W.wallMap && !W.wallMap.taken);
-        if (!b.hasEvidence && !guardMap && !b.smashed && !b.outskirt && x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad) return b;
+        if (!forceAll && (b.hasEvidence || guardMap || b.outskirt)) continue;
+        if (x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad) return b;
       }
       return null;
     };
 
     const _debrisGeo = new THREE.BoxGeometry(1, 1, 1);
-    W.smashBuilding = function (b, impactPos, dir) {
+    W.smashBuilding = function (b, impactPos, dir, opts) {
+      const forceAll = !!(opts && opts.forceAll);
       const guardMap = !!(b && b.hasMap && W.wallMap && !W.wallMap.taken);
-      if (!b || b.smashed || b.hasEvidence || guardMap) return false;
+      if (!b || b.smashed || (!forceAll && (b.hasEvidence || guardMap))) return false;
       b.smashed = true;
       W._gridVersion++;
       b.group.visible = false;
@@ -4134,6 +4452,25 @@
         });
       }
       return true;
+    };
+
+    W.smashBuildingsInRadius = function (x, z, radius, dir, opts) {
+      const r2 = radius * radius;
+      let count = 0;
+      const forceAll = !!(opts && opts.forceAll);
+      for (let i = 0; i < W.buildings.length; i++) {
+        const b = W.buildings[i];
+        if (b.smashed) continue;
+        const guardMap = !!(b.hasMap && W.wallMap && !W.wallMap.taken);
+        if (!forceAll && (b.hasEvidence || guardMap || b.outskirt)) continue;
+        const nx = Math.max(b.minX, Math.min(x, b.maxX));
+        const nz = Math.max(b.minZ, Math.min(z, b.maxZ));
+        const dx = x - nx, dz = z - nz;
+        if (dx * dx + dz * dz <= r2) {
+          if (W.smashBuilding(b, { x: nx, z: nz }, dir, opts)) count++;
+        }
+      }
+      return count;
     };
 
     const _plankGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -4510,9 +4847,43 @@
       }
     };
 
+    W.setStreetlightBlackout = function (mode) {
+      if (!mode || mode === 'normal') {
+        W.powerBlackout = false;
+        W.blackoutT = 0;
+        for (let i = 0; i < W.flickers.length; i++) {
+          const f = W.flickers[i];
+          f.mode = f.normalMode || f.mode;
+          f.on = f.mode !== 'off' && f.mode !== 'bent';
+          f.t = rand() * 0.5;
+          if (f.light) f.light.intensity = f.on ? f.base : 0;
+          if (f.head) f.head.material = f.on ? M.lampOn : M.lampOff;
+          if (f.glow) f.glow.visible = f.on;
+        }
+      } else if (mode === 'berserk') {
+        W.powerBlackout = 'berserk';
+        W.blackoutT = 0;
+        W.blackoutEnd = 4.0;
+        W.blackoutSparkCd = 0;
+        for (let i = 0; i < W.flickers.length; i++) W.flickers[i].t = 0.02 + rand() * 0.08;
+      } else {
+        W.powerBlackout = 'dead';
+        W.blackoutT = W.blackoutEnd || 4.0;
+        for (let i = 0; i < W.flickers.length; i++) {
+          const f = W.flickers[i];
+          if (f.mode === 'screen') continue;
+          f.on = false;
+          if (f.light) f.light.intensity = 0;
+          if (f.head) f.head.material = M.lampOff;
+          if (f.glow) f.glow.visible = false;
+        }
+      }
+    };
+
     W.update = function (dt, time, birdCtx) {
       W.updateBirds(dt, time, birdCtx);
       const pPos = birdCtx && birdCtx.pos ? birdCtx.pos : null;
+      const stillAudio = !!(birdCtx && birdCtx.still);
       const noFog = !!(LO.admin && LO.admin.noFog);
       if (W.fences) {
         const fenceCullR = (!pPos || noFog) ? 9999 : (S.viewDistance === 'near' ? 88 : S.viewDistance === 'far' ? 175 : 118);
@@ -4524,19 +4895,108 @@
           if (f.mesh.visible !== vis) f.mesh.visible = vis;
         }
       }
-      for (let i = 0; i < W.flickers.length; i++) {
-        const f = W.flickers[i];
-        f.t -= dt;
-        if (f.mode === 'flicker') {
-          if (f.t <= 0) { f.on = !f.on; f.t = f.on ? R(0.05, 1.8) : R(0.03, 0.4); }
-          const v = f.on ? f.base : 0;
-          f.light.intensity = v;
-          if (f.head) f.head.material = f.on ? M.lampOn : M.lampOff;
-          if (f.glow) f.glow.visible = f.on;
-        } else if (f.mode === 'screen') {
-          f.light.intensity = f.base * (0.8 + Math.random() * 0.3);
+
+      if (W.powerBlackout === 'berserk') {
+        W.blackoutT += dt;
+        if (W.blackoutSparkCd > 0) W.blackoutSparkCd -= dt;
+        const frac = W.blackoutT / Math.max(0.5, W.blackoutEnd);
+        if (frac >= 1) {
+          W.setStreetlightBlackout('dead');
         } else {
-          f.light.intensity = f.base;
+          for (let i = 0; i < W.flickers.length; i++) {
+            const f = W.flickers[i];
+            if (f.mode === 'screen') { f.light.intensity = f.base * (0.4 + Math.random() * 0.6); continue; }
+            f.t -= dt;
+            if (f.t <= 0) {
+              const dieBias = frac > 0.55 ? 0.72 : 0.45;
+              f.on = rand() > dieBias;
+              f.t = 0.025 + rand() * 0.095;
+              if (!stillAudio && pPos && W.blackoutSparkCd <= 0 && rand() < 0.28 && LO.audio && LO.audio.streetlightSpark) {
+                if ((pPos.x - f.x) * (pPos.x - f.x) + (pPos.z - f.z) * (pPos.z - f.z) < 42 * 42) {
+                  LO.audio.streetlightSpark({ x: f.x, y: 6.5, z: f.z });
+                  W.blackoutSparkCd = 0.24;
+                }
+              }
+            }
+            const surge = f.on ? f.base * (1.2 + rand() * 1.1) : 0;
+            if (f.light) f.light.intensity = surge;
+            if (f.head) f.head.material = f.on ? M.lampOn : M.lampOff;
+            if (f.glow) f.glow.visible = f.on;
+          }
+        }
+      } else if (W.powerBlackout === 'dead') {
+        for (let i = 0; i < W.flickers.length; i++) {
+          const f = W.flickers[i];
+          if (f.mode === 'screen') { f.light.intensity = 0; continue; }
+          if (f.light) f.light.intensity = 0;
+          if (f.head) f.head.material = M.lampOff;
+          if (f.glow) f.glow.visible = false;
+        }
+      } else {
+        for (let i = 0; i < W.flickers.length; i++) {
+          const f = W.flickers[i];
+          f.t -= dt;
+          if (f.mode === 'flicker') {
+            if (f.t <= 0) { f.on = !f.on; f.t = f.on ? R(0.05, 1.8) : R(0.03, 0.4); }
+            const v = f.on ? f.base : 0;
+            f.light.intensity = v;
+            if (f.head) f.head.material = f.on ? M.lampOn : M.lampOff;
+            if (f.glow) f.glow.visible = f.on;
+          } else if (f.mode === 'screen') {
+            f.light.intensity = f.base * (0.8 + Math.random() * 0.3);
+          } else {
+            f.light.intensity = f.base;
+          }
+        }
+      }
+
+      // Extended Mission props & beacons update (Cell Tower, Portable Generators, Fuel Cans, White Evac Car)
+      if (W.cellTower) {
+        const ct = W.cellTower;
+        const speed = ct.state === 'uploading' ? 8.5 : ct.state === 'done' ? 3.2 : 2.1;
+        const pulse = 0.5 + 0.5 * Math.sin(time * speed);
+        const on = ct.state === 'uploading' ? (Math.sin(time * 12) > 0) : (pulse > 0.35);
+        ct.beaconMat.color.setHex(ct.state === 'done' ? 0x3aff9c : (on ? 0xff2b1f : 0x4a0b08));
+        ct.beaconLight.color.setHex(ct.state === 'done' ? 0x3aff9c : 0xff241a);
+        ct.beaconLight.intensity = ct.state === 'done' ? 2.2 : (on ? 2.0 : 0.15);
+        ct.beaconGlow.visible = on || ct.state === 'done';
+        if (ct.state === 'uploading') {
+          ct.consoleLight.intensity = 1.6 + 0.6 * Math.sin(time * 16);
+        }
+      }
+      if (W.generators && W.generators.length) {
+        for (let i = 0; i < W.generators.length; i++) {
+          const g = W.generators[i];
+          if (g.active) {
+            const chug = Math.sin(time * 42 + i * 2.1) * 0.006;
+            g.eng.position.y = 0.56 + Math.abs(chug);
+            g.light.intensity = 1.35 + 0.3 * Math.sin(time * 7 + i);
+            g.glow.visible = true;
+          } else {
+            const blink = Math.sin(time * 3.1 + i * 1.4) > 0.15;
+            g.light.intensity = blink ? 0.95 : 0.1;
+            g.glow.visible = blink;
+          }
+        }
+      }
+      if (W.fuelCans && W.fuelCans.length) {
+        for (let i = 0; i < W.fuelCans.length; i++) {
+          const c = W.fuelCans[i];
+          if (c.taken) continue;
+          const p = 0.72 + 0.28 * Math.sin(time * 3.6 + i);
+          c.glow.scale.set(1.15 * p, 1.15 * p, 1);
+        }
+      }
+      if (W.evacCar && W.evacCar.active) {
+        const ec = W.evacCar;
+        const pulse = 0.5 + 0.5 * Math.sin(time * 6.5);
+        ec.shellMat.opacity = 0.72 + 0.26 * pulse;
+        ec.edgeMat.opacity = 0.8 + 0.2 * pulse;
+        ec.haloLight.intensity = 2.2 + 1.6 * pulse;
+        if (ec.group.userData && ec.group.userData.red && ec.group.userData.blue) {
+          const flip = ((time * 8) | 0) % 2 === 0;
+          ec.group.userData.red.material.color.setHex(flip ? 0xff2020 : 0x350808);
+          ec.group.userData.blue.material.color.setHex(!flip ? 0x2070ff : 0x081535);
         }
       }
 
@@ -4551,7 +5011,7 @@
         for (let i = 0; i < W.interiorLamps.length; i++) {
           const lamp = W.interiorLamps[i];
           if (lamp.soundCd > 0) lamp.soundCd = Math.max(0, lamp.soundCd - dt);
-          const smashed = !!(lamp.building && lamp.building.smashed);
+          const smashed = !!(lamp.building && lamp.building.smashed) || W.powerBlackout === 'dead';
           let d2 = 9e9;
           if (pPos && !smashed) {
             const dx = pPos.x - lamp.x, dy = (pPos.y + 1.5) - lamp.y, dz = pPos.z - lamp.z;

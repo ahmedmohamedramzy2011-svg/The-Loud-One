@@ -15,6 +15,8 @@
   let nImg = null;
 
   let phase = 'none', t = 0, onBlack = null, onDone = null;
+  let berserkDrawn = false;
+  const shockRings = [];
   const OFF = 0.16, ON = 0.65;
   let BLACK = 1.9;
   // when each stage happens (seconds after death). fast = the sped-up version, slow = the long recording
@@ -707,7 +709,251 @@
         if (p >= 1) { phase = 'none'; g.clearRect(0, 0, W, H); onDone && onDone(); }
       }
     },
-    clear() { phase = 'none'; g.clearRect(0, 0, cv.width, cv.height); },
+    berserkJumpscare(k) {
+      const W = cv.width, H = cv.height;
+      if (k >= 1.45) {
+        phase = 'berserk_black';
+        g.globalAlpha = 1;
+        g.fillStyle = '#000';
+        g.fillRect(0, 0, W, H);
+        return;
+      }
+      phase = 'berserk_scare';
+      g.clearRect(0, 0, W, H);
+      if (k < 0.095) {
+        const p = k / 0.095;
+        g.fillStyle = `rgba(18,0,0,${0.35 * p})`;
+        g.fillRect(0, 0, W, H);
+        return;
+      }
+      const st = ((k * 34) | 0) % 5;
+      const bg = st === 0 ? '#b80000' : st === 2 ? '#e8e2d8' : st === 4 ? '#380000' : '#000000';
+      g.fillStyle = bg;
+      g.fillRect(0, 0, W, H);
+
+      const inv = st === 2;
+      const ink = inv ? '#090000' : '#f2ede6';
+      const blood = inv ? '#6a0000' : '#d60e0e';
+      const hole = '#000000';
+      const jx = (Math.random() - 0.5) * W * 0.065;
+      const jy = (Math.random() - 0.5) * H * 0.065;
+      const burst = Math.min(1, (k - 0.095) / 0.12);
+      const sc = Math.min(W, H) * (1.28 + burst * 0.52 + Math.sin(k * 72) * 0.09);
+
+      g.save();
+      g.translate(W / 2 + jx, H / 2 + jy);
+      g.rotate((Math.random() - 0.5) * 0.14);
+
+      // monstrous Siren pole + flared screaming twin sirens
+      g.fillStyle = hole;
+      g.fillRect(-sc * 0.06, -sc * 0.45, sc * 0.12, sc * 1.1);
+      g.strokeStyle = blood;
+      g.lineWidth = Math.max(2, sc * 0.012);
+      [[-0.36, -0.14, -1], [0.36, 0.08, 1]].forEach(([hx, hy, dir]) => {
+        g.save();
+        g.translate(hx * sc, hy * sc);
+        g.rotate(dir * 0.16);
+        g.fillStyle = hole;
+        g.beginPath();
+        g.ellipse(0, 0, sc * 0.28, sc * 0.22, 0, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+        // snapping jagged teeth lining inside the bell
+        const jaw = Math.abs(Math.sin(k * 58 + dir)) * sc * 0.06;
+        g.fillStyle = ink;
+        for (let t = -3; t <= 3; t++) {
+          const tx = t * sc * 0.065;
+          g.beginPath();
+          g.moveTo(tx - sc * 0.022, -sc * 0.18);
+          g.lineTo(tx, -sc * 0.04 + jaw * 0.4);
+          g.lineTo(tx + sc * 0.022, -sc * 0.18);
+          g.fill();
+          g.beginPath();
+          g.moveTo(tx - sc * 0.022, sc * 0.18);
+          g.lineTo(tx, sc * 0.04 - jaw * 0.4);
+          g.lineTo(tx + sc * 0.022, sc * 0.18);
+          g.fill();
+        }
+        // glowing red optical core inside bell throat
+        g.fillStyle = blood;
+        g.beginPath();
+        g.arc(0, 0, sc * (0.045 + Math.random() * 0.025), 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+      });
+
+      // rib-jaw / gaunt skull fracture underneath pole
+      g.fillStyle = ink;
+      g.beginPath();
+      g.ellipse(0, sc * 0.12, sc * 0.17, sc * 0.25, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = hole;
+      g.beginPath();
+      g.ellipse(-sc * 0.065, sc * 0.06, sc * 0.045, sc * 0.075, -0.1, 0, Math.PI * 2);
+      g.ellipse(sc * 0.065, sc * 0.06, sc * 0.045, sc * 0.075, 0.1, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = blood;
+      g.beginPath();
+      g.arc(-sc * 0.065, sc * 0.06, sc * 0.018, 0, Math.PI * 2);
+      g.arc(sc * 0.065, sc * 0.06, sc * 0.018, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = hole;
+      g.fillRect(-sc * 0.10, sc * 0.20, sc * 0.20, sc * 0.11);
+      g.fillStyle = ink;
+      for (let ti = -3; ti <= 3; ti++) {
+        g.fillRect(ti * sc * 0.027 - sc * 0.008, sc * 0.20, sc * 0.015, sc * 0.048);
+        g.fillRect(ti * sc * 0.027 - sc * 0.008, sc * 0.265, sc * 0.015, sc * 0.045);
+      }
+      g.restore();
+
+      // horizontal analog VHS tear slices + red static blowout
+      for (let s = 0; s < 14; s++) {
+        const sy = Math.random() * H;
+        const sh = 2 + Math.random() * (H * 0.035);
+        g.fillStyle = s % 3 === 0 ? 'rgba(255,30,20,0.55)' : s % 3 === 1 ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.75)';
+        g.fillRect(0, sy, W, sh);
+      }
+      makeNoise(1);
+      g.globalAlpha = 0.42;
+      g.imageSmoothingEnabled = false;
+      g.drawImage(noise, 0, 0, W, H);
+      g.globalAlpha = 1;
+    },
+    triggerShockwave(strength, nx, ny) {
+      if (phase !== 'none') return;
+      const str = Math.max(0.25, Math.min(1.6, Number(strength) || 0.85));
+      if (shockRings.length >= 6) shockRings.shift();
+      shockRings.push({
+        p: 0,
+        spd: 1.45 + Math.min(0.85, str * 0.42),
+        strength: str,
+        nx: (typeof nx === 'number' && Number.isFinite(nx)) ? Math.max(0.05, Math.min(0.95, nx)) : 0.5,
+        ny: (typeof ny === 'number' && Number.isFinite(ny)) ? Math.max(0.08, Math.min(0.92, ny)) : 0.48,
+      });
+    },
+    updateBerserkFX(dt, time, intensity, shockLevel) {
+      if (phase !== 'none') return;
+      const stepDt = Math.max(0, Math.min(0.06, dt || 0));
+      for (let i = shockRings.length - 1; i >= 0; i--) {
+        shockRings[i].p += stepDt * shockRings[i].spd;
+        if (shockRings[i].p >= 1) shockRings.splice(i, 1);
+      }
+      const ev = Math.max(0, Math.min(1.3, intensity || 0));
+      const sw = Math.max(0, Math.min(1.6, shockLevel || 0));
+      if (ev <= 0.005 && sw <= 0.005 && shockRings.length === 0) {
+        if (berserkDrawn) {
+          g.clearRect(0, 0, cv.width, cv.height);
+          berserkDrawn = false;
+        }
+        return;
+      }
+      berserkDrawn = true;
+      const W = cv.width, H = cv.height;
+      const maxR = Math.hypot(W, H) * 0.72;
+      const tt = time || 0;
+      g.clearRect(0, 0, W, H);
+
+      // Heavy RGB optical fringe along screen perimeter
+      const edgeAmp = Math.min(1, ev * 0.72 + sw * 0.58);
+      if (edgeAmp > 0.03) {
+        const band = Math.max(12, Math.min(W, H) * (0.045 + edgeAmp * 0.065));
+        const gL = g.createLinearGradient(0, 0, band, 0);
+        gL.addColorStop(0, `rgba(255, 24, 24, ${0.42 * edgeAmp})`);
+        gL.addColorStop(1, 'rgba(255, 24, 24, 0)');
+        g.fillStyle = gL;
+        g.fillRect(0, 0, band, H);
+
+        const gR = g.createLinearGradient(W, 0, W - band, 0);
+        gR.addColorStop(0, `rgba(28, 240, 255, ${0.38 * edgeAmp})`);
+        gR.addColorStop(1, 'rgba(28, 240, 255, 0)');
+        g.fillStyle = gR;
+        g.fillRect(W - band, 0, band, H);
+
+        const gT = g.createLinearGradient(0, 0, 0, band * 0.75);
+        gT.addColorStop(0, `rgba(255, 42, 20, ${0.34 * edgeAmp})`);
+        gT.addColorStop(1, 'rgba(255, 42, 20, 0)');
+        g.fillStyle = gT;
+        g.fillRect(0, 0, W, band * 0.75);
+
+        const gB = g.createLinearGradient(0, H, 0, H - band * 0.75);
+        gB.addColorStop(0, `rgba(40, 215, 255, ${0.30 * edgeAmp})`);
+        gB.addColorStop(1, 'rgba(40, 215, 255, 0)');
+        g.fillStyle = gB;
+        g.fillRect(0, H - band * 0.75, W, band * 0.75);
+      }
+
+      // Analog horizontal chromatic tear strips during high intensity / blasts
+      const tearCount = Math.floor(edgeAmp * 6 + sw * 4);
+      for (let i = 0; i < tearCount; i++) {
+        if (Math.sin(tt * 31 + i * 7.3) < 0.25 && sw < 0.35) continue;
+        const sy = ((Math.sin(tt * 19.7 + i * 11.1) * 0.5 + 0.5) * H) | 0;
+        const sh = 2 + (i % 3) * 2;
+        const shift = (Math.sin(tt * 43 + i * 5.9) * (6 + sw * 18));
+        g.fillStyle = i % 2 === 0
+          ? `rgba(255, 28, 24, ${0.14 + edgeAmp * 0.16})`
+          : `rgba(38, 245, 255, ${0.12 + edgeAmp * 0.14})`;
+        g.fillRect(Math.max(0, shift), sy, W - Math.abs(shift), sh);
+      }
+
+      // Expanding RGB-split radial shockwave ripples
+      for (let i = 0; i < shockRings.length; i++) {
+        const ring = shockRings[i];
+        const p = ring.p;
+        const fade = Math.pow(1 - p, 1.35) * Math.min(1.2, ring.strength);
+        const cx = ring.nx * W;
+        const cy = ring.ny * H;
+        const rad = 18 + Math.pow(p, 0.78) * maxR;
+        const splitPx = (6 + ring.strength * 14) * (1 - p * 0.45);
+        const lw = Math.max(1.5, (14 * (1 - p) + 2) * ring.strength);
+
+        if (p < 0.16) {
+          const flash = (1 - p / 0.16) * 0.22 * ring.strength;
+          const rg = g.createRadialGradient(cx, cy, rad * 0.2, cx, cy, rad * 1.4);
+          rg.addColorStop(0, `rgba(255, 245, 235, ${flash})`);
+          rg.addColorStop(0.55, `rgba(255, 48, 32, ${flash * 0.65})`);
+          rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          g.fillStyle = rg;
+          g.fillRect(0, 0, W, H);
+        }
+
+        g.save();
+        g.globalCompositeOperation = 'screen';
+        // Red wavefront (outer displaced)
+        g.strokeStyle = `rgba(255, 32, 32, ${Math.min(0.95, 0.78 * fade)})`;
+        g.lineWidth = lw;
+        g.beginPath();
+        g.arc(cx - splitPx * 0.45, cy, rad + splitPx * 0.6, 0, Math.PI * 2);
+        g.stroke();
+
+        // Cyan/blue wavefront (inner displaced)
+        g.strokeStyle = `rgba(36, 240, 255, ${Math.min(0.9, 0.72 * fade)})`;
+        g.lineWidth = lw * 0.88;
+        g.beginPath();
+        g.arc(cx + splitPx * 0.45, cy, Math.max(4, rad - splitPx * 0.55), 0, Math.PI * 2);
+        g.stroke();
+
+        // Crisp pressure crest
+        g.strokeStyle = `rgba(255, 245, 235, ${Math.min(0.85, 0.58 * fade)})`;
+        g.lineWidth = Math.max(1.2, lw * 0.42);
+        g.beginPath();
+        g.arc(cx, cy, rad, 0, Math.PI * 2);
+        g.stroke();
+        g.restore();
+      }
+    },
+    stopBerserkFX() {
+      shockRings.length = 0;
+      if (phase === 'none' && berserkDrawn) {
+        g.clearRect(0, 0, cv.width, cv.height);
+        berserkDrawn = false;
+      }
+    },
+    clear() {
+      phase = 'none';
+      shockRings.length = 0;
+      berserkDrawn = false;
+      g.clearRect(0, 0, cv.width, cv.height);
+    },
     get active() { return phase !== 'none'; },
   };
   LO.TVFX = FX;

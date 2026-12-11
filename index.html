@@ -6,13 +6,28 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.8.5">
+<link rel="stylesheet" href="css/style.css?v=2.9.0">
 </head>
 <body>
 
 <div id="game-root">
   <!-- three.js canvas is inserted here -->
 </div>
+
+<!-- Optical RGB chromatic aberration filter for Berserk evacuation & shockwaves -->
+<svg id="chroma-svg" aria-hidden="true" width="0" height="0" style="position:fixed;width:0;height:0;pointer-events:none;overflow:hidden">
+  <defs>
+    <filter id="berserk-chroma" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">
+      <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r-ch"/>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g-ch"/>
+      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b-ch"/>
+      <feOffset id="chroma-off-r" in="r-ch" dx="0" dy="0" result="r-shift"/>
+      <feOffset id="chroma-off-b" in="b-ch" dx="0" dy="0" result="b-shift"/>
+      <feBlend mode="screen" in="r-shift" in2="g-ch" result="rg"/>
+      <feBlend mode="screen" in="rg" in2="b-shift"/>
+    </filter>
+  </defs>
+</svg>
 
 <!-- Post-process style overlays -->
 <div id="vignette"></div>
@@ -45,7 +60,7 @@
     </nav>
   </div>
   <div class="title-footer">
-    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.8.5</button>
+    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.9.0</button>
     <span class="ver-sep" aria-hidden="true">&nbsp;·&nbsp;</span>
     <button type="button" id="footer-settings-btn" class="footer-settings-btn" data-action="settings" title="Open Settings" aria-label="Settings">
       <svg class="footer-cog" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
@@ -132,7 +147,7 @@
               <div class="coop-label">BUILD VERSION</div>
               <div class="mp-field-hint">All joining teammates sync to this build.</div>
             </div>
-            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.8.5</button>
+            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.0</button>
           </div>
         </div>
         <div id="coop-host-status" class="coop-status"></div>
@@ -171,7 +186,7 @@
         </div>
         <div class="coop-ver-wrap">
           <div class="coop-label">BUILD VERSION</div>
-          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.8.5</button>
+          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.9.0</button>
         </div>
         <div class="coop-ping-wrap">
           <div class="coop-label">PING</div>
@@ -271,33 +286,35 @@
       <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
     </div>
     <div class="panel-body">
-      <div class="upd" data-ver="2.8.5"><h3>v2.8.5 <span>current</span></h3><ul>
-          <li>Added 5 new Hollow Creek entities: The Trailhound (Phenomenon-246), The Mimic (Phenomenon-255), The Timber Mimic (False Pine), The Root-Snare (Hollow Stalker), and The Carrion Flock (Wraith Crows)</li>
-          <li>The Trailhound locks onto your recent footsteps with a &ldquo;DO NOT BACKTRACK&rdquo; cue and bolts into the forest whenever Siren Head closes in</li>
-          <li>Added 5 hidden Easter eggs across Sheriff HQ, the South Gate blockade, the Fire Lookout / Water Tower beacon, and the Death Room CRT tape</li>
-          <li>Expanded the Bestiary dossier &amp; Death Room sketch/tape reels to 12 full entity profiles</li>
+      <div class="upd" data-ver="2.9.0"><h3>v2.9.0 <span>current</span></h3><ul>
+          <li>Expanded the late-game objective loop with town power restoration and a signal uplink after collecting evidence</li>
+          <li>Added an intense final evacuation phase as town lights go out and Siren Head goes berserk</li>
+          <li>Added chromatic distortion, camera shockwaves, and a new timeout jumpscare</li>
+        </ul></div>
+      <div class="upd" data-ver="2.8.5"><h3>v2.8.5</h3><ul>
+          <li>Added 5 new entities: The Trailhound, The Mimic, The Timber Mimic, The Root-Snare, and The Carrion Flock</li>
+          <li>Added hidden Easter eggs scattered across Hollow Creek</li>
+          <li>Added interior dying-bulb light flicker, reworked animated jumpscares &amp; proximity audio, and fixed Bestiary portraits</li>
         </ul></div>
       <div class="upd" data-ver="2.8.4"><h3>v2.8.4</h3><ul>
           <li>Revamped Multiplayer screen with side-by-side JOIN &amp; HOST tabs</li>
-          <li>Added live Public Room Browser &amp; Find Random Room matchmaking alongside 5-character room codes</li>
+          <li>Added live Public Room Browser &amp; Find Random Room matchmaking alongside room codes</li>
           <li>Added Public/Private visibility, optional Room Names &amp; Room Password protection when hosting</li>
-          <li>Added always-on 3-strike chat moderation filter &amp; dynamic Bestiary entity field dossier</li>
-          <li>Added Admin Moderation Audit Logs tab &amp; per-player Teleport camera warp in the Admin Panel</li>
+          <li>Added chat moderation filter &amp; Bestiary entity field dossier</li>
         </ul></div>
       <div class="upd" data-ver="2.8.3"><h3>v2.8.3</h3><ul>
-          <li>Added dynamic location-based ConvolverNode reverb (indoors, street, forest)</li>
+          <li>Added dynamic location-based reverb (indoors, street, forest)</li>
           <li>Merged Host &amp; Join Co-op into Multiplayer with persistent saved callsigns</li>
-          <li>Added WebRTC 3D proximity voice chat ([X] mic) &amp; co-op text chat ([T] / [Enter])</li>
-          <li>Eliminated Town Map pickup lag spike, removed unused code, &amp; fixed co-op synchronization bugs</li>
+          <li>Added 3D proximity voice chat ([X] mic) &amp; co-op text chat ([T] / [Enter])</li>
+          <li>Improved Town Map pickup performance &amp; fixed co-op synchronization bugs</li>
         </ul></div>
       <div class="upd" data-ver="2.8.2"><h3>v2.8.2</h3><ul>
-          <li>Fixed co-op disconnect handling, HUD status priority (LEFT before DEAD), &amp; spectate controls ([ESC], [A], [D])</li>
-          <li>Synchronized The Sneaky One co-op waves so every player is attacked within a staggered 10-second window</li>
-          <li>Made The Fast One pathing &amp; attacks client-sided with synchronized simultaneous co-op waves</li>
+          <li>Fixed co-op disconnect handling, HUD status priority, &amp; spectate controls ([ESC], [A], [D])</li>
+          <li>Improved co-op synchronization for The Sneaky One &amp; The Fast One</li>
         </ul></div>
       <div class="upd" data-ver="2.8.1"><h3>v2.8.1</h3><ul>
-        <li>Rebalanced rooftop fall damage scaling (1F roofs deal ~15 HP, 2F roofs ~68 HP)</li>
-        <li>Added falling HUD &amp; camera telegraph effects; removed death burn-in for hazard deaths</li>
+        <li>Rebalanced rooftop fall damage scaling</li>
+        <li>Added falling HUD &amp; camera effects; updated hazard death transitions</li>
       </ul></div>
       <div class="upd" data-ver="2.8"><h3>v2.8</h3><ul>
         <li>Added rooftop fall damage &amp; removed invisible rooftop parapet walls</li>
@@ -307,20 +324,20 @@
         <li>Bug fixes</li>
       </ul></div>
       <div class="upd" data-ver="2.7.6"><h3>v2.7.6</h3><ul>
-        <li>Added 6 environmental hazards (Power Lines, Bear Traps, Steam Leaks, Broken Glass, Creaking Floorboards, Loose Tin)</li>
-        <li>Added hazard death tapes &amp; survival tips; expanded Admin Panel &amp; optimized draw calls / FPS</li>
+        <li>Added 6 environmental hazards</li>
+        <li>Added hazard death tapes &amp; survival tips; optimized draw calls &amp; FPS</li>
       </ul></div>
       <div class="upd" data-ver="2.7.5"><h3>v2.7.5</h3><ul>
-        <li>Added camera strobe flash &amp; 3 Town Map spawn spots</li>
+        <li>Added camera strobe flash &amp; more Town Map spawn spots</li>
       </ul></div>
       <div class="upd" data-ver="2.7.4"><h3>v2.7.4</h3><ul>
-        <li>Added viewfinder lens flare, restored 12s panting audio &amp; bug fixes</li>
+        <li>Added viewfinder lens flare, panting audio &amp; bug fixes</li>
       </ul></div>
       <div class="upd" data-ver="2.7.3"><h3>v2.7.3</h3><ul>
         <li>Added low-HP Health pulse, unified Settings menu, Credits screen &amp; bug fixes</li>
       </ul></div>
       <div class="upd" data-ver="2.7.2"><h3>v2.7.2</h3><ul>
-        <li>Added map POI labels, left-building map spawn, denser forest, perimeter fixes &amp; optimization</li>
+        <li>Added map POI labels, denser forest, perimeter fixes &amp; optimization</li>
       </ul></div>
       <div class="upd" data-ver="2.7.1"><h3>v2.7.1</h3><ul>
         <li>Added collectible Town Survey Map ([E] take, [M] / [Tab] toggle)</li>
@@ -330,7 +347,7 @@
         <li>Bug fixes</li>
       </ul></div>
       <div class="upd" data-ver="2.6.3"><h3>v2.6.3</h3><ul>
-        <li>Added 3D forest birds &amp; noise-reactive birdsong</li>
+        <li>Added 3D forest birds &amp; reactive birdsong</li>
       </ul></div>
       <div class="upd" data-ver="2.6.2"><h3>v2.6.2</h3><ul>
         <li>Added machinery camera shake, birdsong &amp; bug fixes</li>
@@ -348,41 +365,41 @@
         <li>Re-voiced dispatcher audio, locker slits, 2x stamina &amp; tree remodel</li>
       </ul></div>
       <div class="upd" data-ver="2.4.5"><h3>v2.4.5</h3><ul>
-        <li>Remodeled roadblocks, intro ramming, highway signs &amp; fence collisions</li>
+        <li>Remodeled roadblocks, highway signs &amp; fence collisions</li>
       </ul></div>
       <div class="upd" data-ver="2.4.4"><h3>v2.4.4</h3><ul>
-        <li>Randomized Sheriff&#39;s Station, Fast One cooldown &amp; clearer footprint</li>
+        <li>Randomized Sheriff&#39;s Station, clearer footprint &amp; The Fast One balance updates</li>
       </ul></div>
       <div class="upd" data-ver="2.4.3"><h3>v2.4.3</h3><ul>
-        <li>Added Fast One breach telegraph, exterior dumpsters &amp; adrenaline balance</li>
+        <li>Added exterior dumpsters &amp; balance updates</li>
       </ul></div>
       <div class="upd" data-ver="2.4.2"><h3>v2.4.2</h3><ul>
         <li>Added Version Switcher, death sketches &amp; CRT effects</li>
       </ul></div>
       <div class="upd" data-ver="2.4.1"><h3>v2.4.1</h3><ul>
-        <li>Added Siren Head building destruction &amp; bug fixes</li>
+        <li>Added building destruction &amp; bug fixes</li>
       </ul></div>
       <div class="upd" data-ver="2.4"><h3>v2.4</h3><ul>
-        <li>Added entity: The Fast One (Phenomenon-242) &amp; balance changes</li>
+        <li>Added entity: The Fast One &amp; balance changes</li>
       </ul></div>
       <div class="upd" data-ver="2.3"><h3>v2.3</h3><ul>
         <li>Remodeled buildings, props, vehicles, Moths &amp; hiding animations</li>
       </ul></div>
       <div class="upd" data-ver="2.2"><h3>v2.2</h3><ul>
-        <li>Added entity: The Sneaky One; updated Moth count &amp; speed</li>
+        <li>Added entity: The Sneaky One &amp; updates to The Moths</li>
       </ul></div>
       <div class="upd" data-ver="2.1"><h3>v2.1</h3><ul>
-        <li>Added Death Room TV, voice lines, Fast Death &amp; Tenant rework</li>
+        <li>Added Death Room TV, voice lines, Fast Death &amp; The Tenant rework</li>
       </ul></div>
       <div class="upd" data-ver="2.0"><h3>v2.0</h3><ul>
         <li>Added entity: The Exposure, 3D Death Room, Sheriff&#39;s Station &amp; randomized evidence</li>
       </ul></div>
       <div class="upd" data-ver="1.9"><h3>v1.9</h3><ul><li>Added entity: The Moths</li></ul></div>
-      <div class="upd" data-ver="1.8"><h3>v1.8</h3><ul><li>Added echolocation, throwable rocks &amp; silence mechanic</li></ul></div>
+      <div class="upd" data-ver="1.8"><h3>v1.8</h3><ul><li>Added throwable rocks &amp; sound mechanics</li></ul></div>
       <div class="upd" data-ver="1.7"><h3>v1.7</h3><ul><li>Bug fixes</li></ul></div>
       <div class="upd" data-ver="1.6"><h3>v1.6</h3><ul><li>Added dynamic wind system</li></ul></div>
       <div class="upd" data-ver="1.5"><h3>v1.5</h3><ul><li>Added Health bar &amp; entity: The Silent One</li></ul></div>
-      <div class="upd" data-ver="1.4"><h3>v1.4</h3><ul><li>Added entity: The Tenant &amp; faster Siren Head</li></ul></div>
+      <div class="upd" data-ver="1.4"><h3>v1.4</h3><ul><li>Added entity: The Tenant &amp; Siren Head updates</li></ul></div>
       <div class="upd" data-ver="1.3"><h3>v1.3</h3><ul><li>Added hint system &amp; darker lighting</li></ul></div>
       <div class="upd" data-ver="1.2"><h3>v1.2</h3><ul><li>Added mobile touch controls</li></ul></div>
       <div class="upd" data-ver="1.1"><h3>v1.1</h3><ul><li>Bug fixes</li></ul></div>
@@ -468,10 +485,25 @@
     <div class="snare-label">PINNED BY ROOT-SNARE — TAP [SPACE] TO STRUGGLE FREE</div>
     <div class="snare-track"><div id="root-snare-fill"></div></div>
   </div>
+  <div id="upload-panel" role="status" aria-live="polite">
+    <div class="upload-title">CELL TOWER UPLINK <span id="upload-pct">0%</span></div>
+    <div class="upload-track"><div id="upload-fill"></div></div>
+    <div class="upload-sub" id="upload-sub">TRANSMITTING EVIDENCE — HOLD POSITION (50s)</div>
+  </div>
+  <div id="evac-banner" role="alert" aria-live="assertive">
+    <div class="evac-head">SIREN HEAD IS BERSERK — EVACUATE NOW</div>
+    <div class="evac-clock" id="evac-clock">02:00.0</div>
+    <div class="evac-sub">REACH THE WHITE PATROL CAR AT THE SOUTH GATE</div>
+  </div>
   <div id="objective">
     <div class="obj-title">EVIDENCE</div>
     <div class="obj-count"><span id="ev-count">0</span> / <span id="ev-need">4</span></div>
     <div class="obj-list" id="ev-list"></div>
+    <div id="obj-mission">
+      <div class="obj-sub-row" id="obj-power">GENERATORS: <b>0 / 3</b></div>
+      <div class="obj-sub-row" id="obj-fuel">FUEL CANS: <b>0 / 3</b></div>
+      <div class="obj-sub-row" id="obj-tower">UPLINK: <b>LOCKED</b></div>
+    </div>
     <div id="coop-team-hud"></div>
   </div>
   <div id="status-box">
@@ -640,6 +672,9 @@
       <span class="map-leg-item"><i class="ml-dot ml-ev"></i>FOUND</span>
       <span class="map-leg-item"><i class="ml-dot ml-breach"></i>BREACH</span>
       <span class="map-leg-item"><i class="ml-dot ml-haz"></i>HAZARD</span>
+      <span class="map-leg-item"><i class="ml-dot ml-gen"></i>GENERATOR</span>
+      <span class="map-leg-item"><i class="ml-dot ml-tower"></i>CELL TOWER</span>
+      <span class="map-leg-item"><i class="ml-dot ml-evac"></i>EVAC CAR</span>
     </div>
     <div class="map-foot-hint">Press M, Tab, E, or Left Click to put away</div>
   </div>
@@ -748,27 +783,27 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.8.5"></script>
-<script src="js/net.js?v=2.8.5"></script>
-<script src="js/remoteplayer.js?v=2.8.5"></script>
-<script src="audio/sounds.js?v=2.8.5"></script>
-<script src="audio/voice.js?v=2.8.5"></script>
-<script src="js/audio.js?v=2.8.5"></script>
-<script src="js/textures.js?v=2.8.5"></script>
-<script src="js/world.js?v=2.8.5"></script>
-<script src="js/sirenhead.js?v=2.8.5"></script>
-<script src="js/player.js?v=2.8.5"></script>
-<script src="js/moths.js?v=2.8.5"></script>
-<script src="js/deathroom.js?v=2.8.5"></script>
-<script src="js/sneaky.js?v=2.8.5"></script>
-<script src="js/fastone.js?v=2.8.5"></script>
-<script src="js/cutscenes.js?v=2.8.5"></script>
-<script src="js/tvfx.js?v=2.8.5"></script>
-<script src="js/admin.js?v=2.8.5"></script>
-<script src="js/map.js?v=2.8.5"></script>
-<script src="js/hazards.js?v=2.8.5"></script>
-<script src="js/entities_v285.js?v=2.8.5"></script>
-<script src="js/main.js?v=2.8.5"></script>
-<script src="js/touch.js?v=2.8.5"></script>
+<script src="js/settings.js?v=2.9.0"></script>
+<script src="js/net.js?v=2.9.0"></script>
+<script src="js/remoteplayer.js?v=2.9.0"></script>
+<script src="audio/sounds.js?v=2.9.0"></script>
+<script src="audio/voice.js?v=2.9.0"></script>
+<script src="js/audio.js?v=2.9.0"></script>
+<script src="js/textures.js?v=2.9.0"></script>
+<script src="js/world.js?v=2.9.0"></script>
+<script src="js/sirenhead.js?v=2.9.0"></script>
+<script src="js/player.js?v=2.9.0"></script>
+<script src="js/moths.js?v=2.9.0"></script>
+<script src="js/deathroom.js?v=2.9.0"></script>
+<script src="js/sneaky.js?v=2.9.0"></script>
+<script src="js/fastone.js?v=2.9.0"></script>
+<script src="js/cutscenes.js?v=2.9.0"></script>
+<script src="js/tvfx.js?v=2.9.0"></script>
+<script src="js/admin.js?v=2.9.0"></script>
+<script src="js/map.js?v=2.9.0"></script>
+<script src="js/hazards.js?v=2.9.0"></script>
+<script src="js/entities_v285.js?v=2.9.0"></script>
+<script src="js/main.js?v=2.9.0"></script>
+<script src="js/touch.js?v=2.9.0"></script>
 </body>
 </html>

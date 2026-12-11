@@ -366,6 +366,58 @@ window.LO = window.LO || {};
       drawOutlinedText(g, 'W. GATE', toX(-(w.HALF + 3)) - 2, toY(-27) - 9, '#2b3d1e', 'rgba(236, 228, 200, 0.9)', 2.6);
     }
 
+    // Portable Generators (v2.8.5+)
+    if (w.generators && w.generators.length) {
+      w.generators.forEach((gen, idx) => {
+        const gx = toX(gen.pos.x), gy = toY(gen.pos.z);
+        g.fillStyle = gen.active ? '#2ed873' : '#e08e16';
+        g.strokeStyle = '#1b1104';
+        g.lineWidth = 1.6;
+        g.fillRect(gx - 5.5, gy - 5.5, 11, 11);
+        g.strokeRect(gx - 5.5, gy - 5.5, 11, 11);
+        g.textAlign = 'center';
+        g.font = 'bold 8px monospace';
+        drawOutlinedText(g, `G${idx + 1}`, gx, gy - 8, gen.active ? '#8effba' : '#ffd27a', '#160d04', 2.6);
+      });
+    }
+
+    // East Woodland Cell Tower (v2.8.5+)
+    if (w.cellTower) {
+      const cx = toX(w.cellTower.pos.x), cy = toY(w.cellTower.pos.z);
+      const st = w.cellTower.state;
+      g.fillStyle = st === 'done' ? '#5cffb2' : st === 'uploading' ? '#3ae2ff' : st === 'ready' ? '#3dff8a' : '#d63e36';
+      g.strokeStyle = '#08121a';
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.moveTo(cx, cy - 8);
+      g.lineTo(cx + 8, cy);
+      g.lineTo(cx, cy + 8);
+      g.lineTo(cx - 8, cy);
+      g.closePath();
+      g.fill(); g.stroke();
+      const labelX = Math.min(cx, MAP_SIZE - 54);
+      g.textAlign = 'center';
+      g.font = 'bold 9px monospace';
+      drawOutlinedText(g, 'CELL TOWER', labelX, cy + 18, '#a6f4ff', '#071b24', 3.0);
+    }
+
+    // White-Highlighted Evacuation Car at South Gate (only drawn once active)
+    if (w.evacCar && w.evacCar.active) {
+      const ex = toX(w.evacCar.pos.x), ey = toY(w.evacCar.pos.z);
+      g.save();
+      g.fillStyle = 'rgba(255, 255, 255, 0.35)';
+      g.beginPath(); g.arc(ex, ey, 14, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ffffff';
+      g.strokeStyle = '#111111';
+      g.lineWidth = 2;
+      g.fillRect(ex - 5, ey - 8, 10, 16);
+      g.strokeRect(ex - 5, ey - 8, 10, 16);
+      g.textAlign = 'center';
+      g.font = 'bold 9.5px monospace';
+      drawOutlinedText(g, 'EVAC CAR', ex, ey - 14, '#ffffff', '#120000', 3.4);
+      g.restore();
+    }
+
     return c;
   }
 
@@ -394,7 +446,12 @@ window.LO = window.LO || {};
         if (h && !h.disarmed && !h.toppled) hazStateCount++;
       }
     }
-    return `${smashedCount}:${brokenFenceCount}:${foundEvCount}:${hazList ? hazList.length : 0}:${hazStateCount}`;
+    let genMask = 0;
+    const gens = w.generators || [];
+    for (let i = 0; i < gens.length; i++) if (gens[i].active) genMask |= (1 << i);
+    const towerSt = w.cellTower ? w.cellTower.state : '';
+    const evacOn = (w.evacCar && w.evacCar.active) ? 1 : 0;
+    return `${smashedCount}:${brokenFenceCount}:${foundEvCount}:${hazList ? hazList.length : 0}:${hazStateCount}:g${genMask}:t${towerSt}:e${evacOn}`;
   }
 
   function prebuild(opts) {
@@ -558,6 +615,7 @@ window.LO = window.LO || {};
         const levelTag = player.pos.y > 2.2 ? ' (UPPER / ROOF)' : '';
         zone = curBuildingName ? `${curBuildingName.toUpperCase()}${levelTag}` : (player.pos.y > 2.2 ? 'INDOORS (UPPER / ROOF)' : 'INSIDE BUILDING');
       } else if (w.lookout && Math.hypot(player.pos.x - w.lookout.x, player.pos.z - w.lookout.z) < 6) zone = 'FIRE LOOKOUT TOWER';
+      else if (w.cellTower && Math.hypot(player.pos.x - w.cellTower.pos.x, player.pos.z - w.cellTower.pos.z) < 6.5) zone = player.pos.y > 10 ? 'CELL TOWER DECK' : 'EAST WOODLAND CELL TOWER';
       else if (w.isForest && w.isForest(player.pos)) zone = 'WOODLAND PERIMETER';
       const nextZoneText = `${zone}  ·  ${opts.evidenceCount || 0}/${opts.evidenceNeeded || 5} EVIDENCE`;
       if (nextZoneText !== lastZoneText) {

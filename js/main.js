@@ -86,6 +86,417 @@
   let waterTowerMorseTimer = 0;
   let corkboardStalked = false;
 
+  // Extended v2.9.0 Mission Loop (Generators -> Cell Tower 50s Uplink -> 120s Berserk Evacuation)
+  const mission = {
+    phase: 'gather', // 'gather' | 'uploading' | 'evacuate'
+    gensMask: 0,
+    uploadProgress: 0,
+    uploadDuration: 50,
+    uploadBeepCd: 0,
+    towerNoiseCd: 0,
+    shockPulseCd: 0,
+    evacTimer: 120,
+    evacFrozen: false,
+    berserkT: 0,
+  };
+  const _projVec = new THREE.Vector3();
+  let _lastChromaSig = '';
+  function projectWorldToScreenUV(pos) {
+    if (!pos || !camera) return { nx: 0.5, ny: 0.48 };
+    _projVec.set(pos.x || 0, (pos.y || 0) + 1.5, pos.z || 0);
+    _projVec.project(camera);
+    let sx = _projVec.x, sy = _projVec.y;
+    if (_projVec.z > 1) { sx = -sx; sy = -sy; }
+    return {
+      nx: Math.max(0.08, Math.min(0.92, sx * 0.5 + 0.5)),
+      ny: Math.max(0.10, Math.min(0.90, -sy * 0.5 + 0.5)),
+    };
+  }
+  function fireBerserkShockwave(strength, srcPos) {
+    const str = Math.max(0.25, Math.min(1.6, Number(strength) || 0.85));
+    if (player && state === 'play' && player.alive !== false && player.triggerShockwave) {
+      player.triggerShockwave(str, srcPos);
+    }
+    const uv = projectWorldToScreenUV(srcPos);
+    if (LO.TVFX && LO.TVFX.triggerShockwave) LO.TVFX.triggerShockwave(str, uv.nx, uv.ny);
+  }
+  function clearBerserkChroma() {
+    document.body.classList.remove('berserk-chroma-on');
+    if (_lastChromaSig !== '0') {
+      _lastChromaSig = '0';
+      const offR = document.getElementById('chroma-off-r');
+      const offB = document.getElementById('chroma-off-b');
+      if (offR) { offR.setAttribute('dx', '0'); offR.setAttribute('dy', '0'); }
+      if (offB) { offB.setAttribute('dx', '0'); offB.setAttribute('dy', '0'); }
+    }
+    if (LO.TVFX && LO.TVFX.stopBerserkFX) LO.TVFX.stopBerserkFX();
+  }
+  function updateBerserkVisualFX(dt) {
+    if ((state !== 'play' && state !== 'spectate') || coopMenuOpen) {
+      clearBerserkChroma();
+      return;
+    }
+    const evacActive = !!(V().extendedMission && mission.phase === 'evacuate');
+    const evacFrac = evacActive ? Math.max(0, Math.min(1, 1 - mission.evacTimer / 120)) : 0;
+    const evacBase = evacActive ? (0.45 + 0.55 * evacFrac) : 0;
+    const refPos = (state === 'spectate' || !player) ? (camera ? camera.position : null) : player.pos;
+    const dSir = (siren && siren.pos && refPos) ? Math.hypot(siren.pos.x - refPos.x, siren.pos.z - refPos.z) : 999;
+    const sirenProx = (siren && siren.berserk) ? Math.max(0, 1 - dSir / 90) : 0;
+    const sw = (player && state === 'play') ? (player.shockwave || 0) : 0;
+    const total = Math.min(1.8, evacBase + sirenProx * 0.45 + sw * 0.95);
+    if (total <= 0.015) {
+      clearBerserkChroma();
+      return;
+    }
+    document.body.classList.add('berserk-chroma-on');
+    const basePx = 3.5 + evacBase * 7.5 + sirenProx * 6.5;
+    const burstPx = sw * (14.5 + Math.abs(Math.sin(gameTime * 27.5)) * 8.0);
+    const mag = Math.min(28, basePx + burstPx);
+    const ang = gameTime * (3.2 + evacBase * 3.8) + sw * 4.5;
+    const rx = (Math.cos(ang) * mag).toFixed(1);
+    const ry = (Math.sin(ang * 1.3) * mag * 0.42).toFixed(1);
+    const bx = (-Number(rx)).toFixed(1);
+    const by = (-Number(ry)).toFixed(1);
+    const sig = rx + ',' + ry;
+    if (sig !== _lastChromaSig) {
+      _lastChromaSig = sig;
+      const offR = document.getElementById('chroma-off-r');
+      const offB = document.getElementById('chroma-off-b');
+      if (offR) { offR.setAttribute('dx', rx); offR.setAttribute('dy', ry); }
+      if (offB) { offB.setAttribute('dx', bx); offB.setAttribute('dy', by); }
+    }
+    if (LO.TVFX && LO.TVFX.updateBerserkFX) {
+      LO.TVFX.updateBerserkFX(dt, gameTime, evacBase + sirenProx * 0.4, sw);
+    }
+  }
+  function gensCount() {
+    const m = mission.gensMask & 7;
+    return ((m & 1) ? 1 : 0) + ((m & 2) ? 1 : 0) + ((m & 4) ? 1 : 0);
+  }
+  function getTakenFuelMask() {
+    if (!world || !Array.isArray(world.fuelCans)) return 0;
+    let m = 0;
+    for (let i = 0; i < world.fuelCans.length; i++) {
+      if (world.fuelCans[i] && world.fuelCans[i].taken) m |= (1 << i);
+    }
+    return m;
+  }
+  function applyFuelMask(mask) {
+    if (!world || !Array.isArray(world.fuelCans)) return;
+    const m = Number(mask) || 0;
+    for (let i = 0; i < world.fuelCans.length; i++) {
+      const c = world.fuelCans[i];
+      if (!c) continue;
+      c.taken = !!(m & (1 << i));
+      if (c.mesh) c.mesh.visible = !c.taken;
+    }
+  }
+  function applyGensMask(mask) {
+    mission.gensMask = (Number(mask) || 0) & 7;
+    if (!world || !Array.isArray(world.generators)) return;
+    for (let i = 0; i < world.generators.length; i++) {
+      const g = world.generators[i];
+      if (!g) continue;
+      const on = !!(mission.gensMask & (1 << i));
+      if (g.setActive) g.setActive(on);
+      else g.active = on;
+    }
+  }
+  function syncTowerState() {
+    if (!world || !world.cellTower || !world.cellTower.setTerminalState) return;
+    if (!V().extendedMission) { world.cellTower.setTerminalState('locked'); return; }
+    if (mission.phase === 'evacuate') world.cellTower.setTerminalState('done');
+    else if (mission.phase === 'uploading') world.cellTower.setTerminalState('uploading');
+    else if (evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) world.cellTower.setTerminalState('ready');
+    else world.cellTower.setTerminalState('locked');
+  }
+  function stopMissionAudioAndOverlays() {
+    document.body.classList.remove('berserk-evac');
+    clearBerserkChroma();
+    if (player) player.shockwave = 0;
+    const up = $('upload-panel'); if (up) up.classList.remove('show');
+    const eb = $('evac-banner'); if (eb) eb.classList.remove('show');
+    const om = $('obj-mission'); if (om) om.classList.remove('show');
+    if (A.setUploadAlarm) A.setUploadAlarm(false);
+    if (A.setEvacAlarm) A.setEvacAlarm(false);
+    if (A.setGeneratorHum) A.setGeneratorHum(null);
+  }
+  function resetMissionState() {
+    mission.phase = 'gather';
+    mission.gensMask = 0;
+    mission.uploadProgress = 0;
+    mission.uploadBeepCd = 0;
+    mission.towerNoiseCd = 0;
+    mission.shockPulseCd = 0;
+    mission.evacTimer = 120;
+    mission.evacFrozen = false;
+    mission.berserkT = 0;
+    stopMissionAudioAndOverlays();
+    if (world) {
+      applyFuelMask(0);
+      applyGensMask(0);
+      if (world.cellTower && world.cellTower.setTerminalState) world.cellTower.setTerminalState('locked');
+      if (world.setEvacCarActive) world.setEvacCarActive(false);
+      if (world.setStreetlightBlackout) world.setStreetlightBlackout('normal');
+    }
+    if (siren && siren.setBerserk) siren.setBerserk(false);
+  }
+  function broadcastMissionSync() {
+    if (!Net || !Net.isHost || !Net.isHost() || !Net.broadcast) return;
+    Net.broadcast({
+      type: 'mission_sync',
+      phase: mission.phase,
+      gensMask: mission.gensMask,
+      fuelMask: getTakenFuelMask(),
+      uploadProgress: mission.uploadProgress,
+      evacTimer: mission.evacTimer,
+      evacFrozen: !!mission.evacFrozen,
+    });
+  }
+  function beginUploadPhase(fromNet) {
+    if (!V().extendedMission || mission.phase === 'evacuate') return;
+    const already = mission.phase === 'uploading';
+    mission.phase = 'uploading';
+    mission.uploadBeepCd = 0;
+    mission.towerNoiseCd = 0.5;
+    syncTowerState();
+    const ctPos = world && world.cellTower ? world.cellTower.pos : null;
+    if (A.setUploadAlarm) A.setUploadAlarm(true, ctPos);
+    if (!already) {
+      showHint('UPLINK ACTIVE — Hold out for 50 seconds while the Cell Tower transmits!', 5200);
+      A.say('player', 'Signal boosted! Stay alive until the evidence finishes sending!');
+    }
+    if (!fromNet && (!Net || !Net.isClient())) {
+      if (siren && ctPos) siren.hearNoise(ctPos, 120);
+      if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
+    }
+  }
+  function beginEvacuatePhase(fromNet) {
+    if (!V().extendedMission) return;
+    const already = mission.phase === 'evacuate';
+    mission.phase = 'evacuate';
+    mission.uploadProgress = mission.uploadDuration;
+    if (!already) mission.evacTimer = 120;
+    if (A.setUploadAlarm) A.setUploadAlarm(false);
+    if (A.setEvacAlarm) A.setEvacAlarm(true, mission.evacTimer);
+    if (world) {
+      if (world.cellTower && world.cellTower.setTerminalState) world.cellTower.setTerminalState('done');
+      if (world.setEvacCarActive) world.setEvacCarActive(true);
+      if (world.setStreetlightBlackout && !already) world.setStreetlightBlackout('berserk');
+    }
+    if (siren && siren.setBerserk) siren.setBerserk(true);
+    if (player) {
+      player.noSilent = true;
+      player.exposure = 0;
+    }
+    document.body.classList.add('berserk-evac');
+    if (!already) {
+      mission.shockPulseCd = 0.65;
+      fireBerserkShockwave(1.38, siren ? siren.pos : null);
+      showHint('SIREN HEAD IS BERSERK! Reach the WHITE CAR at the South Gate in 2:00!', 6500);
+      A.say('radio', 'Upload complete! White patrol unit waiting at the South Gate — RUN! Perimeter seals in two minutes!');
+    }
+    if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync();
+  }
+  function applyMissionSync(m) {
+    if (!m || !V().extendedMission) return;
+    if (m.fuelMask !== undefined) applyFuelMask(m.fuelMask);
+    if (m.gensMask !== undefined) applyGensMask(m.gensMask);
+    if (typeof m.uploadProgress === 'number') mission.uploadProgress = m.uploadProgress;
+    if (typeof m.evacTimer === 'number') mission.evacTimer = m.evacTimer;
+    if (m.evacFrozen !== undefined) mission.evacFrozen = !!m.evacFrozen;
+    if (m.phase === 'uploading' && mission.phase !== 'uploading' && mission.phase !== 'evacuate') {
+      beginUploadPhase(true);
+    } else if (m.phase === 'evacuate' && mission.phase !== 'evacuate') {
+      beginEvacuatePhase(true);
+    } else if (m.phase && m.phase !== mission.phase) {
+      mission.phase = m.phase;
+      if (mission.phase === 'gather') {
+        stopMissionAudioAndOverlays();
+        if (world && world.setEvacCarActive) world.setEvacCarActive(false);
+        if (world && world.setStreetlightBlackout) world.setStreetlightBlackout('normal');
+        if (siren && siren.setBerserk) siren.setBerserk(false);
+      }
+    }
+    syncTowerState();
+    updateMissionUI();
+  }
+  function triggerBerserkTimeout(fromNet) {
+    if (state === 'berserk_timeout' || state === 'title' || state === 'ending' || state === 'credits') return;
+    if (!fromNet && Net && Net.isHost && Net.isHost()) {
+      Net.broadcast({ type: 'berserk_timeout' });
+    }
+    state = 'berserk_timeout';
+    mission.berserkT = 0;
+    if (LO.admin && LO.admin.open) LO.admin.closePanel(true);
+    closeChat(false);
+    coopMenuOpen = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (player) {
+      player.enabled = false;
+      player.mapOpen = false;
+      if (player.hidden || player.hideAnim) player.ejectFromHide && player.ejectFromHide();
+    }
+    show('map-overlay', false);
+    document.body.classList.remove('map-open', 'berserk-evac', 'spectating');
+    stopMissionAudioAndOverlays();
+    hideAllScreens();
+    if (fastone && fastone.reset) fastone.reset();
+    if (sneaky && sneaky.reset) sneaky.reset();
+    if (moths && moths.root) moths.root.visible = false;
+    A.stopVoices && A.stopVoices();
+    A.playMusic && A.playMusic(null, 0.05);
+    A.silenceWorld(true);
+    A.setHeartbeat(0); A.setTenant(0); A.setSilentOne(0); A.setExposure(0);
+    A.setSirenGrowl && A.setSirenGrowl(0); A.setFastGrowl && A.setFastGrowl(0);
+    if (siren && camera) {
+      camera.getWorldDirection(fwd);
+      const fl = Math.hypot(fwd.x, fwd.z) || 1;
+      const fx = fwd.x / fl, fz = fwd.z / fl;
+      siren._rushStartPos = new THREE.Vector3(camera.position.x + fx * 26, 0, camera.position.z + fz * 26);
+      siren._rushFwd = { x: fx, z: fz };
+      siren.pos.copy(siren._rushStartPos);
+      siren.root.visible = true;
+      siren.glowOverride = 1.0;
+    }
+    if (A.playBerserkTimeoutJumpscare) A.playBerserkTimeoutJumpscare();
+  }
+  function updateBerserkTimeout(dt) {
+    mission.berserkT += dt;
+    const t = mission.berserkT;
+    if (siren && camera && siren.rushToCamera && t <= 0.18) {
+      const frac = Math.min(1, t / 0.10);
+      const rf = siren._rushFwd || { x: 0, z: -1 };
+      siren.rushToCamera(camera.position, rf.x, rf.z, frac, dt);
+      camera.fov = S.fov - frac * 14;
+      camera.updateProjectionMatrix();
+      camera.rotation.z = (Math.random() - 0.5) * 0.18 * frac;
+    }
+    if (LO.TVFX && LO.TVFX.berserkJumpscare) {
+      LO.TVFX.berserkJumpscare(t);
+    }
+    if (t >= 1.45) {
+      const fEl = $('fade');
+      if (fEl) { fEl.style.transition = 'none'; fEl.style.opacity = '1'; }
+    }
+    if (t >= 2.25) {
+      if (LO.TVFX && LO.TVFX.clear) LO.TVFX.clear();
+      goTitle();
+    }
+  }
+  function updateMissionUI() {
+    const ext = !!(V().extendedMission && (state === 'play' || state === 'spectate'));
+    const om = $('obj-mission');
+    const up = $('upload-panel');
+    const eb = $('evac-banner');
+    if (!ext) {
+      if (om) om.classList.remove('show');
+      if (up) up.classList.remove('show');
+      if (eb) eb.classList.remove('show');
+      document.body.classList.remove('berserk-evac');
+      return;
+    }
+    if (om) om.classList.add('show');
+    const gc = gensCount();
+    const pRow = $('obj-power');
+    if (pRow) {
+      pRow.classList.toggle('done', gc >= 3);
+      const pb = pRow.querySelector('b');
+      if (pb) pb.textContent = `${gc} / 3`;
+    }
+    const fRow = $('obj-fuel');
+    if (fRow) {
+      const cans = player ? (player.fuelCans || 0) : 0;
+      const fb = fRow.querySelector('b');
+      if (fb) fb.textContent = `${cans} / 3`;
+    }
+    const tRow = $('obj-tower');
+    if (tRow) {
+      const tb = tRow.querySelector('b');
+      const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
+      tRow.classList.toggle('done', mission.phase === 'evacuate');
+      if (tb) {
+        if (mission.phase === 'evacuate') tb.textContent = 'EVACUATE -> CAR';
+        else if (mission.phase === 'uploading') tb.textContent = `SENDING ${pct}%`;
+        else if (evidenceCount >= EVIDENCE_NEEDED && gc >= 3) tb.textContent = 'READY (CLIMB)';
+        else tb.textContent = 'LOCKED';
+      }
+    }
+    if (up) {
+      const showUp = mission.phase === 'uploading';
+      up.classList.toggle('show', showUp);
+      if (showUp) {
+        const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
+        const secLeft = Math.max(0, Math.ceil(mission.uploadDuration - mission.uploadProgress));
+        const uPct = $('upload-pct'); if (uPct) uPct.textContent = pct + '%';
+        const uFill = $('upload-fill'); if (uFill) uFill.style.width = pct + '%';
+        const uSub = $('upload-sub'); if (uSub) uSub.textContent = `TRANSMITTING EVIDENCE — HOLD OUT (${secLeft}s)`;
+      }
+    }
+    if (eb) {
+      const showEv = mission.phase === 'evacuate';
+      eb.classList.toggle('show', showEv);
+      document.body.classList.toggle('berserk-evac', showEv);
+      if (showEv) {
+        const left = Math.max(0, mission.evacTimer);
+        const mins = Math.floor(left / 60);
+        const secs = (left % 60).toFixed(1).padStart(4, '0');
+        const ck = $('evac-clock');
+        if (ck) ck.textContent = `${String(mins).padStart(2, '0')}:${secs}`;
+      }
+    }
+  }
+  function updateMission(dt) {
+    if (!V().extendedMission || !world) { updateMissionUI(); return; }
+    if (A.setGeneratorHum) A.setGeneratorHum(world.generators, player ? player.pos : null);
+    if (mission.phase === 'uploading') {
+      if (!Net || !Net.isClient()) {
+        mission.uploadProgress = Math.min(mission.uploadDuration, mission.uploadProgress + dt);
+      }
+      mission.uploadBeepCd -= dt;
+      if (mission.uploadBeepCd <= 0) {
+        mission.uploadBeepCd = 1.0;
+        if (A.uploadBeep) A.uploadBeep(mission.uploadProgress / mission.uploadDuration);
+      }
+      mission.towerNoiseCd -= dt;
+      if (mission.towerNoiseCd <= 0) {
+        mission.towerNoiseCd = 4.2;
+        if ((!Net || !Net.isClient()) && siren && world.cellTower) {
+          siren.hearNoise(world.cellTower.pos, 115);
+        }
+      }
+      if ((!Net || !Net.isClient()) && mission.uploadProgress >= mission.uploadDuration) {
+        beginEvacuatePhase(false);
+      }
+    } else if (mission.phase === 'evacuate') {
+      if (A.setEvacAlarm) A.setEvacAlarm(true, mission.evacTimer);
+      mission.shockPulseCd = (mission.shockPulseCd || 0) - dt;
+      if (mission.shockPulseCd <= 0) {
+        const urgent = mission.evacTimer <= 30;
+        mission.shockPulseCd = urgent ? (1.85 + Math.random() * 0.55) : (3.1 + Math.random() * 0.9);
+        const src = (siren && siren.pos) ? siren.pos : null;
+        const dSir = (src && player && player.pos) ? Math.hypot(src.x - player.pos.x, src.z - player.pos.z) : 50;
+        const prox = Math.max(0.45, Math.min(1.35, 1.25 - dSir / 115));
+        fireBerserkShockwave(urgent ? Math.max(0.75, prox * 1.15) : prox, src);
+      }
+      if (!Net || !Net.isClient()) {
+        if (!mission.evacFrozen) mission.evacTimer = Math.max(0, mission.evacTimer - dt);
+        mission.towerNoiseCd -= dt;
+        if (mission.towerNoiseCd <= 0) {
+          mission.towerNoiseCd = 2.4;
+          if (siren && player && player.alive !== false) {
+            siren.hearNoise(player.pos, 140);
+          }
+        }
+        if (mission.evacTimer <= 0 && !mission.evacFrozen) {
+          triggerBerserkTimeout(false);
+          return;
+        }
+      }
+    }
+    updateMissionUI();
+  }
+
   function resetNetSyncCache() {
     netSyncAccum = 0;
     _lastSentNetInit = false;
@@ -1579,6 +1990,82 @@
     };
     player.hint = showHint;
     player.onPhoto = onPhoto;
+    player.onFuelPickup = can => {
+      if (!V().extendedMission || !can || can.taken) return;
+      can.taken = true;
+      if (can.mesh) can.mesh.visible = false;
+      player.fuelCans = Math.min(3, (player.fuelCans || 0) + 1);
+      A.fuelPickup && A.fuelPickup();
+      showHint(`Picked up Red Fuel Can (${player.fuelCans} carried). Power the 3 town generators!`, 3600);
+      if (Net && Net.isClient()) Net.sendToHost({ type: 'fuel_pickup', idx: can.idx });
+      else if (Net && Net.isHost()) broadcastMissionSync();
+      updateMissionUI();
+    };
+    player.onGeneratorRestore = gen => {
+      if (!V().extendedMission || !gen || gen.active) return;
+      if ((player.fuelCans || 0) <= 0) {
+        showHint('Need a red Fuel Can! Check garages, gas station, or forest sheds.', 3600);
+        A.click && A.click(false);
+        return;
+      }
+      player.fuelCans = Math.max(0, player.fuelCans - 1);
+      if (gen.setActive) gen.setActive(true);
+      else gen.active = true;
+      mission.gensMask |= (1 << gen.idx);
+      A.generatorStart && A.generatorStart(gen.pos);
+      if (Net && Net.isClient()) {
+        Net.sendToHost({ type: 'gen_start', idx: gen.idx });
+      } else {
+        if (siren) siren.hearNoise(gen.pos, 68);
+        if (Net && Net.isHost()) broadcastMissionSync();
+      }
+      const gc = gensCount();
+      if (gc >= 3) {
+        if (evidenceCount >= EVIDENCE_NEEDED) {
+          showHint('3/3 Generators Online! Climb the East Cell Tower to boost signal & transmit!', 5200);
+        } else {
+          showHint(`3/3 Generators Online! Photograph ${EVIDENCE_NEEDED - evidenceCount} more evidence.`, 4800);
+        }
+      } else {
+        showHint(`Generator ${gen.idx + 1} online (${gc}/3)! Siren Head heard the diesel roar!`, 4200);
+      }
+      syncTowerState();
+      updateMissionUI();
+    };
+    player.getTowerPrompt = () => {
+      if (!V().extendedMission) return '[E] Cell Tower Console';
+      if (mission.phase === 'evacuate') return 'TRANSMITTED — REACH THE WHITE CAR AT THE SOUTH GATE!';
+      if (mission.phase === 'uploading') {
+        const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
+        return `TRANSMITTING EVIDENCE... ${pct}%`;
+      }
+      const gc = gensCount();
+      if (gc < 3 || evidenceCount < EVIDENCE_NEEDED) {
+        return `UPLINK LOCKED — Need ${evidenceCount}/${EVIDENCE_NEEDED} Evidence &amp; ${gc}/3 Generators`;
+      }
+      return '[E] Boost Signal &amp; Transmit Evidence (50s)';
+    };
+    player.onTowerUpload = ct => {
+      if (!V().extendedMission || mission.phase !== 'gather') return;
+      const gc = gensCount();
+      if (gc < 3 || evidenceCount < EVIDENCE_NEEDED) {
+        showHint(`Uplink locked! Need 5 evidence & 3 generators (${evidenceCount}/${EVIDENCE_NEEDED}, ${gc}/3).`, 3600);
+        A.click && A.click(false);
+        return;
+      }
+      if (Net && Net.isClient()) Net.sendToHost({ type: 'tower_upload' });
+      else beginUploadPhase(false);
+    };
+    player.onEvacuate = () => {
+      if (!V().extendedMission || mission.phase !== 'evacuate') return;
+      A.door && A.door();
+      if (Net && Net.isClient()) {
+        Net.sendToHost({ type: 'evacuate_start' });
+      } else {
+        if (Net && Net.isHost && Net.isHost()) Net.broadcast({ type: 'ending_start' });
+        startEnding();
+      }
+    };
     player.onSheriffRadioUse = sr => {
       if (!sr || sr.used || !V().v285) return;
       sr.interactCount = (sr.interactCount || 0) + 1;
@@ -1714,28 +2201,49 @@
       const refPos = state === 'spectate' ? camera.position : player.pos;
       const d = Math.hypot(p.x - refPos.x, p.z - refPos.z);
       if (d < 80 && state === 'play') player.shake = Math.max(player.shake, Math.pow(1 - d / 80, 1.4) * 0.95);
+      if ((siren.berserk || (V().extendedMission && mission.phase === 'evacuate')) && d < 85) {
+        fireBerserkShockwave(Math.pow(1 - d / 85, 1.25) * 0.82, p);
+      }
     };
-    siren.onSmash = (b, pos) => {
+    siren.onSmash = (b, pos, isBerserkRadius) => {
       if (state !== 'play' && state !== 'spectate') return;
       const fastActive = LO.ambush && LO.ambush.active === 'fastone';
-      if (!fastActive && b && b.hideSpots && b.hideSpots.length && (player.hidden || player.hideAnim)) {
+      if (isBerserkRadius) {
         const curSpot = player.hidden || (player.hideAnim && player.hideAnim.spot);
-        if (curSpot && b.hideSpots.includes(curSpot)) player.ejectFromHide();
-      }
-      if (Net && Net.isHost() && b) {
-        Net.broadcast({ type: 'world_evt', kind: 'smash_building', bId: b.id, x: pos.x, z: pos.z, dx: Math.sin(siren.yaw), dz: Math.cos(siren.yaw) });
-        if (!fastActive && b.hideSpots && b.hideSpots.length) {
+        if (curSpot && curSpot.disabled && (player.hidden || player.hideAnim)) player.ejectFromHide();
+        if (Net && Net.isHost()) {
+          Net.broadcast({ type: 'world_evt', kind: 'smash_radius', x: b.cx, z: b.cz, radius: 15.5, dx: Math.sin(siren.yaw), dz: Math.cos(siren.yaw) });
           Net.players.forEach(np => {
             if (np.id !== 'host' && np.hidden && np.hideSpotIdx >= 0) {
               const sp = world.hideSpots[np.hideSpotIdx];
-              if (sp && b.hideSpots.includes(sp)) Net.sendTo(np.id, { type: 'eject_hide' });
+              if (sp && sp.disabled) Net.sendTo(np.id, { type: 'eject_hide' });
             }
           });
+        }
+      } else {
+        if (!fastActive && b && b.hideSpots && b.hideSpots.length && (player.hidden || player.hideAnim)) {
+          const curSpot = player.hidden || (player.hideAnim && player.hideAnim.spot);
+          if (curSpot && b.hideSpots.includes(curSpot)) player.ejectFromHide();
+        }
+        if (Net && Net.isHost() && b) {
+          Net.broadcast({ type: 'world_evt', kind: 'smash_building', bId: b.id, x: pos.x, z: pos.z, dx: Math.sin(siren.yaw), dz: Math.cos(siren.yaw), forceAll: !!siren.berserk });
+          if (!fastActive && b.hideSpots && b.hideSpots.length) {
+            Net.players.forEach(np => {
+              if (np.id !== 'host' && np.hidden && np.hideSpotIdx >= 0) {
+                const sp = world.hideSpots[np.hideSpotIdx];
+                if (sp && b.hideSpots.includes(sp)) Net.sendTo(np.id, { type: 'eject_hide' });
+              }
+            });
+          }
         }
       }
       const d = Math.hypot(pos.x - player.pos.x, pos.z - player.pos.z);
       if (d < 120) player.shake = Math.max(player.shake, Math.max(0.4, 1.25 * (1 - d / 120)));
       if (d < 100) player.triggerDizzy(Math.max(0.45, 1.15 * (1 - d / 100)));
+      if (d < 125) {
+        const smashStr = Math.max(0.45, Math.min(1.55, ((siren.berserk || isBerserkRadius) ? 1.55 : 1.1) * (1 - d / 125)));
+        fireBerserkShockwave(smashStr, pos);
+      }
     };
     siren.onStateChange = s => {
       if (state !== 'play') return;
@@ -2890,6 +3398,7 @@
     const th = $('coop-team-hud'); if (th) { th.classList.remove('show'); th.innerHTML = ''; }
     hideAllScreens();
     syncDeathArchiveHint();
+    resetMissionState();
     resetEasterEggs();
     if (document.pointerLockElement) document.exitPointerLock();
     if (player) { player.enabled = false; player.flashOn = false; player.mapOpen = false; }
@@ -2906,7 +3415,7 @@
     A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.15);
     A.setEnvHum && A.setEnvHum(0);
     $('silent-one').style.opacity = 0;
-    if (worldDirty || state === 'ending' || state === 'credits' || state === 'dead' || state === 'spectate') buildWorld();
+    if (worldDirty || state === 'ending' || state === 'credits' || state === 'dead' || state === 'spectate' || state === 'berserk_timeout') buildWorld();
     setupTitleScene();
     state = 'title';
     show('title');
@@ -2951,6 +3460,7 @@
       p.mesh.visible = !p.taken;
     });
     evidenceCount = 0; endingQueued = false;
+    resetMissionState();
     siren.scripted = false;
     siren.root.rotation.x = 0;
     siren.glowOverride = undefined; siren.forceLean = undefined; siren.armRaise = 0; siren.neckDip = 0;
@@ -2973,6 +3483,7 @@
     gameTime = 0;
     lastEvidenceTime = 0; hintUntil = 0; hintTarget = null;
     updateEvidenceUI();
+    updateMissionUI();
     if (LO.Map && LO.Map.prebuild && world && (!LO.ver || V().townMap)) {
       LO.Map.prebuild({
         world,
@@ -3125,6 +3636,7 @@
     document.body.classList.remove('map-open');
     if (sneaky && sneaky.pause) sneaky.pause();
     clearGlitch();
+    clearBerserkChroma();
     clearFlashStrobe();
     clearFallFx();
     if (gateRadioActive) { gateRadioActive = false; A.stopGateRadio && A.stopGateRadio(true); }
@@ -3132,6 +3644,8 @@
     updateMatchIdWatermark();
     if (window.speechSynthesis) try { speechSynthesis.pause(); } catch (e) {}
     A.setFlashlightBuzz(false); A.setTenant(0); A.setSilentOne(0); A.setMothFlutter(0); A.setExposure(0);
+    A.setSirenGrowl && A.setSirenGrowl(0); A.setFastGrowl && A.setFastGrowl(0);
+    A.setGeneratorHum && A.setGeneratorHum(null);
     A.setBreathing && A.setBreathing(0);
     A.setProximityAmbient && A.setProximityAmbient(0);
     A.updateBirdsong && A.updateBirdsong(0, null, true, 110, false);
@@ -3173,6 +3687,22 @@
     'That\'s five. That should do it.',
     'More proof. Good.',
   ];
+  function onEvidenceGoalReached() {
+    if (V().extendedMission) {
+      syncTowerState();
+      updateMissionUI();
+      const gc = gensCount();
+      if (gc >= 3) {
+        showHint('5/5 Evidence & 3/3 Generators Ready! Climb the East Cell Tower to transmit!', 5500);
+        A.say('player', 'Got all five and power is up. Up the East Cell Tower—now.');
+      } else {
+        showHint(`5/5 Evidence photographed! Power ${3 - gc} more Generator(s) before climbing the Cell Tower.`, 5500);
+        A.say('player', 'That\'s five. Now I need all three generators running so the Cell Tower can send them.');
+      }
+      return;
+    }
+    if (!endingQueued) queueEnding();
+  }
   function applyEvidenceSync(foundIds, evName, finderName, reset, finderId) {
     if (!world || !Array.isArray(world.evidence)) return;
     if (reset) {
@@ -3182,6 +3712,8 @@
       if (player) { player.calm = false; player.noSilent = false; }
       hintTarget = null;
       updateEvidenceUI();
+      syncTowerState();
+      updateMissionUI();
       return;
     }
     let newlyAdded = 0;
@@ -3197,6 +3729,8 @@
     evidenceCount = world.evidence.filter(e => e.found).length;
     if (hintTarget && hintTarget.found) hintTarget = null;
     updateEvidenceUI();
+    syncTowerState();
+    updateMissionUI();
     if (newlyAdded > 0 && (!Net || finderId !== Net.localId)) {
       lastEvidenceTime = gameTime;
       A.evidenceSting();
@@ -3206,7 +3740,7 @@
       }
     }
     if (Net && Net.isHost && Net.isHost() && evidenceCount >= EVIDENCE_NEEDED && !endingQueued) {
-      queueEnding();
+      onEvidenceGoalReached();
     }
   }
 
@@ -3242,6 +3776,8 @@
         if (ev === hintTarget) hintTarget = null;
         A.evidenceSting();
         updateEvidenceUI();
+        syncTowerState();
+        updateMissionUI();
         A.say('player', EVIDENCE_LINES[Math.min(EVIDENCE_LINES.length - 1, Math.max(0, evidenceCount - 1))]);
       }
       Net.sendToHost({ type: 'ev_found', evId: ev.id });
@@ -3268,7 +3804,7 @@
       });
       Net.pushRoomHeartbeat && Net.pushRoomHeartbeat();
     }
-    if (evidenceCount >= EVIDENCE_NEEDED && !endingQueued) queueEnding();
+    if (evidenceCount >= EVIDENCE_NEEDED && !endingQueued) onEvidenceGoalReached();
   }
 
   function updateEvidenceUI() {
@@ -3291,6 +3827,7 @@
     player.exposure = 0;
     if (fastone) fastone.clearHighlight();
     A.setTenant(0); A.setSilentOne(0); A.setMothFlutter(0); A.setExposure(0);
+    A.setSirenGrowl && A.setSirenGrowl(0); A.setFastGrowl && A.setFastGrowl(0);
     if (Net && Net.isHost()) Net.broadcast({ type: 'ending_queue' });
     setTimeout(async () => {
       await A.say('player', 'That\'s enough. Sending everything to the county sheriff now.');
@@ -3311,6 +3848,9 @@
     if (sneaky) sneaky.reset();
     if (fastone) fastone.reset();
     if (moths) { moths.root.visible = false; A.setMothFlutter(0); }
+    stopMissionAudioAndOverlays();
+    if (world && world.setEvacCarActive) world.setEvacCarActive(false);
+    if (siren && siren.setBerserk) siren.setBerserk(false);
     state = 'ending';
     coopMenuOpen = false;
     spectateId = null;
@@ -3659,6 +4199,7 @@
     if (cause === 'exposure') _invState.exposureWarn = false;
     unlockEntityDossier(cause);
     clearGlitch();
+    clearBerserkChroma();
     clearFlashStrobe();
     clearFallFx();
     if (gateRadioActive) { gateRadioActive = false; A.stopGateRadio && A.stopGateRadio(true); }
@@ -4288,6 +4829,7 @@
       if (hpBar.parentNode) hpBar.parentNode.classList.remove('health-crit');
     }
   }
+  let _tenantStepCd = 0.35, _expoStepCd = 0.25, _silentStepCd = 0.3, _silentSide = 1;
   function updateHUD(dt) {
     const verNow = V();
     const hasMap = !!(player.hasMap && verNow.townMap);
@@ -4382,8 +4924,18 @@
       hudEl('hideText', () => $('hide-text')).textContent = tenantEye > 0 ? 'Get out of there' : 'HIDING — press E to leave';
       hideEl.classList.toggle('restless', tenantEye > 0.6);
       A.setTenant(Math.max(0, (tf - 0.3) / 0.7));
+      if (tenantEye > 0 && !A.still) {
+        _tenantStepCd -= dt;
+        if (_tenantStepCd <= 0) {
+          A.tenantStep && A.tenantStep(hideType);
+          _tenantStepCd = Math.max(0.42, 0.96 - tenantEye * 0.48);
+        }
+      } else {
+        _tenantStepCd = 0.35;
+      }
     } else {
       A.setTenant(0);
+      _tenantStepCd = 0.35;
     }
 
     // the Exposure, seen only through the viewfinder
@@ -4395,10 +4947,20 @@
       ex.style.setProperty('--b', (6 - ek * 4).toFixed(1) + 'px');
       ex.classList.toggle('twitch', ek > 0.6);
       A.setExposure(0.2 + ek * 0.8);
+      if (ek > 0.12 && !A.still) {
+        _expoStepCd -= dt;
+        if (_expoStepCd <= 0) {
+          A.exposureStep && A.exposureStep(0.3 + ek * 0.7);
+          _expoStepCd = Math.max(0.38, 0.86 - ek * 0.42);
+        }
+      } else {
+        _expoStepCd = 0.25;
+      }
     } else {
       if (ex.style.opacity !== '0') ex.style.opacity = 0;
       ex.classList.remove('twitch');
       A.setExposure(0);
+      _expoStepCd = 0.25;
     }
 
     // health + accelerating heartbeat pulse below 30%
@@ -4444,10 +5006,19 @@
       so.style.setProperty('--k', k);
       hudEl('soText', () => $('so-text')).textContent = attacking ? 'MAKE A SOUND' : k < 0.5 ? 'it\'s too quiet...' : 'something is standing very close to you...';
       A.setSilentOne(attacking ? 1 : 0.2 + k * 0.6);
+      if (!A.still) {
+        _silentStepCd -= dt;
+        if (_silentStepCd <= 0) {
+          _silentSide = -_silentSide;
+          A.silentStep && A.silentStep(_silentSide * (0.45 + Math.random() * 0.35));
+          _silentStepCd = Math.max(0.45, 1.2 - k * 0.65);
+        }
+      }
     } else {
       if (so.style.opacity !== '0') so.style.opacity = 0;
       so.classList.remove('attack');
       A.setSilentOne(0);
+      _silentStepCd = 0.3;
     }
     const vfOpen = player.zoom > 0.5;
     if (vfOpen !== _hc.vfOpen) { _hc.vfOpen = vfOpen; show('viewfinder', vfOpen); }
@@ -4456,7 +5027,10 @@
     const vfEl = hudEl('viewfinder', () => $('viewfinder'));
     vfEl.style.opacity = glitch ? (Math.random() < 0.4 ? 0.15 : 1) : '';
     const rootEl = hudEl('gameRoot', () => document.getElementById('game-root'));
-    const nextFilter = (glitch && Math.random() < 0.3) ? 'brightness(0.15) contrast(1.6)' : '';
+    const chromaOn = document.body.classList.contains('berserk-chroma-on');
+    const nextFilter = (glitch && Math.random() < 0.3)
+      ? (chromaOn ? 'brightness(0.15) contrast(1.6) url(#berserk-chroma)' : 'brightness(0.15) contrast(1.6)')
+      : '';
     if (nextFilter !== lastRootFilter) {
       lastRootFilter = nextFilter;
       rootEl.style.filter = nextFilter;
@@ -4708,6 +5282,14 @@
       players: playersSnap,
       evIds,
       evCount: evIds.length,
+      mission: V().extendedMission ? {
+        phase: mission.phase,
+        gensMask: mission.gensMask,
+        fuelMask: getTakenFuelMask(),
+        uploadProgress: mission.uploadProgress,
+        evacTimer: mission.evacTimer,
+        evacFrozen: !!mission.evacFrozen,
+      } : null,
     });
   }
 
@@ -4807,7 +5389,10 @@
         _worldUpdateOpts.onScatter = verNow.forestRing ? _onBirdScatter : null;
         world.update(simDt, gameTime, _worldUpdateOpts);
         if (state === 'play') {
+          updateMission(simDt);
+          if (state !== 'play') return;
           updateHUD(simDt);
+          updateBerserkVisualFX(simDt);
           updateHintUI();
           updateWindState(simDt);
           const inForest = !!(world && world.isForest && world.isForest(player.pos) && !player.indoor);
@@ -4855,6 +5440,14 @@
             if (dm < 22) entNear = Math.max(entNear, Math.max(0, 1 - dm / 22) * 0.72);
           }
           A.setProximityAmbient && A.setProximityAmbient(verNow.proximityAmbient && !A.still ? entNear : 0);
+          const sirenGrowlAmt = (A.still || d >= 44) ? 0 : Math.pow(1 - d / 44, 1.35) * (siren.state === 'hunt' ? 1.0 : siren.state === 'wander' ? 0.45 : 0.78);
+          A.setSirenGrowl && A.setSirenGrowl(sirenGrowlAmt, siren.pos);
+          let fastGrowlAmt = 0;
+          if (!A.still && fastone && fastone.state !== 'idle' && fastone.state !== 'cooldown' && fastone.pos) {
+            const dfG = Math.hypot(fastone.pos.x - player.pos.x, fastone.pos.z - player.pos.z);
+            if (dfG < 42) fastGrowlAmt = Math.pow(1 - dfG / 42, 1.25);
+          }
+          A.setFastGrowl && A.setFastGrowl(fastGrowlAmt, fastone && fastone.pos);
           A.updateBirdsong && A.updateBirdsong(simDt, player.pos, player.indoor, world.HALF, !!verNow.extBirdsong, birdDisturbed && !!verNow.birdFade);
           A.setEnvHum && A.setEnvHum(verNow.envShake && !A.still ? (player.envProx || 0) : 0);
           // the ground trembles when he's right on top of you
@@ -4877,6 +5470,8 @@
           }
         }
       }
+    } else if (state === 'berserk_timeout') {
+      updateBerserkTimeout(dt);
     } else if (state === 'dying') {
       updateDying(dt);
       world.update(dt, gameTime, { still: true, enabled: !!V().forestBirds });
@@ -5064,13 +5659,17 @@
         updateSpectateLabel();
         updateCoopTeamHUD();
       }
+      updateMissionUI();
+      updateBerserkVisualFX(dt);
     } else if (state === 'replay') {
       A.setReverbZone && A.setReverbZone(false, false);
       A.setSubMode && A.setSubMode('');
+      clearBerserkChroma();
       updateGhostReplay(dt);
     } else if (state !== 'play') {
       A.setReverbZone && A.setReverbZone(false, false);
       A.setSubMode && A.setSubMode('');
+      clearBerserkChroma();
     }
 
     if (LO.admin && LO.admin.update) LO.admin.update(dt);
@@ -6124,6 +6723,14 @@
         mapTaken: !!(world && world.wallMap && world.wallMap.taken),
         endingQueued: !!endingQueued,
         runPhase: state,
+        mission: V().extendedMission ? {
+          phase: mission.phase,
+          gensMask: mission.gensMask,
+          fuelMask: getTakenFuelMask(),
+          uploadProgress: mission.uploadProgress,
+          evacTimer: mission.evacTimer,
+          evacFrozen: !!mission.evacFrozen,
+        } : null,
       });
 
       LO.Net.onForceExit = (reason, kind) => {
@@ -6565,6 +7172,7 @@
           }
           if (typeof rs.gameTime === 'number') gameTime = rs.gameTime;
           endingQueued = !!rs.endingQueued;
+          if (rs.mission) applyMissionSync(rs.mission);
           updateEvidenceUI();
           syncRemotePlayersRoster();
           if (msg.adminHidden) {
@@ -6585,6 +7193,43 @@
           if (Array.isArray(msg.evIds) && world && Array.isArray(world.evidence)) {
             applyEvidenceSync(msg.evIds, null, null, false, null);
           }
+          if (msg.mission) applyMissionSync(msg.mission);
+          if (Net.isClient && Net.isClient() && V().extendedMission && world && (state === 'play' || state === 'spectate')) {
+            updateMission(0);
+          }
+        } else if (msg.type === 'fuel_pickup') {
+          if (!Net.isHost() || !world || !Array.isArray(world.fuelCans)) return;
+          const can = world.fuelCans[msg.idx];
+          if (can && !can.taken) {
+            can.taken = true;
+            if (can.mesh) can.mesh.visible = false;
+            broadcastMissionSync();
+          }
+        } else if (msg.type === 'gen_start') {
+          if (!Net.isHost() || !world || !Array.isArray(world.generators)) return;
+          const gen = world.generators[msg.idx];
+          if (gen && !gen.active) {
+            if (gen.setActive) gen.setActive(true); else gen.active = true;
+            mission.gensMask |= (1 << gen.idx);
+            A.generatorStart && A.generatorStart(gen.pos);
+            if (siren) siren.hearNoise(gen.pos, 68);
+            syncTowerState();
+            updateMissionUI();
+            broadcastMissionSync();
+          }
+        } else if (msg.type === 'tower_upload') {
+          if (Net.isHost() && V().extendedMission && mission.phase === 'gather' && evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) {
+            beginUploadPhase(false);
+          }
+        } else if (msg.type === 'evacuate_start') {
+          if (Net.isHost() && V().extendedMission && mission.phase === 'evacuate') {
+            Net.broadcast({ type: 'ending_start' });
+            startEnding();
+          }
+        } else if (msg.type === 'mission_sync') {
+          applyMissionSync(msg);
+        } else if (msg.type === 'berserk_timeout') {
+          triggerBerserkTimeout(true);
         } else if (msg.type === 'sneaky_wave') {
           if (sneaky && !sneaky.attacking) {
             sneaky.waveActive = true;
@@ -6661,7 +7306,7 @@
             finderId: senderId,
           });
           Net.pushRoomHeartbeat && Net.pushRoomHeartbeat();
-          if (evidenceCount >= EVIDENCE_NEEDED && !endingQueued) queueEnding();
+          if (evidenceCount >= EVIDENCE_NEEDED && !endingQueued) onEvidenceGoalReached();
         } else if (msg.type === 'ev_sync') {
           applyEvidenceSync(msg.foundIds, msg.evName, msg.finderName, !!msg.reset, msg.finderId);
         } else if (msg.type === 'ending_queue') {
@@ -6670,6 +7315,7 @@
             if (player) { player.calm = true; player.noSilent = true; player.exposure = 0; }
             if (fastone) fastone.clearHighlight();
             A.setTenant(0); A.setSilentOne(0); A.setMothFlutter(0); A.setExposure(0);
+            A.setSirenGrowl && A.setSirenGrowl(0); A.setFastGrowl && A.setFastGrowl(0);
             setTimeout(async () => {
               if (state !== 'play' && state !== 'spectate') return;
               await A.say('player', 'That\'s enough. Sending everything to the county sheriff now.');
@@ -6777,12 +7423,26 @@
           if (msg.kind === 'smash_building' && world && world.buildings && world.smashBuilding) {
             const b = world.buildings.find(x => x.id === msg.bId);
             if (b) {
-              world.smashBuilding(b, { x: msg.x || 0, z: msg.z || 0 }, { x: msg.dx || 0, z: msg.dz || 1 });
+              world.smashBuilding(b, { x: msg.x || 0, z: msg.z || 0 }, { x: msg.dx || 0, z: msg.dz || 1 }, { forceAll: !!msg.forceAll });
               A.buildingSmash && A.buildingSmash({ x: msg.x || 0, y: 2, z: msg.z || 0 });
               if (player && player.alive) {
                 const d = Math.hypot((msg.x || 0) - player.pos.x, (msg.z || 0) - player.pos.z);
                 if (d < 120) player.shake = Math.max(player.shake, Math.max(0.4, 1.25 * (1 - d / 120)));
                 if (d < 100) player.triggerDizzy(Math.max(0.45, 1.15 * (1 - d / 100)));
+                if (d < 125) fireBerserkShockwave(Math.max(0.45, Math.min(1.5, (msg.forceAll ? 1.5 : 1.05) * (1 - d / 125))), { x: msg.x || 0, y: 2, z: msg.z || 0 });
+              }
+            }
+          } else if (msg.kind === 'smash_radius' && world && world.smashBuildingsInRadius) {
+            const smashed = world.smashBuildingsInRadius(msg.x || 0, msg.z || 0, msg.radius || 15.5, { x: msg.dx || 0, z: msg.dz || 1 }, { forceAll: true });
+            if (smashed > 0) {
+              A.buildingSmash && A.buildingSmash({ x: msg.x || 0, y: 2, z: msg.z || 0 });
+              if (player && player.alive) {
+                const curSpot = player.hidden || (player.hideAnim && player.hideAnim.spot);
+                if (curSpot && curSpot.disabled && (player.hidden || player.hideAnim)) player.ejectFromHide();
+                const d = Math.hypot((msg.x || 0) - player.pos.x, (msg.z || 0) - player.pos.z);
+                if (d < 120) player.shake = Math.max(player.shake, Math.max(0.4, 1.25 * (1 - d / 120)));
+                if (d < 100) player.triggerDizzy(Math.max(0.45, 1.15 * (1 - d / 100)));
+                if (d < 125) fireBerserkShockwave(Math.max(0.5, Math.min(1.55, 1.55 * (1 - d / 125))), { x: msg.x || 0, y: 2, z: msg.z || 0 });
               }
             }
           }
@@ -6961,7 +7621,9 @@ function boot() {
           });
           Net.pushRoomHeartbeat && Net.pushRoomHeartbeat();
         }
-        if (evidenceCount >= EVIDENCE_NEEDED && !endingQueued) queueEnding();
+        syncTowerState();
+        updateMissionUI();
+        if (evidenceCount >= EVIDENCE_NEEDED && !endingQueued) onEvidenceGoalReached();
       },
       resetEvidence() {
         world.evidence.forEach(e => { e.found = false; });
@@ -6971,6 +7633,8 @@ function boot() {
         player.noSilent = false;
         hintTarget = null;
         updateEvidenceUI();
+        syncTowerState();
+        updateMissionUI();
         if (Net && Net.isHost && Net.isHost()) {
           Net.broadcast({ type: 'ev_sync', reset: true, foundIds: [], evidenceCount: 0 });
           Net.pushRoomHeartbeat && Net.pushRoomHeartbeat();
@@ -6983,6 +7647,108 @@ function boot() {
       },
       queueEnding() { if (!endingQueued) queueEnding(); },
       startEnding() { startEnding(); },
+      getMissionState: () => ({
+        phase: mission.phase,
+        gensCount: gensCount(),
+        gensMask: mission.gensMask,
+        fuelCans: player ? (player.fuelCans || 0) : 0,
+        uploadProgress: mission.uploadProgress,
+        uploadDuration: mission.uploadDuration,
+        evacTimer: mission.evacTimer,
+        evacFrozen: !!mission.evacFrozen,
+        berserk: !!(siren && siren.berserk),
+        blackout: world ? (world.powerBlackout || 'normal') : 'normal',
+        evacCarActive: !!(world && world.evacCar && world.evacCar.active),
+      }),
+      giveFuelCan(n) {
+        if (!player) return 0;
+        player.fuelCans = Math.min(3, (player.fuelCans || 0) + (n || 1));
+        A.fuelPickup && A.fuelPickup();
+        updateMissionUI();
+        return player.fuelCans;
+      },
+      restoreGenerator(idx) {
+        if (!world || !Array.isArray(world.generators)) return 0;
+        if (idx === 'all') {
+          world.generators.forEach((g, i) => {
+            if (g && !g.active) {
+              if (g.setActive) g.setActive(true); else g.active = true;
+              mission.gensMask |= (1 << i);
+            }
+          });
+          if (world.generators[0]) A.generatorStart && A.generatorStart(world.generators[0].pos);
+        } else {
+          const g = world.generators[idx] || world.generators.find(x => !x.active);
+          if (g) {
+            if (g.setActive) g.setActive(true); else g.active = true;
+            mission.gensMask |= (1 << g.idx);
+            A.generatorStart && A.generatorStart(g.pos);
+            if (siren) siren.hearNoise(g.pos, 68);
+          }
+        }
+        syncTowerState();
+        updateMissionUI();
+        if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
+        return gensCount();
+      },
+      startTowerUpload(completeNow) {
+        if (!world) return false;
+        if (completeNow) {
+          mission.uploadProgress = mission.uploadDuration;
+          beginEvacuatePhase(false);
+        } else {
+          mission.phase = 'gather';
+          mission.uploadProgress = 0;
+          beginUploadPhase(false);
+        }
+        updateMissionUI();
+        return true;
+      },
+      setEvacTimer(sec) {
+        mission.evacTimer = Math.max(0, Number(sec) || 0);
+        updateMissionUI();
+        if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
+        return mission.evacTimer;
+      },
+      toggleEvacFreeze() {
+        mission.evacFrozen = !mission.evacFrozen;
+        updateMissionUI();
+        if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
+        return mission.evacFrozen;
+      },
+      toggleSirenBerserk() {
+        if (!siren) return false;
+        const next = !siren.berserk;
+        if (siren.setBerserk) siren.setBerserk(next);
+        else siren.berserk = next;
+        return !!siren.berserk;
+      },
+      setStreetlightBlackout(mode) {
+        if (!world || !world.setStreetlightBlackout) return 'normal';
+        world.setStreetlightBlackout(mode || 'normal');
+        return world.powerBlackout || 'normal';
+      },
+      setEvacCarActive(on) {
+        if (!world || !world.setEvacCarActive) return false;
+        world.setEvacCarActive(!!on);
+        return !!(world.evacCar && world.evacCar.active);
+      },
+      triggerBerserkTimeoutNow() {
+        triggerBerserkTimeout(false);
+        return true;
+      },
+      pulseBerserkShockwave(strength) {
+        const src = (siren && siren.pos) ? siren.pos : null;
+        fireBerserkShockwave(strength || 1.35, src);
+        return true;
+      },
+      resetMission() {
+        resetMissionState();
+        syncTowerState();
+        updateMissionUI();
+        if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
+        return true;
+      },
       triggerDeath(cause) {
         if (LO.admin && LO.admin.open) LO.admin.closePanel(true);
         if (state === 'paused') { hideAllScreens(); show('hud'); state = 'play'; }

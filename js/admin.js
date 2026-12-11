@@ -48,6 +48,7 @@
     dbgHazards: false,
     dbgPlayers: false,
     dbgHighlightEntities: false,
+    dbgObjectives: false,
     dbgFreezeBirds: false,
     // extended entity/player/world controls
     freezeAllEntities: false,
@@ -94,6 +95,7 @@
   let dbgHazardGroup = null;
   let dbgPlayersGroup = null;
   let dbgHighlightGroup = null;
+  let dbgObjectivesGroup = null;
 
   function setStatus(msg) {
     statusMsg = msg || '';
@@ -216,9 +218,9 @@
     if (!scene) return;
 
     const hazards = H.getHazards ? H.getHazards() : null;
-    const anyOn = admin.dbgSiren || admin.dbgEvidence || admin.dbgHideSpots || admin.dbgHazards || admin.dbgPlayers || admin.dbgHighlightEntities;
+    const anyOn = admin.dbgSiren || admin.dbgEvidence || admin.dbgHideSpots || admin.dbgHazards || admin.dbgPlayers || admin.dbgHighlightEntities || admin.dbgObjectives;
     if (!anyOn) {
-      if (dbgGroup) { disposeGroup(dbgGroup); dbgGroup = null; dbgScene = null; dbgSirenLine = null; dbgSirenTarget = null; dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; dbgPlayersGroup = null; dbgHighlightGroup = null; }
+      if (dbgGroup) { disposeGroup(dbgGroup); dbgGroup = null; dbgScene = null; dbgSirenLine = null; dbgSirenTarget = null; dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; dbgPlayersGroup = null; dbgHighlightGroup = null; dbgObjectivesGroup = null; }
       return;
     }
 
@@ -228,7 +230,7 @@
       scene.add(dbgGroup);
       dbgScene = scene;
       dbgSirenLine = null; dbgSirenTarget = null;
-      dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; dbgPlayersGroup = null; dbgHighlightGroup = null;
+      dbgEvidenceGroup = null; dbgHideGroup = null; dbgHazardGroup = null; dbgPlayersGroup = null; dbgHighlightGroup = null; dbgObjectivesGroup = null;
     }
 
     // 1. Siren Head path & target marker
@@ -536,6 +538,63 @@
     } else if (dbgHighlightGroup) {
       dbgHighlightGroup.visible = false;
     }
+
+    // 7. Mission Objectives Beacons (Fuel Cans, Generators, Cell Tower, White Evac Car)
+    if (admin.dbgObjectives && world) {
+      if (!dbgObjectivesGroup || dbgObjectivesGroup._worldRef !== world) {
+        if (dbgObjectivesGroup) disposeGroup(dbgObjectivesGroup);
+        dbgObjectivesGroup = new THREE.Group();
+        dbgObjectivesGroup._worldRef = world;
+        dbgObjectivesGroup._fuels = [];
+        dbgObjectivesGroup._gens = [];
+        const fuelGeo = new THREE.CylinderGeometry(0.14, 0.14, 18, 6);
+        const genGeo = new THREE.CylinderGeometry(0.22, 0.22, 26, 6);
+        if (Array.isArray(world.fuelCans)) {
+          world.fuelCans.forEach(c => {
+            const m = new THREE.Mesh(fuelGeo, new THREE.MeshBasicMaterial({ color: 0xff5a22, transparent: true, opacity: 0.45, depthWrite: false }));
+            m.position.set(c.pos.x, 9, c.pos.z);
+            m._can = c;
+            dbgObjectivesGroup.add(m);
+            dbgObjectivesGroup._fuels.push(m);
+          });
+        }
+        if (Array.isArray(world.generators)) {
+          world.generators.forEach(g => {
+            const mat = new THREE.MeshBasicMaterial({ color: 0xffb830, transparent: true, opacity: 0.50, depthWrite: false });
+            const m = new THREE.Mesh(genGeo, mat);
+            m.position.set(g.pos.x, 13, g.pos.z);
+            m._gen = g;
+            dbgObjectivesGroup.add(m);
+            dbgObjectivesGroup._gens.push(m);
+          });
+        }
+        if (world.cellTower) {
+          const ct = world.cellTower;
+          const tm = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 42, 8), new THREE.MeshBasicMaterial({ color: 0x44ccff, transparent: true, opacity: 0.42, depthWrite: false }));
+          tm.position.set(ct.pos.x, 21, ct.pos.z);
+          dbgObjectivesGroup.add(tm);
+        }
+        if (world.evacCar) {
+          const ec = world.evacCar;
+          const em = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 40, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65, depthWrite: false }));
+          em.position.set(ec.pos.x, 20, ec.pos.z);
+          dbgObjectivesGroup._evac = em;
+          dbgObjectivesGroup.add(em);
+        }
+        dbgGroup.add(dbgObjectivesGroup);
+      }
+      dbgObjectivesGroup.visible = true;
+      dbgObjectivesGroup._fuels.forEach(m => { m.visible = !!(m._can && !m._can.taken); });
+      dbgObjectivesGroup._gens.forEach(m => {
+        if (!m._gen) return;
+        m.material.color.setHex(m._gen.active ? 0x44ee66 : 0xffb830);
+      });
+      if (dbgObjectivesGroup._evac) {
+        dbgObjectivesGroup._evac.visible = !!(world.evacCar && world.evacCar.active);
+      }
+    } else if (dbgObjectivesGroup) {
+      dbgObjectivesGroup.visible = false;
+    }
   }
 
   // ---------------- Open / Close Panel ----------------
@@ -777,6 +836,17 @@
         admin.sirenSpeedMult = parseFloat(arg) || 1;
         setStatus(`Siren Head speed multiplier set to ${admin.sirenSpeedMult}x`);
         break;
+      case 'sh-berserk': {
+        if (!ensurePlayContext() || !H.toggleSirenBerserk) return;
+        const on = H.toggleSirenBerserk();
+        setStatus(on ? 'Siren Head BERSERK ON (11.4m/s, destroys EVERY building in sight)!' : 'Siren Head Berserk mode OFF.');
+        break;
+      }
+      case 'sh-berserk-timeout':
+        if (!ensurePlayContext() || !H.triggerBerserkTimeoutNow) return;
+        admin.closePanel(true);
+        H.triggerBerserkTimeoutNow();
+        return;
 
       // ---- Moths / Silent / Tenant / Exposure ----
       case 'moth-shriek': {
@@ -1227,6 +1297,122 @@
         break;
       }
 
+      // ---- Extended v2.8.5 Mission Controls ----
+      case 'm-give-fuel': {
+        if (!ensurePlayContext() || !H.giveFuelCan) return;
+        const c = H.giveFuelCan(1);
+        setStatus(`Fuel cans carried: ${c} / 3.`);
+        break;
+      }
+      case 'm-tp-fuel': {
+        if (!ensurePlayContext() || !world || !Array.isArray(world.fuelCans) || !world.fuelCans.length) {
+          setStatus('No Fuel Cans in this game version.'); break;
+        }
+        const avail = world.fuelCans.filter(c => !c.taken);
+        const list = avail.length ? avail : world.fuelCans;
+        list.sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos));
+        const pick = list[0];
+        safeTeleport({ x: pick.pos.x + 2.2, y: 0, z: pick.pos.z + 2.2 }, pick.pos);
+        setStatus(pick.taken ? 'Teleported to Fuel Can spot (already picked up).' : 'Teleported to nearest Red Fuel Can.');
+        break;
+      }
+      case 'm-tp-gen': {
+        if (!ensurePlayContext() || !world || !Array.isArray(world.generators) || !world.generators.length) {
+          setStatus('No Generators in this game version.'); break;
+        }
+        const off = world.generators.filter(g => !g.active);
+        const list = off.length ? off : world.generators;
+        list.sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos));
+        const pick = list[0];
+        safeTeleport({ x: pick.pos.x + 2.8, y: 0, z: pick.pos.z + 2.8 }, pick.pos);
+        setStatus(`Teleported to Generator #${pick.idx + 1} (${pick.active ? 'ONLINE' : 'OFFLINE'}).`);
+        break;
+      }
+      case 'm-gen-one': {
+        if (!ensurePlayContext() || !H.restoreGenerator) return;
+        const cnt = H.restoreGenerator();
+        setStatus(`Powered Generator (${cnt} / 3 online).`);
+        break;
+      }
+      case 'm-gen-all': {
+        if (!ensurePlayContext() || !H.restoreGenerator) return;
+        const cnt = H.restoreGenerator('all');
+        setStatus(`All ${cnt} / 3 Generators powered online!`);
+        break;
+      }
+      case 'm-tp-tower': {
+        if (!ensurePlayContext() || !world || !world.cellTower) { setStatus('Cell Tower not spawned in this build.'); break; }
+        const ct = world.cellTower.pos;
+        safeTeleport({ x: ct.x - 5.2, y: 0, z: ct.z }, { x: ct.x, y: 8, z: ct.z });
+        setStatus('Teleported to East Cell Tower ladder.');
+        break;
+      }
+      case 'm-tp-tower-top': {
+        if (!ensurePlayContext() || !world || !world.cellTower) { setStatus('Cell Tower not spawned in this build.'); break; }
+        const ct = world.cellTower.pos;
+        safeTeleport({ x: ct.x - 1.4, y: 14.0, z: ct.z }, { x: ct.x + 1.8, y: 15.2, z: ct.z });
+        setStatus('Teleported onto Cell Tower top uplink deck.');
+        break;
+      }
+      case 'm-upload-start': {
+        if (!ensurePlayContext() || !H.startTowerUpload) return;
+        H.startTowerUpload(false);
+        setStatus('Started 50s Cell Tower Uplink! Siren Head alerted.');
+        break;
+      }
+      case 'm-upload-finish': {
+        if (!ensurePlayContext() || !H.startTowerUpload) return;
+        H.startTowerUpload(true);
+        setStatus('Upload finished -> 120s BERSERK Evacuation started (blackout + white car active)!');
+        break;
+      }
+      case 'm-evac-set10':
+        if (!ensurePlayContext() || !H.setEvacTimer) return;
+        H.setEvacTimer(10);
+        setStatus('Evacuation timer set to 10.0s!');
+        break;
+      case 'm-evac-set120':
+        if (!ensurePlayContext() || !H.setEvacTimer) return;
+        H.setEvacTimer(120);
+        setStatus('Evacuation timer reset to 120.0s.');
+        break;
+      case 'm-evac-freeze': {
+        if (!ensurePlayContext() || !H.toggleEvacFreeze) return;
+        const fr = H.toggleEvacFreeze();
+        setStatus(fr ? 'Evacuation countdown FROZEN.' : 'Evacuation countdown RESUMED.');
+        break;
+      }
+      case 'm-blackout': {
+        if (!ensurePlayContext() || !H.setStreetlightBlackout) return;
+        const mode = H.setStreetlightBlackout(arg || 'normal');
+        setStatus(`Streetlights set to ${String(mode).toUpperCase()}.`);
+        break;
+      }
+      case 'm-evac-car': {
+        if (!ensurePlayContext() || !H.setEvacCarActive) return;
+        const ms = H.getMissionState ? H.getMissionState() : { evacCarActive: false };
+        const on = H.setEvacCarActive(!ms.evacCarActive);
+        setStatus(on ? 'White-highlighted Evacuation Car ACTIVATED at South Gate.' : 'Evacuation Car hidden.');
+        break;
+      }
+      case 'm-tp-evac-car': {
+        if (!ensurePlayContext() || !world || !world.evacCar) { setStatus('Evacuation Car unavailable.'); break; }
+        const ep = world.evacCar.pos;
+        safeTeleport({ x: ep.x - 2.6, y: 0, z: ep.z + 4.5 }, ep);
+        setStatus('Teleported near White Evacuation Car at South Gate.');
+        break;
+      }
+      case 'm-shockwave':
+        if (!ensurePlayContext() || !H.pulseBerserkShockwave) return;
+        H.pulseBerserkShockwave(1.4);
+        setStatus('Triggered Berserk Chromatic Shockwave pulse!');
+        break;
+      case 'm-reset':
+        if (!ensurePlayContext() || !H.resetMission) return;
+        H.resetMission();
+        setStatus('Extended mission state reset to Phase 1.');
+        break;
+
       case 'w-repair-fences':
         if (!ensurePlayContext() || !world || !world.fences) return;
         if (world.repairFences) {
@@ -1388,7 +1574,7 @@
       LO.Settings && LO.Settings.set('showFps', !LO.settings.showFps);
       admin.showFps = !!LO.settings.showFps;
     }
-    if (key === 'dbgSiren' || key === 'dbgEvidence' || key === 'dbgHideSpots' || key === 'dbgHazards' || key === 'dbgPlayers' || key === 'dbgHighlightEntities') syncDebugVisuals();
+    if (key === 'dbgSiren' || key === 'dbgEvidence' || key === 'dbgHideSpots' || key === 'dbgHazards' || key === 'dbgPlayers' || key === 'dbgHighlightEntities' || key === 'dbgObjectives') syncDebugVisuals();
     if (H && H.addLocalAdminLog) {
       const valNow = key === 'showFps' ? !!(LO.settings && LO.settings.showFps) : !!admin[key];
       H.addLocalAdminLog({
@@ -1499,6 +1685,8 @@
         btn('TP Far Corner', 'sh-tp-far'),
         btn('Anger -> 0%', 'sh-anger-0'),
         btn('Anger -> 100%', 'sh-anger-100'),
+        btn('Toggle Berserk Mode', 'sh-berserk', null, 'danger'),
+        btn('Test 0.1s Timeout Jumpscare -> Kick', 'sh-berserk-timeout', null, 'danger'),
         toggleBtn('Freeze Siren AI', 'sirenFreeze'),
       ]));
 
@@ -1726,13 +1914,48 @@
       bulk.style.marginTop = '10px';
       bulk.append(
         btn('Collect 4 / 5', 'ev-4'),
-        btn('Collect 5 / 5 (Queue Ending)', 'ev-all', null, 'primary'),
+        btn('Collect 5 / 5 (Unlock / Queue)', 'ev-all', null, 'primary'),
         btn('Trigger Ending Cutscene', 'ev-ending'),
         btn('Reset Evidence', 'ev-reset'),
         btn('Unlock Hint Now', 'ev-hint')
       );
       evCard.append(eh, eList, bulk);
       body.appendChild(evCard);
+
+      const ms = H && H.getMissionState ? H.getMissionState() : null;
+      const msCard = document.createElement('div');
+      msCard.className = 'adm-card';
+      const mh = document.createElement('div');
+      mh.className = 'adm-card-title';
+      mh.textContent = ms
+        ? `v2.9.0 MISSION LOOP — ${String(ms.phase).toUpperCase()} · GEN ${ms.gensCount}/3 · FUEL ${ms.fuelCans}/3 · EVAC ${Math.ceil(ms.evacTimer)}s`
+        : 'v2.9.0 MISSION LOOP (POWER · CELL TOWER · 120s EVACUATION)';
+      const mGrid = document.createElement('div');
+      mGrid.className = 'adm-grid';
+      mGrid.append(
+        btn('Give +1 Fuel Can', 'm-give-fuel', null, 'primary'),
+        btn('TP Red Fuel Can', 'm-tp-fuel'),
+        btn('Power Next Generator', 'm-gen-one', null, 'primary'),
+        btn('Power All 3 Generators', 'm-gen-all', null, 'primary'),
+        btn('TP Nearest Generator', 'm-tp-gen'),
+        btn('TP Cell Tower Ladder', 'm-tp-tower'),
+        btn('TP Cell Tower Deck', 'm-tp-tower-top'),
+        btn('Start 50s Uplink Now', 'm-upload-start', null, 'danger'),
+        btn('Skip Upload -> Berserk Evac!', 'm-upload-finish', null, 'danger'),
+        btn('Evac Timer -> 10s', 'm-evac-set10', null, 'danger'),
+        btn('Evac Timer -> 120s', 'm-evac-set120'),
+        btn(ms && ms.evacFrozen ? 'Unfreeze Evac Clock' : 'Freeze Evac Clock', 'm-evac-freeze'),
+        btn(ms && ms.evacCarActive ? 'Hide White Evac Car' : 'Spawn White Evac Car', 'm-evac-car', null, 'primary'),
+        btn('TP White Evac Car', 'm-tp-evac-car'),
+        btn('Streetlights: Normal', 'm-blackout', 'normal'),
+        btn('Streetlights: Strobing', 'm-blackout', 'berserk'),
+        btn('Streetlights: Blackout', 'm-blackout', 'dead', 'danger'),
+        btn('Pulse Shockwave + Chroma', 'm-shockwave', null, 'danger'),
+        btn('Trigger 0.1s Timeout Kick', 'sh-berserk-timeout', null, 'danger'),
+        btn('Reset Mission State', 'm-reset')
+      );
+      msCard.append(mh, mGrid);
+      body.appendChild(msCard);
 
       body.appendChild(group('LANDMARK TELEPORTS', [
         btn('Spawn Car', 'tp-spawn'),
@@ -1868,6 +2091,7 @@
         toggleBtn('Highlight All Active Entities (Red)', 'dbgHighlightEntities', 'Crimson X-ray wireframe & sky beacons'),
         toggleBtn('Siren Head Path & Target', 'dbgSiren', 'Red line + target sphere'),
         toggleBtn('Unfound Evidence Beams', 'dbgEvidence', 'Tall cyan beacons'),
+        toggleBtn('Objective Beacons', 'dbgObjectives', 'Fuel cans, Generators, Cell Tower & Evac Car'),
         toggleBtn('Hiding Spot Markers', 'dbgHideSpots', 'Blue dumpster · Green locker'),
         toggleBtn('Hazard Beacons', 'dbgHazards', 'Color-coded diamonds above hazards'),
         toggleBtn('Teammate Beacons (Co-op)', 'dbgPlayers', 'Tall colored pillars over squad'),
@@ -2872,8 +3096,12 @@
     const pinTxt = player && player.rootPinTimer > 0 ? ` · PIN ${player.rootPinTimer.toFixed(1)}s` : '';
     const ev285 = H.getEntitiesV285 && H.getEntitiesV285();
     const evSum = ev285 && ev285.getSummary ? ev285.getSummary() : null;
+    const msLive = H && H.getMissionState ? H.getMissionState() : null;
     const v285Txt = evSum
       ? `HOUND:${String(evSum.houndState).toUpperCase()} · MIMIC:${String(evSum.mimicState).toUpperCase()} · PINES:${evSum.timberAwake}/${evSum.timberCount} · SNARES:${evSum.snaresArmed}/${evSum.snaresTotal} · CROWS:${evSum.flocksReady}/${evSum.flocksTotal}`
+      : '-';
+    const msTxt = msLive
+      ? `PHASE:${String(msLive.phase).toUpperCase()} · GEN:${msLive.gensCount}/3 · FUEL:${msLive.fuelCans}/3 · UP:${Math.round((msLive.uploadProgress / msLive.uploadDuration) * 100)}% · EVAC:${Math.ceil(msLive.evacTimer)}s${msLive.evacFrozen ? '(FRZ)' : ''}${msLive.berserk ? ' · BERSERK' : ''}`
       : '-';
 
     strip.innerHTML =
@@ -2884,6 +3112,7 @@
       `<div><b>SIREN</b> ${shState} · ${shDist} · ANGER ${shAnger}</div>` +
       `<div><b>AMBUSH</b> FAST:${foTxt} · SNEAKY:${snTxt}</div>` +
       `<div><b>v2.8.5</b> ${v285Txt}</div>` +
+      `<div><b>MISSION</b> ${msTxt}</div>` +
       `<div><b>WORLD</b> EV ${H.getEvidenceCount()}/5 · FENCES BROKEN ${brokenFences} · SMASHED ${smashedBldgs} · HAZ ${hazCnt}</div>` +
       `<div><b>PERF</b> CALLS ${dc} · TRIS ${tris}</div>`;
   }

@@ -101,6 +101,10 @@
     this.vfTarget = null;
     this.bob = 0;
     this.shake = 0;
+    this.shockwave = 0;
+    this.shockwaveT = 0;
+    this.shockDirX = 0;
+    this.shockDirZ = 0;
     this.envShake = 0;
     this.envProx = 0;
     this.swayX = 0;
@@ -127,6 +131,10 @@
     this.hasMap = false;
     this.mapOpen = false;
     this.adminFrozen = false;
+    this.fuelCans = 0;
+    this.onLadder = null;
+    this.ladderCooldown = 0;
+    this.ladderStepDist = 0;
   };
 
   Player.prototype.addNoise = function (radius, kind) {
@@ -249,6 +257,7 @@
   Player.prototype.update = function (dt, time) {
     const W = this.world, k = this.keys;
     this.photoCooldown = Math.max(0, this.photoCooldown - dt);
+    this.ladderCooldown = Math.max(0, (this.ladderCooldown || 0) - dt);
     this.adrenaline = Math.max(0, (this.adrenaline || 0) - dt);
     this.adrenalineCooldown = Math.max(0, (this.adrenalineCooldown || 0) - dt);
     this.windedTimer = Math.max(0, (this.windedTimer || 0) - dt);
@@ -337,6 +346,48 @@
           }
         } else this.tenantTick = 0;   // first hit lands the moment it starts
         if (this.hideTime >= TENANT_LIMIT) { this.damage(9999, 'tenant'); }   // it reached you
+      }
+    } else if (this.onLadder) {
+      this.hideTime = Math.max(0, this.hideTime - dt * 0.5);
+      const lad = this.onLadder;
+      let climbDir = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
+      const tm = this.touchMove;
+      if (tm && Math.abs(tm.y) > 0.25) climbDir = -Math.sign(tm.y);
+      const adm = LO.admin || {};
+      if (this.adminFrozen) climbDir = 0;
+      const sprintClimb = (k.ShiftLeft || k.ShiftRight) && this.stamina > 5;
+      const climbSpeed = (sprintClimb ? 6.0 : 4.2) * (adm.speedMult || 1);
+      this.cameraUp = false;
+      this.crouch += (0 - this.crouch) * Math.min(1, dt * 10);
+      this.pos.x = lad.x;
+      this.pos.z = lad.climbZ;
+      this.pos.y += climbDir * climbSpeed * dt;
+      this.vel.set(0, climbDir * climbSpeed, 0);
+      this.onGround = false;
+      this.fallPeakY = this.pos.y;
+      this.fallAir = 0;
+      this.fallImpact = 0;
+      this.ladderStepDist = (this.ladderStepDist || 0) + Math.abs(climbDir * climbSpeed * dt);
+      if (this.ladderStepDist >= 0.46) {
+        this.ladderStepDist -= 0.46;
+        LO.audio.ladderStep && LO.audio.ladderStep();
+        this.spike = Math.max(this.spike, 6.5);
+      }
+      if (!adm.infStamina) {
+        this.stamina = Math.min(100, this.stamina + (climbDir === 0 ? 14 : 6) * dt);
+      } else {
+        this.stamina = 100;
+      }
+      this.moving = climbDir !== 0;
+      this.sprinting = false;
+      this.bob = climbDir !== 0 ? Math.sin(this.pos.y * 5.2) * 0.35 : 0;
+      if (this.pos.y >= lad.topY) {
+        this.dismountLadder('top');
+      } else if (this.pos.y <= lad.bottomY && climbDir < 0) {
+        this.dismountLadder('bottom');
+      } else if (k.Space && this.pos.y < lad.bottomY + 1.8) {
+        k.Space = false;
+        this.dismountLadder('bottom');
       }
     } else {
       this.hideTime = Math.max(0, this.hideTime - dt * 0.5);
@@ -591,11 +642,25 @@
     // ---------- interaction prompt ----------
     this.prompt = '';
     if (this.hidden) this.prompt = '<kbd>E</kbd>Leave hiding spot';
-    else if (!this.mapOpen) {
+    else if (this.onLadder) {
+      const lad = this.onLadder;
+      if (this.pos.y >= lad.topY - 1.2 || this.pos.y <= lad.bottomY + 1.2) this.prompt = '<kbd>W</kbd>/<kbd>S</kbd>Climb · <kbd>E</kbd>Step off';
+      else this.prompt = '<kbd>W</kbd>/<kbd>S</kbd>Climb Ladder';
+    } else if (!this.mapOpen) {
+      const evCar = this.nearestEvacCar();
+      const tc = this.nearestTowerConsole();
+      const gen = this.nearestGenerator();
+      const fc = this.nearestFuelCan();
       const sr = this.nearestSheriffRadio();
       const wm = this.nearestWallMap();
+      const lad = this.nearestLadder();
       const sp = this.nearestHideSpot();
-      if (wm) this.prompt = '<kbd>E</kbd>Take Town Map';
+      if (evCar) this.prompt = '<kbd>E</kbd>Evacuate in Patrol Car';
+      else if (tc) this.prompt = this.getTowerPrompt ? this.getTowerPrompt() : '<kbd>E</kbd>Cell Tower Uplink';
+      else if (gen) this.prompt = gen.active ? 'Generator Online (Powering Grid)' : (this.fuelCans > 0 ? `<kbd>E</kbd>Fuel & Start Generator (${this.fuelCans}/3 Cans)` : 'Generator Offline — Need Fuel Can');
+      else if (fc) this.prompt = this.fuelCans >= 3 ? 'Fuel Capacity Full (3/3 Cans)' : '<kbd>E</kbd>Take Fuel Can';
+      else if (wm) this.prompt = '<kbd>E</kbd>Take Town Map';
+      else if (lad) this.prompt = '<kbd>E</kbd>Climb Cell Tower Ladder';
       else if (sr) this.prompt = sr.interactCount > 0 ? `<kbd>E</kbd>Do Not Pick Up (${sr.interactCount}/3)` : '<kbd>E</kbd>Inspect Dispatch Radio';
       else if (sp) this.prompt = sp._occupiedBy ? 'Someone is hiding inside...' : (sp.lockedUntil > performance.now() / 1000 ? 'Something is moving inside...' : `<kbd>E</kbd>Hide in ${sp.type}`);
     }
@@ -625,6 +690,25 @@
     this.dizzy = Math.max(this.dizzy || 0, Math.min(1.4, strength || 1));
   };
 
+  Player.prototype.triggerShockwave = function (strength, srcPos) {
+    const str = Math.max(0, Math.min(1.65, Number(strength) || 0.85));
+    if (str >= (this.shockwave || 0) * 0.85) this.shockwaveT = 0;
+    this.shockwave = Math.max(this.shockwave || 0, str);
+    if (srcPos && this.pos) {
+      const dx = (srcPos.x || 0) - this.pos.x;
+      const dz = (srcPos.z || 0) - this.pos.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = dx / len, nz = dz / len;
+      const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw);
+      // Camera-relative impulse: lateral kick (right = +1, left = -1) & forward/back push
+      this.shockDirX = nx * cy - nz * sy;
+      this.shockDirZ = -nx * sy - nz * cy;
+    } else {
+      this.shockDirX = (Math.random() - 0.5) * 0.7;
+      this.shockDirZ = 0.85;
+    }
+  };
+
   Player.prototype.ejectFromHide = function () {
     const s = this.hidden || (this.hideAnim && this.hideAnim.spot);
     this.hidden = null;
@@ -646,6 +730,10 @@
     const eye = this.hidden ? (this.hidden.pos.y - (this.hidden.baseY || 0)) : (1.62 - this.crouch * 0.67);
     const bobAmt = LO.settings.headBob ? 1 : 0;
     this.shake = Math.max(0, this.shake - dt * 0.8);
+    this.shockwave = Math.max(0, (this.shockwave || 0) - dt * 1.32);
+    this.shockwaveT = (this.shockwaveT || 0) + dt;
+    const sw = this.shockwave || 0;
+    const swt = this.shockwaveT || 0;
     const sh = this.shake;
     const dz = Math.min(1, this.dizzy || 0);
     const dtz = this.dizzyT || 0;
@@ -676,6 +764,13 @@
     const ey = esh > 0.002 ? esh * (Math.cos(tt * 37.9) * 0.013 + Math.sin(tt * 53.1) * 0.005) : 0;
     const ez = esh > 0.002 ? esh * (Math.sin(tt * 29.1) * 0.011 + Math.cos(tt * 43.3) * 0.006) : 0;
     const eroll = esh > 0.002 ? esh * (Math.sin(tt * 34.7) * 0.0038 + Math.cos(tt * 51.9) * 0.0018) : 0;
+    const swx = sw > 0.002 ? sw * (Math.sin(tt * 61.7) * 0.045 + Math.cos(tt * 37.3) * 0.024) : 0;
+    const swy = sw > 0.002 ? sw * (Math.cos(tt * 53.3) * 0.052 + Math.sin(tt * 29.9) * 0.022) : 0;
+    const swz = sw > 0.002 ? sw * (Math.sin(tt * 47.1) * 0.045) : 0;
+    const swYaw = sw > 0.002 ? sw * (Math.cos(tt * 23.0) * 0.024 - (this.shockDirX || 0) * 0.036) : 0;
+    const swPitch = sw > 0.002 ? sw * (Math.sin(tt * 28.0) * 0.032 + (this.shockDirZ || 0) * 0.034) : 0;
+    const swRoll = sw > 0.002 ? sw * (Math.sin(tt * 33.0) * 0.068 - (this.shockDirX || 0) * 0.058) : 0;
+    const swFov = sw > 0.002 ? sw * (Math.sin(swt * 24.0) * 9.5 + 5.0) : 0;
     this.fallImpact = Math.max(0, (this.fallImpact || 0) - (dt || 0.016) * 3.2);
     const fa = this.hidden ? 0 : (this.fallAir || 0);
     const fi = this.hidden ? 0 : (this.fallImpact || 0);
@@ -683,16 +778,16 @@
     const fallRoll = fa > 0.01 ? fa * Math.sin(tt * 41.3) * 0.012 : 0;
     const impactDip = -fi * 0.14;
     cam.position.set(
-      this.pos.x + (Math.random() - 0.5) * (sh + fallJit) + ex,
-      this.pos.y + eye + this.bob * 0.05 * bobAmt + (Math.random() - 0.5) * (sh + fallJit) + ey + impactDip,
-      this.pos.z + (Math.random() - 0.5) * (sh + fallJit) + ez,
+      this.pos.x + (Math.random() - 0.5) * (sh + fallJit) + ex + swx,
+      this.pos.y + eye + this.bob * 0.05 * bobAmt + (Math.random() - 0.5) * (sh + fallJit) + ey + impactDip + swy,
+      this.pos.z + (Math.random() - 0.5) * (sh + fallJit) + ez + swz,
     );
     cam.rotation.order = 'YXZ';
-    cam.rotation.y = this.yaw + dz * Math.cos(dtz * 2.1) * 0.055;
-    cam.rotation.x = this.pitch + dz * Math.sin(dtz * 3.1) * 0.045 + fi * 0.06;
+    cam.rotation.y = this.yaw + dz * Math.cos(dtz * 2.1) * 0.055 + swYaw;
+    cam.rotation.x = this.pitch + dz * Math.sin(dtz * 3.1) * 0.045 + fi * 0.06 + swPitch;
     cam.rotation.z = Math.sin(this.stepPhase * Math.PI * 0.5) * 0.006 * bobAmt * (this.moving ? 1 : 0)
-      + dz * (Math.sin(dtz * 2.5) * 0.14 + Math.sin(dtz * 5.2) * 0.045) + eroll + fallRoll;
-    const fov = LO.settings.fov * (1 - this.zoom * 0.35) + dz * Math.sin(dtz * 3.7) * 5.5 + fa * 6.5 - fi * 3.5;
+      + dz * (Math.sin(dtz * 2.5) * 0.14 + Math.sin(dtz * 5.2) * 0.045) + eroll + fallRoll + swRoll;
+    const fov = LO.settings.fov * (1 - this.zoom * 0.35) + dz * Math.sin(dtz * 3.7) * 5.5 + fa * 6.5 - fi * 3.5 + swFov;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
 
     // dynamic handheld flashlight sway (gait figure-8 + turn inertia + idle breathing)
@@ -906,6 +1001,100 @@
     return facing > 0.32 ? sr : null;
   };
 
+  Player.prototype.nearestLadder = function () {
+    if (this.hidden || this.onLadder || this.ladderCooldown > 0) return null;
+    const lads = this.world && this.world.ladders;
+    if (!lads || !lads.length) return null;
+    for (let i = 0; i < lads.length; i++) {
+      const l = lads[i];
+      const atBot = Math.abs(this.pos.y - l.bottomY) < 1.5 && Math.hypot(this.pos.x - l.x, this.pos.z - l.climbZ) <= l.radius;
+      const atTop = Math.abs(this.pos.y - l.topY) < 1.5 && Math.hypot(this.pos.x - l.x, this.pos.z - (l.z + 0.9)) <= l.radius + 0.3;
+      if (atBot || atTop) return l;
+    }
+    return null;
+  };
+  Player.prototype.mountLadder = function (lad) {
+    if (!lad) return;
+    const nearTop = Math.abs(this.pos.y - lad.topY) < Math.abs(this.pos.y - lad.bottomY);
+    this.onLadder = lad;
+    this.cameraUp = false;
+    this.pos.x = lad.x;
+    this.pos.z = lad.climbZ;
+    this.pos.y = nearTop ? Math.max(lad.bottomY + 0.5, lad.topY - 0.55) : lad.bottomY + 0.22;
+    this.vel.set(0, 0, 0);
+    this.yaw = Math.PI; // face South toward the steel rungs & deck
+    this.fallPeakY = this.pos.y;
+    this.ladderStepDist = 0;
+    LO.audio.ladderStep && LO.audio.ladderStep();
+  };
+  Player.prototype.dismountLadder = function (end) {
+    const lad = this.onLadder;
+    if (!lad) return;
+    this.onLadder = null;
+    this.ladderCooldown = 0.45;
+    this.vel.set(0, 0, 0);
+    if (end === 'top' && lad.dismountTop) {
+      this.pos.set(lad.dismountTop.x, lad.dismountTop.y, lad.dismountTop.z);
+      this.onGround = true;
+    } else if (lad.dismountBottom) {
+      this.pos.set(lad.dismountBottom.x, lad.dismountBottom.y, lad.dismountBottom.z);
+      this.onGround = true;
+    }
+    this.fallPeakY = this.pos.y;
+    this.fallAir = 0;
+    this.fallImpact = 0;
+    LO.audio.ladderStep && LO.audio.ladderStep();
+  };
+
+  Player.prototype.nearestFuelCan = function () {
+    const cans = this.world && this.world.fuelCans;
+    if (!cans || this.hidden || this.onLadder) return null;
+    let best = null, bestD = 2.4;
+    _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    for (let i = 0; i < cans.length; i++) {
+      const c = cans[i];
+      if (c.taken || Math.abs((c.baseY || 0) - this.pos.y) > 1.8) continue;
+      const dx = c.pos.x - this.pos.x, dz = c.pos.z - this.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > bestD) continue;
+      const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
+      if (d < 1.35 || facing > 0.2) { bestD = d; best = c; }
+    }
+    return best;
+  };
+
+  Player.prototype.nearestGenerator = function () {
+    const gens = this.world && this.world.generators;
+    if (!gens || this.hidden || this.onLadder) return null;
+    let best = null, bestD = 2.9;
+    _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    for (let i = 0; i < gens.length; i++) {
+      const g = gens[i];
+      if (Math.abs(this.pos.y) > 2.0) continue;
+      const dx = g.pos.x - this.pos.x, dz = g.pos.z - this.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > bestD) continue;
+      const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
+      if (d < 1.75 || facing > 0.15) { bestD = d; best = g; }
+    }
+    return best;
+  };
+
+  Player.prototype.nearestTowerConsole = function () {
+    const ct = this.world && this.world.cellTower;
+    if (!ct || this.hidden || this.onLadder) return null;
+    if (Math.abs(this.pos.y - ct.deckY) > 1.7) return null;
+    const dx = ct.consolePos.x - this.pos.x, dz = ct.consolePos.z - this.pos.z;
+    return Math.hypot(dx, dz) <= 2.9 ? ct : null;
+  };
+
+  Player.prototype.nearestEvacCar = function () {
+    const ec = this.world && this.world.evacCar;
+    if (!ec || !ec.active || this.hidden || this.onLadder || this.pos.y > 2.2) return null;
+    const dx = ec.pos.x - this.pos.x, dz = ec.pos.z - this.pos.z;
+    return Math.hypot(dx, dz) <= 4.3 ? ec : null;
+  };
+
   Player.prototype.toggleMap = function (force) {
     if (LO.ver && !LO.ver().townMap) return;
     if (!this.hasMap) {
@@ -982,6 +1171,32 @@
       this.startHideAnim(s, 'out');
       return;
     }
+    if (this.onLadder) {
+      const lad = this.onLadder;
+      if (this.pos.y >= lad.topY - 1.2) this.dismountLadder('top');
+      else if (this.pos.y <= lad.bottomY + 1.2) this.dismountLadder('bottom');
+      return;
+    }
+    const evCar = this.nearestEvacCar();
+    if (evCar) {
+      this.onEvacuate && this.onEvacuate();
+      return;
+    }
+    const tc = this.nearestTowerConsole();
+    if (tc) {
+      this.onTowerUpload && this.onTowerUpload(tc);
+      return;
+    }
+    const gen = this.nearestGenerator();
+    if (gen) {
+      this.onGeneratorRestore && this.onGeneratorRestore(gen);
+      return;
+    }
+    const fc = this.nearestFuelCan();
+    if (fc) {
+      this.onFuelPickup && this.onFuelPickup(fc);
+      return;
+    }
     const sr = this.nearestSheriffRadio();
     if (sr) {
       this.onSheriffRadioUse && this.onSheriffRadioUse(sr);
@@ -998,6 +1213,11 @@
       LO.audio.pickup();
       this.onMapTaken && this.onMapTaken();
       this.hint && this.hint(`Town Map collected! Press ${LO.isTouch ? 'MAP' : 'M or Tab'} anytime to view.`, 5500);
+      return;
+    }
+    const lad = this.nearestLadder();
+    if (lad) {
+      this.mountLadder(lad);
       return;
     }
     const s = this.nearestHideSpot();

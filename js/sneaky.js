@@ -105,6 +105,7 @@
     player.flickerForce = true;
     this.lightWasOff = !player.flashOn;
     this.window = this.lightWasOff ? WINDOW + 1 : WINDOW;
+    this._stepCd = 0.22;
     if (this.breath) { this.breath.stop(); this.breath = null; }
     this.breath = LO.audio.sneakyBreath(this.root.position);
     this.onAttack && this.onAttack(this.lightWasOff);
@@ -156,6 +157,7 @@
       // without the flashlight up you get an extra second to react
       this.lightWasOff = !player.flashOn;
       this.window = this.lightWasOff ? WINDOW + 1 : WINDOW;
+      this._stepCd = 0.22;
       this.breath = LO.audio.sneakyBreath(this.root.position);
       this.onAttack && this.onAttack(this.lightWasOff);
       return;
@@ -171,7 +173,15 @@
       this.root.position.z = camera.position.z + _toIt.z * 1.8;
     }
     this.root.lookAt(player.pos.x, 0, player.pos.z);
-    if (this.breath) this.breath.move(this.root.position);
+    if (this.breath) {
+      this.breath.move(this.root.position);
+      this.breath.setProgress && this.breath.setProgress(this.t / (this.window || WINDOW));
+    }
+    this._stepCd = (this._stepCd !== undefined ? this._stepCd : 0.22) - dt;
+    if (this._stepCd <= 0) {
+      LO.audio.sneakyStep && LO.audio.sneakyStep(this.root.position);
+      this._stepCd = Math.max(0.24, 0.48 - this.t * 0.08);
+    }
     for (let i = 0; i < this.eyes.length; i++) { this.eyes[i].scale.y = 0.7 * (Math.random() < 0.03 ? 0.1 : 1); }
     // facing it in time makes it vanish
     _f2.set(_fwd.x, 0, _fwd.z);
