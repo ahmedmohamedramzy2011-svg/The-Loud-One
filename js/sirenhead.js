@@ -705,6 +705,7 @@
       this.stateTime = 0;
       this.path = [];
       this.berserkSmashCd = 0;
+      this._berserkScanCd = 0;
       this.berserkTarget = null;
       this.callTimer = 0.2;
     } else {
@@ -853,15 +854,19 @@
 
     // smash straight through buildings (every building in sight during Berserk evac!)
     if (this.berserk && W.smashBuildingsInRadius) {
-      const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) };
-      const ax = this.pos.x + dir.x * 4.2, az = this.pos.z + dir.z * 4.2;
-      const smashed = W.smashBuildingsInRadius(ax, az, 15.5, dir, { forceAll: true });
-      if (smashed > 0) {
-        this.smashPulse = 0.95;
-        if ((this.berserkSmashCd || 0) <= 0) {
-          this.berserkSmashCd = 0.28;
-          LO.audio.buildingSmash(this.pos);
-          this.onSmash && this.onSmash({ cx: ax, cz: az }, this.pos, true);
+      this._berserkScanCd = (this._berserkScanCd || 0) - dt;
+      if (this._berserkScanCd <= 0) {
+        this._berserkScanCd = 0.16;
+        const dir = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) };
+        const ax = this.pos.x + dir.x * 4.2, az = this.pos.z + dir.z * 4.2;
+        const smashed = W.smashBuildingsInRadius(ax, az, 15.5, dir, { forceAll: true });
+        if (smashed > 0) {
+          this.smashPulse = 0.95;
+          if ((this.berserkSmashCd || 0) <= 0) {
+            this.berserkSmashCd = 0.48;
+            LO.audio.buildingSmash(this.pos);
+            this.onSmash && this.onSmash({ cx: ax, cz: az }, this.pos, true);
+          }
         }
       }
     } else if (!LO.ver || LO.ver().sirenSmash) {

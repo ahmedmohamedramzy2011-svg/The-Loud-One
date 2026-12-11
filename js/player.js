@@ -120,6 +120,7 @@
     this.adrenalineCooldown = 0;
     this.adrenalineArmed = false;
     this.adrenalineSprintTime = 0;
+    this.evacAdrenaline = false;
     this.windedTimer = 0;
     this.dizzy = 0;
     this.dizzyT = 0;
@@ -181,8 +182,19 @@
     return true;
   };
 
+  Player.prototype.triggerEvacAdrenaline = function (duration) {
+    this.adrenaline = Math.max(this.adrenaline || 0, duration || 30);
+    this.evacAdrenaline = true;
+    this.adrenalineArmed = false;
+    this.adrenalineSprintTime = 0;
+    this.windedTimer = 0;
+    this.stamina = 100;
+    this.exhausted = false;
+    return true;
+  };
+
   Player.prototype.startWinded = function () {
-    if (!this.adrenalineArmed) return;
+    if (!this.adrenalineArmed || this.evacAdrenaline) return;
     this.adrenalineArmed = false;
     this.adrenalineSprintTime = 0;
     this.adrenaline = 0;
@@ -265,6 +277,7 @@
     this.ladderCooldown = Math.max(0, (this.ladderCooldown || 0) - dt);
     this.ziplineCooldown = Math.max(0, (this.ziplineCooldown || 0) - dt);
     this.adrenaline = Math.max(0, (this.adrenaline || 0) - dt);
+    if (this.adrenaline <= 0) this.evacAdrenaline = false;
     this.adrenalineCooldown = Math.max(0, (this.adrenalineCooldown || 0) - dt);
     this.windedTimer = Math.max(0, (this.windedTimer || 0) - dt);
     this.trapSlowTimer = Math.max(0, (this.trapSlowTimer || 0) - dt);
@@ -553,10 +566,14 @@
         this.windedTimer = 0;
         this.panting = 0;
       } else if (sprinting) {
-        const Vst = LO.ver ? LO.ver() : { staminaBuff: true };
-        const baseDrain = Vst.staminaBuff ? 10.5 : 21;
-        this.stamina -= (this.adrenaline > 0 ? 4.5 : baseDrain) * dt;
-        if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; this.panting = 1; }
+        if (this.evacAdrenaline && this.adrenaline > 0) {
+          this.stamina = 100;
+        } else {
+          const Vst = LO.ver ? LO.ver() : { staminaBuff: true };
+          const baseDrain = Vst.staminaBuff ? 10.5 : 21;
+          this.stamina -= (this.adrenaline > 0 ? 4.5 : baseDrain) * dt;
+          if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; this.panting = 1; }
+        }
       } else {
         this.stamina = Math.min(100, this.stamina + (moving ? 9 : 15) * windedMult * dt);
       }

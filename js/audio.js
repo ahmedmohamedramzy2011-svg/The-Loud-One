@@ -3140,9 +3140,9 @@
   };
 
   let evacAlarmTimer = null;
-  let evacLastLeft = 120;
+  let evacLastLeft = 30;
   A.setEvacAlarm = function (active, timeLeft) {
-    evacLastLeft = timeLeft !== undefined ? timeLeft : 120;
+    evacLastLeft = timeLeft !== undefined ? timeLeft : 30;
     if (!active || !ctx) {
       if (evacAlarmTimer) { clearInterval(evacAlarmTimer); evacAlarmTimer = null; }
       return;
@@ -3151,7 +3151,7 @@
     const fire = () => {
       if (!ctx || A.still) return;
       const t = ctx.currentTime;
-      const urgent = evacLastLeft < 28 ? 1 : 0;
+      const urgent = evacLastLeft < 12 ? 1 : 0;
       const dur = urgent ? 0.26 : 0.42;
       const o1 = ctx.createOscillator(); o1.type = 'sawtooth';
       o1.frequency.setValueAtTime(urgent ? 720 : 590, t);

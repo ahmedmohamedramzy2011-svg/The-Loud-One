@@ -1363,7 +1363,7 @@
       case 'm-upload-finish': {
         if (!ensurePlayContext() || !H.startTowerUpload) return;
         H.startTowerUpload(true);
-        setStatus('Upload finished -> 120s BERSERK Evacuation started (blackout + white car active)!');
+        setStatus('Upload finished -> 30s BERSERK Evacuation started (Adrenaline + blackout + white car active)!');
         break;
       }
       case 'm-evac-set10':
@@ -1371,10 +1371,11 @@
         H.setEvacTimer(10);
         setStatus('Evacuation timer set to 10.0s!');
         break;
+      case 'm-evac-set30':
       case 'm-evac-set120':
         if (!ensurePlayContext() || !H.setEvacTimer) return;
-        H.setEvacTimer(120);
-        setStatus('Evacuation timer reset to 120.0s.');
+        H.setEvacTimer(30);
+        setStatus('Evacuation timer reset to 30.0s.');
         break;
       case 'm-evac-freeze': {
         if (!ensurePlayContext() || !H.toggleEvacFreeze) return;
@@ -1929,7 +1930,7 @@
       mh.className = 'adm-card-title';
       mh.textContent = ms
         ? `v2.9.0 MISSION LOOP — ${String(ms.phase).toUpperCase()} · GEN ${ms.gensCount}/3 · FUEL ${ms.fuelCans}/3 · EVAC ${Math.ceil(ms.evacTimer)}s`
-        : 'v2.9.0 MISSION LOOP (POWER · CELL TOWER · 120s EVACUATION)';
+        : 'v2.9.0 MISSION LOOP (POWER · CELL TOWER · 30s EVACUATION)';
       const mGrid = document.createElement('div');
       mGrid.className = 'adm-grid';
       mGrid.append(
@@ -1943,7 +1944,7 @@
         btn('Start 50s Uplink Now', 'm-upload-start', null, 'danger'),
         btn('Skip Upload -> Berserk Evac!', 'm-upload-finish', null, 'danger'),
         btn('Evac Timer -> 10s', 'm-evac-set10', null, 'danger'),
-        btn('Evac Timer -> 120s', 'm-evac-set120'),
+        btn('Evac Timer -> 30s', 'm-evac-set30'),
         btn(ms && ms.evacFrozen ? 'Unfreeze Evac Clock' : 'Freeze Evac Clock', 'm-evac-freeze'),
         btn(ms && ms.evacCarActive ? 'Hide White Evac Car' : 'Spawn White Evac Car', 'm-evac-car', null, 'primary'),
         btn('TP White Evac Car', 'm-tp-evac-car'),

@@ -43,10 +43,13 @@
 
 
   function size() {
-    cv.width = Math.max(320, Math.round(window.innerWidth));
-    cv.height = Math.max(180, Math.round(window.innerHeight));
-    noise.width = Math.max(160, Math.round(cv.width / 4));
-    noise.height = Math.max(90, Math.round(cv.height / 4));
+    const iw = Math.max(320, window.innerWidth || 960);
+    const ih = Math.max(180, window.innerHeight || 540);
+    const sc = Math.min(1, 960 / iw, 540 / ih);
+    cv.width = Math.max(320, Math.round(iw * sc));
+    cv.height = Math.max(180, Math.round(ih * sc));
+    noise.width = Math.max(160, Math.round(cv.width / 3));
+    noise.height = Math.max(90, Math.round(cv.height / 3));
     nImg = ng.createImageData(noise.width, noise.height);
     _edgeGrads.w = 0;
   }
@@ -839,10 +842,10 @@
     triggerShockwave(strength, nx, ny) {
       if (phase !== 'none') return;
       const str = Math.max(0.25, Math.min(1.6, Number(strength) || 0.85));
-      if (shockRings.length >= 6) shockRings.shift();
+      if (shockRings.length >= 2) shockRings.shift();
       shockRings.push({
         p: 0,
-        spd: 1.45 + Math.min(0.85, str * 0.42),
+        spd: 1.5 + Math.min(0.85, str * 0.42),
         strength: str,
         nx: (typeof nx === 'number' && Number.isFinite(nx)) ? Math.max(0.05, Math.min(0.95, nx)) : 0.5,
         ny: (typeof ny === 'number' && Number.isFinite(ny)) ? Math.max(0.08, Math.min(0.92, ny)) : 0.48,
@@ -867,6 +870,7 @@
       berserkDrawn = true;
       const W = cv.width, H = cv.height;
       const maxR = Math.hypot(W, H) * 0.72;
+      const resScale = W / Math.max(1, window.innerWidth || W);
       const tt = time || 0;
       g.clearRect(0, 0, W, H);
 
@@ -889,62 +893,46 @@
       }
 
       // Analog horizontal chromatic tear strips during high intensity / blasts
-      const tearCount = Math.floor(edgeAmp * 6 + sw * 4);
+      const tearCount = Math.min(4, Math.floor(edgeAmp * 3 + sw * 2.5));
       for (let i = 0; i < tearCount; i++) {
         if (Math.sin(tt * 31 + i * 7.3) < 0.25 && sw < 0.35) continue;
         const sy = ((Math.sin(tt * 19.7 + i * 11.1) * 0.5 + 0.5) * H) | 0;
-        const sh = 2 + (i % 3) * 2;
-        const shift = (Math.sin(tt * 43 + i * 5.9) * (6 + sw * 18));
+        const sh = Math.max(1, (2 + (i % 3) * 2) * resScale);
+        const shift = (Math.sin(tt * 43 + i * 5.9) * (6 + sw * 14)) * resScale;
         g.fillStyle = i % 2 === 0
           ? `rgba(255, 28, 24, ${0.14 + edgeAmp * 0.16})`
           : `rgba(38, 245, 255, ${0.12 + edgeAmp * 0.14})`;
         g.fillRect(Math.max(0, shift), sy, W - Math.abs(shift), sh);
       }
 
-      // Expanding RGB-split radial shockwave ripples
+      // Expanding RGB-split radial shockwave ripples (source-over/lighter without full-screen gradients)
       for (let i = 0; i < shockRings.length; i++) {
         const ring = shockRings[i];
         const p = ring.p;
         const fade = Math.pow(1 - p, 1.35) * Math.min(1.2, ring.strength);
         const cx = ring.nx * W;
         const cy = ring.ny * H;
-        const rad = 18 + Math.pow(p, 0.78) * maxR;
-        const splitPx = (6 + ring.strength * 14) * (1 - p * 0.45);
-        const lw = Math.max(1.5, (14 * (1 - p) + 2) * ring.strength);
+        const rad = (18 * resScale) + Math.pow(p, 0.78) * maxR;
+        const splitPx = ((6 + ring.strength * 14) * (1 - p * 0.45)) * resScale;
+        const lw = Math.max(1.2, ((14 * (1 - p) + 2) * ring.strength) * resScale);
 
-        if (p < 0.16) {
-          const flash = (1 - p / 0.16) * 0.22 * ring.strength;
-          const rg = g.createRadialGradient(cx, cy, rad * 0.2, cx, cy, rad * 1.4);
-          rg.addColorStop(0, `rgba(255, 245, 235, ${flash})`);
-          rg.addColorStop(0.55, `rgba(255, 48, 32, ${flash * 0.65})`);
-          rg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-          g.fillStyle = rg;
-          g.fillRect(0, 0, W, H);
-        }
-
-        g.save();
-        g.globalCompositeOperation = 'screen';
-        // Red wavefront (outer displaced)
-        g.strokeStyle = `rgba(255, 32, 32, ${Math.min(0.95, 0.78 * fade)})`;
+        g.strokeStyle = `rgba(255, 32, 32, ${Math.min(0.9, 0.75 * fade)})`;
         g.lineWidth = lw;
         g.beginPath();
         g.arc(cx - splitPx * 0.45, cy, rad + splitPx * 0.6, 0, Math.PI * 2);
         g.stroke();
 
-        // Cyan/blue wavefront (inner displaced)
-        g.strokeStyle = `rgba(36, 240, 255, ${Math.min(0.9, 0.72 * fade)})`;
+        g.strokeStyle = `rgba(36, 240, 255, ${Math.min(0.85, 0.7 * fade)})`;
         g.lineWidth = lw * 0.88;
         g.beginPath();
-        g.arc(cx + splitPx * 0.45, cy, Math.max(4, rad - splitPx * 0.55), 0, Math.PI * 2);
+        g.arc(cx + splitPx * 0.45, cy, Math.max(3, rad - splitPx * 0.55), 0, Math.PI * 2);
         g.stroke();
 
-        // Crisp pressure crest
-        g.strokeStyle = `rgba(255, 245, 235, ${Math.min(0.85, 0.58 * fade)})`;
-        g.lineWidth = Math.max(1.2, lw * 0.42);
+        g.strokeStyle = `rgba(255, 245, 235, ${Math.min(0.8, 0.55 * fade)})`;
+        g.lineWidth = Math.max(1.0, lw * 0.42);
         g.beginPath();
         g.arc(cx, cy, rad, 0, Math.PI * 2);
         g.stroke();
-        g.restore();
       }
     },
     stopBerserkFX() {

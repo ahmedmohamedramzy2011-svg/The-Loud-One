@@ -4422,6 +4422,7 @@
     const _debrisGeo = new THREE.BoxGeometry(1, 1, 1);
     W.smashBuilding = function (b, impactPos, dir, opts) {
       const forceAll = !!(opts && opts.forceAll);
+      const skipSync = !!(opts && opts.skipSync);
       const guardMap = !!(b && b.hasMap && W.wallMap && !W.wallMap.taken);
       if (!b || b.smashed || (!forceAll && (b.hasEvidence || guardMap))) return false;
       b.smashed = true;
@@ -4441,7 +4442,6 @@
         const slabGeo = worldUV(new THREE.BoxGeometry(w, 0.3, d), w, 0.3, d, 4);
         const slab = new THREE.Mesh(slabGeo, M.concrete);
         slab.position.set(cx, 0.15, cz);
-        if (shadows) { slab.receiveShadow = true; }
         dg.add(slab);
 
         // low jagged corner wall stubs (center path kept open for Siren Head / player)
@@ -4456,7 +4456,6 @@
           const cw = cx1 - cx0, cd = cz1 - cz0;
           const wm = new THREE.Mesh(worldUV(new THREE.BoxGeometry(cw, ch, cd), cw, ch, cd, 4), M.brick);
           wm.position.set((cx0 + cx1) / 2, ch / 2, (cz0 + cz1) / 2);
-          if (shadows) { wm.castShadow = true; wm.receiveShadow = true; }
           dg.add(wm);
           b.debrisOccluders.push(wm);
           const col = { minX: cx0, maxX: cx1, minZ: cz0, maxZ: cz1, maxY: ch, minY: 0, disabled: false };
@@ -4465,21 +4464,19 @@
         });
 
         // grounded scattered brick/concrete chunks and fallen timber beams on the slab
-        for (let i = 0; i < 14; i++) {
-          const sx = 0.5 + Math.random() * 1.3, sy = 0.22 + Math.random() * 0.42, sz = 0.5 + Math.random() * 1.2;
+        for (let i = 0; i < 7; i++) {
+          const sx = 0.55 + Math.random() * 1.25, sy = 0.22 + Math.random() * 0.4, sz = 0.55 + Math.random() * 1.15;
           const cm = new THREE.Mesh(_debrisGeo, i % 3 === 0 ? M.brick : M.rubble);
           cm.scale.set(sx, sy, sz);
           cm.position.set(cx + (Math.random() - 0.5) * (w - 2), 0.3 + sy * 0.45, cz + (Math.random() - 0.5) * (d - 2));
           cm.rotation.set((Math.random() - 0.5) * 0.12, Math.random() * Math.PI, (Math.random() - 0.5) * 0.12);
-          if (shadows) { cm.castShadow = true; cm.receiveShadow = true; }
           dg.add(cm);
         }
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < 2; i++) {
           const bm = new THREE.Mesh(_debrisGeo, M.wood);
           bm.scale.set(0.28, 0.24, 3.2 + Math.random() * 2.5);
           bm.position.set(cx + (Math.random() - 0.5) * (w * 0.45), 0.42, cz + (Math.random() - 0.5) * (d * 0.45));
           bm.rotation.y = Math.random() * Math.PI;
-          if (shadows) { bm.castShadow = true; bm.receiveShadow = true; }
           dg.add(bm);
         }
 
@@ -4504,13 +4501,29 @@
         b.debrisGroup.visible = true;
         b.debrisColliders.forEach(c => { c.disabled = false; });
       }
-      W.syncOccluders();
+      if (!skipSync) W.syncOccluders();
 
-      // erupting flying debris parts pushed in Siren Head's travel direction (reusing pooled meshes)
+      // erupting flying debris parts pushed in Siren Head's travel direction (pooled + capped)
+      let nonPersist = 0;
+      for (let i = 0; i < W.flyingDebris.length; i++) if (!W.flyingDebris[i].persistent) nonPersist++;
+      while (nonPersist > 40) {
+        let removed = false;
+        for (let i = 0; i < W.flyingDebris.length; i++) {
+          if (!W.flyingDebris[i].persistent) {
+            releaseDebrisMesh(W.flyingDebris[i].mesh);
+            W.flyingDebris.splice(i, 1);
+            nonPersist--;
+            removed = true;
+            break;
+          }
+        }
+        if (!removed) break;
+      }
       const ox = impactPos ? impactPos.x : b.cx, oz = impactPos ? impactPos.z : b.cz;
       const dx = dir ? dir.x : 0, dz = dir ? dir.z : 1;
       const mats = [M.brick, M.rubble, M.wood, M.trim];
-      for (let i = 0; i < 20; i++) {
+      const spawnCount = Math.min(8, Math.max(0, 48 - nonPersist));
+      for (let i = 0; i < spawnCount; i++) {
         const sx = 0.28 + Math.random() * 0.65, sy = 0.18 + Math.random() * 0.4, sz = 0.28 + Math.random() * 0.9;
         const m = acquireDebrisMesh(_debrisGeo, mats[i % mats.length]);
         m.scale.set(sx, sy, sz);
@@ -4526,7 +4539,7 @@
           ry: (Math.random() - 0.5) * 10,
           rz: (Math.random() - 0.5) * 10,
           settled: false,
-          life: 9.0,
+          life: 4.2,
         });
       }
       return true;
@@ -4536,6 +4549,7 @@
       const r2 = radius * radius;
       let count = 0;
       const forceAll = !!(opts && opts.forceAll);
+      const batchOpts = { forceAll, skipSync: true };
       for (let i = 0; i < W.buildings.length; i++) {
         const b = W.buildings[i];
         if (b.smashed) continue;
@@ -4545,9 +4559,10 @@
         const nz = Math.max(b.minZ, Math.min(z, b.maxZ));
         const dx = x - nx, dz = z - nz;
         if (dx * dx + dz * dz <= r2) {
-          if (W.smashBuilding(b, { x: nx, z: nz }, dir, opts)) count++;
+          if (W.smashBuilding(b, { x: nx, z: nz }, dir, batchOpts)) count++;
         }
       }
+      if (count > 0 && !(opts && opts.skipSync)) W.syncOccluders();
       return count;
     };
 
@@ -4943,13 +4958,13 @@
       } else if (mode === 'berserk') {
         W.powerBlackout = 'berserk';
         W.blackoutT = 0;
-        W.blackoutEnd = 4.0;
+        W.blackoutEnd = 3.0;
         W.blackoutSparkCd = 0;
         W._lampsDeadSynced = false;
         for (let i = 0; i < W.flickers.length; i++) W.flickers[i].t = 0.02 + rand() * 0.08;
       } else {
         W.powerBlackout = 'dead';
-        W.blackoutT = W.blackoutEnd || 4.0;
+        W.blackoutT = W.blackoutEnd || 3.0;
         W._lampsDeadSynced = true;
         for (let i = 0; i < W.flickers.length; i++) {
           const f = W.flickers[i];

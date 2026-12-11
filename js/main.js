@@ -86,7 +86,7 @@
   let waterTowerMorseTimer = 0;
   let corkboardStalked = false;
 
-  // Extended v2.9.0 Mission Loop (Generators -> Cell Tower 50s Uplink -> 120s Berserk Evacuation)
+  // Extended v2.9.0 Mission Loop (Generators -> Cell Tower 50s Uplink -> 30s Adrenaline Berserk Evacuation)
   const mission = {
     phase: 'gather', // 'gather' | 'uploading' | 'evacuate'
     gensMask: 0,
@@ -95,7 +95,7 @@
     uploadBeepCd: 0,
     towerNoiseCd: 0,
     shockPulseCd: 0,
-    evacTimer: 120,
+    evacTimer: 30,
     evacFrozen: false,
     berserkT: 0,
   };
@@ -129,7 +129,7 @@
       return;
     }
     const evacActive = !!(V().extendedMission && mission.phase === 'evacuate');
-    const evacFrac = evacActive ? Math.max(0, Math.min(1, 1 - mission.evacTimer / 120)) : 0;
+    const evacFrac = evacActive ? Math.max(0, Math.min(1, 1 - mission.evacTimer / 30)) : 0;
     const evacBase = evacActive ? (0.45 + 0.55 * evacFrac) : 0;
     const refPos = (state === 'spectate' || !player) ? (camera ? camera.position : null) : player.pos;
     const dSir = (siren && siren.pos && refPos) ? Math.hypot(siren.pos.x - refPos.x, siren.pos.z - refPos.z) : 999;
@@ -188,7 +188,10 @@
   function stopMissionAudioAndOverlays() {
     document.body.classList.remove('berserk-evac');
     clearBerserkChroma();
-    if (player) player.shockwave = 0;
+    if (player) {
+      player.shockwave = 0;
+      if (player.evacAdrenaline) { player.evacAdrenaline = false; player.adrenaline = 0; }
+    }
     const up = $('upload-panel'); if (up) up.classList.remove('show');
     const eb = $('evac-banner'); if (eb) eb.classList.remove('show');
     const om = $('obj-mission'); if (om) om.classList.remove('show');
@@ -203,7 +206,7 @@
     mission.uploadBeepCd = 0;
     mission.towerNoiseCd = 0;
     mission.shockPulseCd = 0;
-    mission.evacTimer = 120;
+    mission.evacTimer = 30;
     mission.evacFrozen = false;
     mission.berserkT = 0;
     stopMissionAudioAndOverlays();
@@ -272,7 +275,7 @@
     const already = mission.phase === 'evacuate';
     mission.phase = 'evacuate';
     mission.uploadProgress = mission.uploadDuration;
-    if (!already) mission.evacTimer = 120;
+    if (!already) mission.evacTimer = 30;
     if (A.setUploadAlarm) A.setUploadAlarm(false);
     if (A.setEvacAlarm) A.setEvacAlarm(true, mission.evacTimer);
     if (world) {
@@ -284,13 +287,17 @@
     if (player) {
       player.noSilent = true;
       player.exposure = 0;
+      if ((!already || !player.evacAdrenaline) && player.triggerEvacAdrenaline) {
+        player.triggerEvacAdrenaline(Math.max(6, mission.evacTimer || 30));
+      }
     }
     document.body.classList.add('berserk-evac');
     if (!already) {
-      mission.shockPulseCd = 0.65;
+      mission.shockPulseCd = 0.75;
+      if (A.adrenaline) A.adrenaline();
       fireBerserkShockwave(1.38, siren ? siren.pos : null);
-      showHint('SIREN HEAD IS BERSERK! Reach the WHITE CAR at the South Gate in 2:00!', 6500);
-      A.say('radio', 'Upload complete! White patrol unit waiting at the South Gate — RUN! Perimeter seals in two minutes!');
+      showHint('ADRENALINE SURGE! Siren Head is Berserk — Reach the WHITE CAR in 30s!', 6000);
+      A.say('radio', 'Upload complete! White patrol unit waiting at the South Gate — RUN! Perimeter seals in thirty seconds!');
     }
     if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync();
   }
@@ -494,7 +501,7 @@
       if (A.setEvacAlarm) A.setEvacAlarm(true, mission.evacTimer);
       mission.shockPulseCd = (mission.shockPulseCd || 0) - dt;
       if (mission.shockPulseCd <= 0) {
-        const urgent = mission.evacTimer <= 30;
+        const urgent = mission.evacTimer <= 10;
         mission.shockPulseCd = urgent ? (1.85 + Math.random() * 0.55) : (3.1 + Math.random() * 0.9);
         const src = (siren && siren.pos) ? siren.pos : null;
         const dSir = (src && player && player.pos) ? Math.hypot(src.x - player.pos.x, src.z - player.pos.z) : 50;
@@ -2223,8 +2230,8 @@
       const refPos = state === 'spectate' ? camera.position : player.pos;
       const d = Math.hypot(p.x - refPos.x, p.z - refPos.z);
       if (d < 80 && state === 'play') player.shake = Math.max(player.shake, Math.pow(1 - d / 80, 1.4) * 0.95);
-      if ((siren.berserk || (V().extendedMission && mission.phase === 'evacuate')) && d < 85) {
-        fireBerserkShockwave(Math.pow(1 - d / 85, 1.25) * 0.82, p);
+      if ((siren.berserk || (V().extendedMission && mission.phase === 'evacuate')) && d < 65 && (player.shockwave || 0) < 0.35) {
+        fireBerserkShockwave(Math.pow(1 - d / 65, 1.25) * 0.72, p);
       }
     };
     siren.onSmash = (b, pos, isBerserkRadius) => {
@@ -4239,6 +4246,7 @@
     dieT = 0;
     player.alive = false;
     player.onZipline = null;
+    player.evacAdrenaline = false;
     player.adrenaline = 0;
     player.enabled = false;
     player.flashOn = false;
@@ -4262,6 +4270,7 @@
   function onCaught() {
     unlockEntityDossier('siren');
     clearGlitch();
+    clearBerserkChroma();
     clearFlashStrobe();
     clearFallFx();
     if (sneaky && sneaky.attacking) sneaky.vanish(player, false);
@@ -4276,6 +4285,8 @@
     closeChat(false);
     dieT = 0;
     player.alive = false;
+    player.onZipline = null;
+    player.evacAdrenaline = false;
     player.adrenaline = 0;
     player.enabled = false;
     player.flashOn = false;
