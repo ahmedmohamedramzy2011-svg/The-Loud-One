@@ -47,7 +47,7 @@
     const W = {
       root: new THREE.Group(),
       colliders: [], occluders: [], baseOccluders: [], hideSpots: [], pickups: [], evidence: [],
-      interiors: [], walkSurfaces: [], flickers: [], interiorLamps: [], interiorPool: [], animated: [], STREETS, HALF,
+      interiors: [], walkSurfaces: [], flickers: [], streetLampPool: [], interiorLamps: [], interiorPool: [], animated: [], STREETS, HALF,
       enterables: [], closedFronts: [], openLots: [], fixedEvidence: [],
       evColliders: [], evOccluders: [], buildings: [], flyingDebris: [],
       debrisGroup: new THREE.Group(),
@@ -58,6 +58,7 @@
       lookout: null,
       ladders: [],
       generators: [],
+      generatorLight: null,
       fuelCans: [],
       cellTower: null,
       evacCar: null,
@@ -65,6 +66,7 @@
       blackoutT: 0,
       blackoutEnd: 4.0,
       blackoutSparkCd: 0,
+      _lampsDeadSynced: false,
       _gridVersion: 0,
     };
     W.root.add(W.debrisGroup);
@@ -105,6 +107,9 @@
       return false;
     }
     reserveBox(-5.8, 3.6, -HALF + 0.5, -HALF + 9.5, 'spawn');
+    if (!LO.ver || LO.ver().extendedMission) {
+      reserveBox(102.0, 106.0, -80.2, -75.8, 'zipline');
+    }
 
     // ---------- materials ----------
     function mat(o) {
@@ -707,21 +712,27 @@
       collider(x - 0.2, x + 0.2, z - 0.2, z + 0.2, 7);
       if (state === 'flicker' || state === 'on') {
         const wp = new THREE.Vector3(0, 6.6, 1.8).applyEuler(g.rotation).add(g.position);
-        const light = new THREE.PointLight(0xffc98a, 0, 26, 1.6);
-        light.position.copy(wp); W.root.add(light);
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,210,150,0.6)'), depthWrite: false, transparent: true }));
         glow.scale.set(3, 3, 1); glow.position.copy(wp); W.root.add(glow);
-        head.userData.keepDynamic = true; light.userData.keepDynamic = true; glow.userData.keepDynamic = true;
-        W.flickers.push({ light, head, glow, base: 1.4, mode: state, normalMode: state, t: rand() * 10, on: true, x, z });
+        head.userData.keepDynamic = true; glow.userData.keepDynamic = true;
+        W.flickers.push({ wp, light: null, head, glow, base: 1.4, intensity: 1.4, mode: state, normalMode: state, t: rand() * 10, on: true, x: wp.x, z: wp.z, distSq: 9e9 });
       }
     }
 
-    // ---------- interior dying-bulb ceiling fixtures & fixed 3-light pool ----------
+    // ---------- fixed 4-light streetlamp pool (saves ~14-16 active PointLights in shaders) ----------
+    for (let si = 0; si < 4; si++) {
+      const sLight = new THREE.PointLight(0xffc98a, 0, 26, 1.6);
+      sLight.userData.keepDynamic = true;
+      W.root.add(sLight);
+      W.streetLampPool.push(sLight);
+    }
+
+    // ---------- interior dying-bulb ceiling fixtures & fixed 2-light pool ----------
     const _bulbTungstenGeo = new THREE.SphereGeometry(0.088, 8, 6);
     const _bulbFluoroGeo = new THREE.SphereGeometry(0.115, 8, 6);
     const _intTungstenGlowTex = glowTex('rgba(255,196,122,0.58)');
     const _intFluoroGlowTex = glowTex('rgba(206,238,205,0.52)');
-    for (let pi = 0; pi < 3; pi++) {
+    for (let pi = 0; pi < 2; pi++) {
       const pLight = new THREE.PointLight(0xffb86c, 0, 13.5, 1.65);
       pLight.userData.keepDynamic = true;
       W.root.add(pLight);
@@ -3436,6 +3447,12 @@
       reserveBox(10, 25, -176, -162, 'hero');
       if (!LO.ver || LO.ver().extendedMission) {
         reserveBox(117.5, 134.5, -34.5, -17.5, 'celltower');
+        for (let zs = 1; zs <= 9; zs++) {
+          const zt = zs / 10;
+          const zx = 123.5 + (104.0 - 123.5) * zt;
+          const zz = -26.0 + (-78.0 - (-26.0)) * zt;
+          if (zx > HALF - 2.5) reserveBox(zx - 2.6, zx + 2.6, zz - 2.6, zz + 2.6, 'zipline');
+        }
       }
 
       // Outskirt buildings beyond the wooden fence: full town-styled models spaced with weaving paths between them
@@ -3636,11 +3653,13 @@
           // top steel deck grating + walkSurface
           boxAt(tx - 2.5, tx + 2.5, deckY - 0.16, deckY, tz - 2.5, tz + 2.5, beamMat, { collide: false, occlude: true, tile: 4 });
           walkSurface({ type: 'flat', minX: tx - 2.5, maxX: tx + 2.5, minZ: tz - 2.5, maxZ: tz + 2.5, y: deckY });
-          // top perimeter guardrails (North side leaves ladder portal x: 125.1..126.9 open)
+          // top perimeter guardrails (North side leaves ladder portal x: 125.1..126.9 open; West side leaves zipline bay z: -26.85..-25.15 open)
           boxAt(tx - 2.52, tx + 2.52, deckY + 1.0, deckY + 1.08, tz + 2.42, tz + 2.54, beamMat, { collide: true, minY: deckY });
           boxAt(tx - 2.52, tx + 2.52, deckY + 0.50, deckY + 0.56, tz + 2.44, tz + 2.52, beamMat, { collide: false });
-          boxAt(tx - 2.54, tx - 2.42, deckY + 1.0, deckY + 1.08, tz - 2.5, tz + 2.5, beamMat, { collide: true, minY: deckY });
-          boxAt(tx - 2.52, tx - 2.44, deckY + 0.50, deckY + 0.56, tz - 2.5, tz + 2.5, beamMat, { collide: false });
+          boxAt(tx - 2.54, tx - 2.42, deckY + 1.0, deckY + 1.08, tz - 2.5, tz - 0.85, beamMat, { collide: true, minY: deckY });
+          boxAt(tx - 2.52, tx - 2.44, deckY + 0.50, deckY + 0.56, tz - 2.5, tz - 0.85, beamMat, { collide: false });
+          boxAt(tx - 2.54, tx - 2.42, deckY + 1.0, deckY + 1.08, tz + 0.85, tz + 2.5, beamMat, { collide: true, minY: deckY });
+          boxAt(tx - 2.52, tx - 2.44, deckY + 0.50, deckY + 0.56, tz + 0.85, tz + 2.5, beamMat, { collide: false });
           boxAt(tx + 2.42, tx + 2.54, deckY + 1.0, deckY + 1.08, tz - 2.5, tz + 2.5, beamMat, { collide: true, minY: deckY });
           boxAt(tx + 2.44, tx + 2.52, deckY + 0.50, deckY + 0.56, tz - 2.5, tz + 2.5, beamMat, { collide: false });
           boxAt(tx - 2.52, tx - 0.90, deckY + 1.0, deckY + 1.08, tz - 2.54, tz - 2.42, beamMat, { collide: true, minY: deckY });
@@ -3667,10 +3686,11 @@
           ledMesh.position.set(tx + 0.42, deckY + 1.26, tz + 1.24);
           ledMesh.userData.keepDynamic = true;
           W.root.add(ledMesh);
-          const consoleLight = new THREE.PointLight(0xff2b2b, 0.7, 7, 1.5);
-          consoleLight.position.set(tx, deckY + 1.55, tz + 1.05);
-          consoleLight.userData.keepDynamic = true;
-          W.root.add(consoleLight);
+          const consoleGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,255,255,0.65)'), color: 0xff2b2b, depthWrite: false, transparent: true, opacity: 0.48 }));
+          consoleGlow.scale.set(1.6, 1.1, 1);
+          consoleGlow.position.set(tx, deckY + 1.05, tz + 1.08);
+          consoleGlow.userData.keepDynamic = true;
+          W.root.add(consoleGlow);
           // tower peak red aviation beacon
           const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff241a });
           const beaconOrb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), beaconMat);
@@ -3687,6 +3707,51 @@
           beaconGlow.userData.keepDynamic = true;
           W.root.add(beaconGlow);
 
+          // Silent Escape Zipline (West tower deck anchor -> 5th Ave street landing stanchion)
+          const zipStartAnchor = new THREE.Vector3(tx - 2.55, deckY + 2.18, tz);
+          const zipEndX = 104.0, zipEndZ = -78.0;
+          const zipEndAnchor = new THREE.Vector3(zipEndX, 2.35, zipEndZ);
+          const zipDx = zipEndX - zipStartAnchor.x, zipDz = zipEndZ - zipStartAnchor.z;
+          const zipLenH = Math.hypot(zipDx, zipDz) || 1;
+          const zipUx = zipDx / zipLenH, zipUz = zipDz / zipLenH;
+          const zipYaw = Math.atan2(-zipUx, -zipUz);
+          // Deck anchor A-frame pylon + indicator beacon
+          decoBox(beamMat, 0.14, 2.28, 0.14, tx - 2.48, deckY + 1.14, tz - 0.72);
+          decoBox(beamMat, 0.14, 2.28, 0.14, tx - 2.48, deckY + 1.14, tz + 0.72);
+          decoBox(beamMat, 0.16, 0.14, 1.62, tx - 2.48, deckY + 2.22, tz);
+          decoStrut(steelMat, tx - 1.9, deckY + 0.08, tz - 0.72, tx - 2.48, deckY + 2.15, tz - 0.72, 0.07, 0.07);
+          decoStrut(steelMat, tx - 1.9, deckY + 0.08, tz + 0.72, tx - 2.48, deckY + 2.15, tz + 0.72, 0.07, 0.07);
+          const zipLamp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.18), new THREE.MeshBasicMaterial({ color: 0x52f2ff }));
+          zipLamp.position.set(tx - 2.48, deckY + 2.36, tz);
+          zipLamp.userData.keepDynamic = true;
+          W.root.add(zipLamp);
+          const zipLampGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(82,242,255,0.75)'), depthWrite: false, transparent: true }));
+          zipLampGlow.scale.set(1.5, 1.5, 1);
+          zipLampGlow.position.copy(zipLamp.position);
+          zipLampGlow.userData.keepDynamic = true;
+          W.root.add(zipLampGlow);
+          // Landing steel stanchion on 5th Ave
+          box(0.84, 0.24, 0.84, M.concrete, zipEndX, 0.12, zipEndZ, { collide: false, cast: false });
+          box(0.24, 2.45, 0.24, beamMat, zipEndX, 1.225, zipEndZ, { collide: false });
+          collider(zipEndX - 0.36, zipEndX + 0.36, zipEndZ - 0.36, zipEndZ + 0.36, 2.5, 0);
+          decoBox(M.amberBeacon, 0.18, 0.10, 0.18, zipEndX, 2.50, zipEndZ);
+          // Taut steel cable spanning tower deck to street stanchion
+          decoStrut(M.iron, zipStartAnchor.x, zipStartAnchor.y, zipStartAnchor.z, zipEndAnchor.x, zipEndAnchor.y, zipEndAnchor.z, 0.028, 0.028);
+          // Pulley trolley & hanging crossbar handle
+          const trolley = new THREE.Group();
+          trolley.userData.keepDynamic = true;
+          const tBlock = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.16, 0.34), mat({ color: 0xc99c2c, roughness: 0.4, metalness: 0.55 }));
+          tBlock.position.set(0, 0, 0);
+          const tStem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.36, 6), beamMat);
+          tStem.position.set(0, -0.22, 0);
+          const tBar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.64, 6), M.pole);
+          tBar.rotation.z = Math.PI / 2;
+          tBar.position.set(0, -0.40, 0);
+          trolley.add(tBlock, tStem, tBar);
+          trolley.rotation.y = zipYaw;
+          trolley.position.copy(zipStartAnchor);
+          W.root.add(trolley);
+
           W.ladders.push({
             x: tx, z: ladZ, climbZ: ladZ - 0.48,
             bottomY: 0, topY: deckY + 0.05, radius: 1.85,
@@ -3698,30 +3763,45 @@
             deckY,
             consolePos: new THREE.Vector3(tx, deckY + 1.0, tz + 1.25),
             beaconMat, beaconLight, beaconGlow,
-            consoleScreenMat: scrMat, consoleLedMat: ledMat, consoleLight,
+            consoleScreenMat: scrMat, consoleLedMat: ledMat, consoleGlow,
+            zipline: {
+              mountPos: new THREE.Vector3(tx - 2.15, deckY, tz),
+              startPos: new THREE.Vector3(zipStartAnchor.x, deckY + 0.25, zipStartAnchor.z),
+              endPos: new THREE.Vector3(zipEndX - zipUx * 1.55, 0, zipEndZ - zipUz * 1.55),
+              anchorStart: zipStartAnchor,
+              anchorEnd: zipEndAnchor,
+              yaw: zipYaw,
+              duration: 2.9,
+              interactRadius: 2.55,
+              trolley,
+              setTrolleyFrac(u) {
+                const t = Math.max(0, Math.min(1, u || 0));
+                trolley.position.lerpVectors(zipStartAnchor, zipEndAnchor, t);
+              },
+            },
             state: 'locked',
             setTerminalState(st) {
               this.state = st;
               if (st === 'ready') {
                 scrMat.color.setHex(0x165e3a);
                 ledMat.color.setHex(0x38ff8c);
-                consoleLight.color.setHex(0x38ff8c);
-                consoleLight.intensity = 1.4;
+                consoleGlow.material.color.setHex(0x38ff8c);
+                consoleGlow.material.opacity = 0.72;
               } else if (st === 'uploading') {
                 scrMat.color.setHex(0x1a7fa8);
                 ledMat.color.setHex(0x4be3ff);
-                consoleLight.color.setHex(0x4be3ff);
-                consoleLight.intensity = 1.9;
+                consoleGlow.material.color.setHex(0x4be3ff);
+                consoleGlow.material.opacity = 0.85;
               } else if (st === 'done') {
                 scrMat.color.setHex(0x3aff9c);
                 ledMat.color.setHex(0xffffff);
-                consoleLight.color.setHex(0x3aff9c);
-                consoleLight.intensity = 2.1;
+                consoleGlow.material.color.setHex(0x3aff9c);
+                consoleGlow.material.opacity = 0.9;
               } else {
                 scrMat.color.setHex(0x3b1212);
                 ledMat.color.setHex(0xff2b2b);
-                consoleLight.color.setHex(0xff2b2b);
-                consoleLight.intensity = 0.7;
+                consoleGlow.material.color.setHex(0xff2b2b);
+                consoleGlow.material.opacity = 0.45;
               }
             },
           };
@@ -3733,6 +3813,9 @@
           const genEngMat = mat({ color: 0x26292d, roughness: 0.65, metalness: 0.5 });
           const genGlowOff = glowTex('rgba(255,60,40,0.65)');
           const genGlowOn = glowTex('rgba(70,255,140,0.85)');
+          W.generatorLight = new THREE.PointLight(0xff3020, 0, 12, 1.6);
+          W.generatorLight.userData.keepDynamic = true;
+          W.root.add(W.generatorLight);
           const genSites = [
             { label: 'NW Utility Generator', x: -62, z: 62, ry: 0 },
             { label: 'NE Alley Generator', x: 62, z: 62, ry: Math.PI },
@@ -3772,26 +3855,24 @@
             beacon.position.set(0.65, 2.28, 0.25); gg.add(beacon);
             const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: genGlowOff, depthWrite: false, transparent: true }));
             glow.scale.set(2.0, 2.0, 1); glow.position.set(0.65, 2.28, 0.25); gg.add(glow);
-            const light = new THREE.PointLight(0xff3020, 0.9, 11, 1.6);
-            light.position.set(0.65, 2.35, 0.25); gg.add(light);
             gg.position.set(gx, 0, gz); gg.rotation.y = gry;
             if (shadows) gg.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
             W.root.add(gg);
+            const lightPos = new THREE.Vector3(0.65, 2.35, 0.25).applyAxisAngle(new THREE.Vector3(0, 1, 0), gry).add(gg.position);
             const [cx0, cx1, cz0, cz1] = rotBoxExtents(gx, gz, 2.05, 1.25, gry);
             collider(cx0, cx1, cz0, cz1, 1.6, 0);
             W.generators.push({
-              idx, label: site.label, pos: new THREE.Vector3(gx, 0, gz),
-              active: false, group: gg, eng, ledMat, beacon, glow, light,
+              idx, label: site.label, pos: new THREE.Vector3(gx, 0, gz), lightPos,
+              active: false, group: gg, eng, ledMat, beacon, glow,
+              intensity: 0.9,
               glowOff: genGlowOff, glowOn: genGlowOn,
               setActive(on) {
                 this.active = !!on;
                 if (this.active) {
                   ledMat.color.setHex(0x3cff88);
-                  light.color.setHex(0x3cff88);
                   glow.material.map = genGlowOn;
                 } else {
                   ledMat.color.setHex(0xff2b2b);
-                  light.color.setHex(0xff3020);
                   glow.material.map = genGlowOff;
                 }
               },
@@ -3861,12 +3942,9 @@
             edges.position.set(px, py, pz);
             hlGroup.add(edges);
           });
-          const haloLight = new THREE.PointLight(0xffffff, 2.8, 30, 1.3);
+          const haloLight = new THREE.PointLight(0xffffff, 3.2, 34, 1.3);
           haloLight.position.set(0, 2.2, 0);
           hlGroup.add(haloLight);
-          const headBeam = new THREE.PointLight(0xfff6dd, 2.0, 24, 1.4);
-          headBeam.position.set(0, 0.9, 3.2);
-          hlGroup.add(headBeam);
           evacGroup.add(hlGroup);
           evacGroup.visible = false;
           const evacCol = collider(ex - 1.25, ex + 1.25, ez - 2.35, ez + 2.35, 1.75, 0);
@@ -4851,12 +4929,14 @@
       if (!mode || mode === 'normal') {
         W.powerBlackout = false;
         W.blackoutT = 0;
+        W._lampsDeadSynced = false;
         for (let i = 0; i < W.flickers.length; i++) {
           const f = W.flickers[i];
           f.mode = f.normalMode || f.mode;
           f.on = f.mode !== 'off' && f.mode !== 'bent';
           f.t = rand() * 0.5;
-          if (f.light) f.light.intensity = f.on ? f.base : 0;
+          f.intensity = f.on ? f.base : 0;
+          if (f.light) f.light.intensity = f.intensity;
           if (f.head) f.head.material = f.on ? M.lampOn : M.lampOff;
           if (f.glow) f.glow.visible = f.on;
         }
@@ -4865,17 +4945,23 @@
         W.blackoutT = 0;
         W.blackoutEnd = 4.0;
         W.blackoutSparkCd = 0;
+        W._lampsDeadSynced = false;
         for (let i = 0; i < W.flickers.length; i++) W.flickers[i].t = 0.02 + rand() * 0.08;
       } else {
         W.powerBlackout = 'dead';
         W.blackoutT = W.blackoutEnd || 4.0;
+        W._lampsDeadSynced = true;
         for (let i = 0; i < W.flickers.length; i++) {
           const f = W.flickers[i];
           if (f.mode === 'screen') continue;
           f.on = false;
+          f.intensity = 0;
           if (f.light) f.light.intensity = 0;
           if (f.head) f.head.material = M.lampOff;
           if (f.glow) f.glow.visible = false;
+        }
+        for (let pi = 0; pi < W.streetLampPool.length; pi++) {
+          W.streetLampPool[pi].intensity = 0;
         }
       }
     };
@@ -4905,7 +4991,7 @@
         } else {
           for (let i = 0; i < W.flickers.length; i++) {
             const f = W.flickers[i];
-            if (f.mode === 'screen') { f.light.intensity = f.base * (0.4 + Math.random() * 0.6); continue; }
+            if (f.mode === 'screen') { f.intensity = f.base * (0.4 + Math.random() * 0.6); if (f.light) f.light.intensity = f.intensity; continue; }
             f.t -= dt;
             if (f.t <= 0) {
               const dieBias = frac > 0.55 ? 0.72 : 0.45;
@@ -4919,18 +5005,15 @@
               }
             }
             const surge = f.on ? f.base * (1.2 + rand() * 1.1) : 0;
+            f.intensity = surge;
             if (f.light) f.light.intensity = surge;
             if (f.head) f.head.material = f.on ? M.lampOn : M.lampOff;
             if (f.glow) f.glow.visible = f.on;
           }
         }
       } else if (W.powerBlackout === 'dead') {
-        for (let i = 0; i < W.flickers.length; i++) {
-          const f = W.flickers[i];
-          if (f.mode === 'screen') { f.light.intensity = 0; continue; }
-          if (f.light) f.light.intensity = 0;
-          if (f.head) f.head.material = M.lampOff;
-          if (f.glow) f.glow.visible = false;
+        if (!W._lampsDeadSynced) {
+          W.setStreetlightBlackout('dead');
         }
       } else {
         for (let i = 0; i < W.flickers.length; i++) {
@@ -4939,13 +5022,53 @@
           if (f.mode === 'flicker') {
             if (f.t <= 0) { f.on = !f.on; f.t = f.on ? R(0.05, 1.8) : R(0.03, 0.4); }
             const v = f.on ? f.base : 0;
-            f.light.intensity = v;
+            f.intensity = v;
+            if (f.light) f.light.intensity = v;
             if (f.head) f.head.material = f.on ? M.lampOn : M.lampOff;
             if (f.glow) f.glow.visible = f.on;
           } else if (f.mode === 'screen') {
-            f.light.intensity = f.base * (0.8 + Math.random() * 0.3);
+            f.intensity = f.base * (0.8 + Math.random() * 0.3);
+            if (f.light) f.light.intensity = f.intensity;
           } else {
-            f.light.intensity = f.base;
+            f.intensity = f.base;
+            if (f.light) f.light.intensity = f.base;
+          }
+        }
+      }
+
+      // Assign fixed 4-light streetlamp pool to nearest active lit streetlamps
+      if (W.streetLampPool.length) {
+        if (W.powerBlackout === 'dead') {
+          for (let pi = 0; pi < W.streetLampPool.length; pi++) W.streetLampPool[pi].intensity = 0;
+        } else {
+          const rx = pPos ? pPos.x : 1.2, rz = pPos ? pPos.z : -104;
+          let sl0 = null, sd0 = 9e9, sl1 = null, sd1 = 9e9, sl2 = null, sd2 = 9e9, sl3 = null, sd3 = 9e9;
+          for (let i = 0; i < W.flickers.length; i++) {
+            const f = W.flickers[i];
+            if (f.intensity <= 0.02 || !f.wp) continue;
+            const dx = rx - f.x, dz = rz - f.z;
+            const d2 = dx * dx + dz * dz;
+            if (d2 > 82 * 82 && !noFog) continue;
+            if (d2 < sd0) {
+              sl3 = sl2; sd3 = sd2; sl2 = sl1; sd2 = sd1; sl1 = sl0; sd1 = sd0; sl0 = f; sd0 = d2;
+            } else if (d2 < sd1) {
+              sl3 = sl2; sd3 = sd2; sl2 = sl1; sd2 = sd1; sl1 = f; sd1 = d2;
+            } else if (d2 < sd2) {
+              sl3 = sl2; sd3 = sd2; sl2 = f; sd2 = d2;
+            } else if (d2 < sd3) {
+              sl3 = f; sd3 = d2;
+            }
+          }
+          const topLamps = [sl0, sl1, sl2, sl3];
+          for (let pi = 0; pi < W.streetLampPool.length; pi++) {
+            const pl = W.streetLampPool[pi];
+            const f = topLamps[pi];
+            if (f) {
+              pl.position.copy(f.wp);
+              pl.intensity = f.intensity;
+            } else {
+              pl.intensity = 0;
+            }
           }
         }
       }
@@ -4960,22 +5083,36 @@
         ct.beaconLight.color.setHex(ct.state === 'done' ? 0x3aff9c : 0xff241a);
         ct.beaconLight.intensity = ct.state === 'done' ? 2.2 : (on ? 2.0 : 0.15);
         ct.beaconGlow.visible = on || ct.state === 'done';
-        if (ct.state === 'uploading') {
-          ct.consoleLight.intensity = 1.6 + 0.6 * Math.sin(time * 16);
+        if (ct.state === 'uploading' && ct.consoleGlow) {
+          ct.consoleGlow.material.opacity = 0.6 + 0.35 * Math.sin(time * 16);
         }
       }
       if (W.generators && W.generators.length) {
+        let nearG = null, nearGD2 = 48 * 48;
         for (let i = 0; i < W.generators.length; i++) {
           const g = W.generators[i];
-          if (g.active) {
-            const chug = Math.sin(time * 42 + i * 2.1) * 0.006;
-            g.eng.position.y = 0.56 + Math.abs(chug);
-            g.light.intensity = 1.35 + 0.3 * Math.sin(time * 7 + i);
-            g.glow.visible = true;
+          const gd2 = pPos ? ((pPos.x - g.pos.x) * (pPos.x - g.pos.x) + (pPos.z - g.pos.z) * (pPos.z - g.pos.z)) : 9e9;
+          if (gd2 <= 48 * 48 || noFog) {
+            if (g.active) {
+              const chug = Math.sin(time * 42 + i * 2.1) * 0.006;
+              g.eng.position.y = 0.56 + Math.abs(chug);
+              g.intensity = 1.35 + 0.3 * Math.sin(time * 7 + i);
+              g.glow.visible = true;
+            } else {
+              const blink = Math.sin(time * 3.1 + i * 1.4) > 0.15;
+              g.intensity = blink ? 0.95 : 0.1;
+              g.glow.visible = blink;
+            }
+          }
+          if (pPos && gd2 < nearGD2) { nearGD2 = gd2; nearG = g; }
+        }
+        if (W.generatorLight) {
+          if (nearG) {
+            W.generatorLight.position.copy(nearG.lightPos);
+            W.generatorLight.color.setHex(nearG.active ? 0x3cff88 : 0xff3020);
+            W.generatorLight.intensity = nearG.intensity;
           } else {
-            const blink = Math.sin(time * 3.1 + i * 1.4) > 0.15;
-            g.light.intensity = blink ? 0.95 : 0.1;
-            g.glow.visible = blink;
+            W.generatorLight.intensity = 0;
           }
         }
       }
@@ -4983,6 +5120,10 @@
         for (let i = 0; i < W.fuelCans.length; i++) {
           const c = W.fuelCans[i];
           if (c.taken) continue;
+          if (pPos && !noFog) {
+            const cd2 = (pPos.x - c.pos.x) * (pPos.x - c.pos.x) + (pPos.z - c.pos.z) * (pPos.z - c.pos.z);
+            if (cd2 > 42 * 42) continue;
+          }
           const p = 0.72 + 0.28 * Math.sin(time * 3.6 + i);
           c.glow.scale.set(1.15 * p, 1.15 * p, 1);
         }
@@ -4992,7 +5133,7 @@
         const pulse = 0.5 + 0.5 * Math.sin(time * 6.5);
         ec.shellMat.opacity = 0.72 + 0.26 * pulse;
         ec.edgeMat.opacity = 0.8 + 0.2 * pulse;
-        ec.haloLight.intensity = 2.2 + 1.6 * pulse;
+        ec.haloLight.intensity = 2.6 + 1.6 * pulse;
         if (ec.group.userData && ec.group.userData.red && ec.group.userData.blue) {
           const flip = ((time * 8) | 0) % 2 === 0;
           ec.group.userData.red.material.color.setHex(flip ? 0xff2020 : 0x350808);
@@ -5000,14 +5141,13 @@
         }
       }
 
-      // Interior room dying-bulb animation & 3-light pool assignment
+      // Interior room dying-bulb animation & 2-light pool assignment
       if (W.interiorLamps && W.interiorLamps.length && W.interiorPool && W.interiorPool.length) {
         const ACTIVE_R = 22, ACTIVE_R2 = ACTIVE_R * ACTIVE_R;
         const threats = birdCtx && birdCtx.threats;
         const stillAudio = !!(birdCtx && birdCtx.still);
-        const top0 = { lamp: null, d2: 9e9 };
-        const top1 = { lamp: null, d2: 9e9 };
-        const top2 = { lamp: null, d2: 9e9 };
+        let t0Lamp = null, t0D2 = 9e9;
+        let t1Lamp = null, t1D2 = 9e9;
         for (let i = 0; i < W.interiorLamps.length; i++) {
           const lamp = W.interiorLamps[i];
           if (lamp.soundCd > 0) lamp.soundCd = Math.max(0, lamp.soundCd - dt);
@@ -5116,24 +5256,19 @@
           else lamp.mesh.material = M.lampOff;
 
           if (lamp.level > 0.025) {
-            if (d2 < top0.d2) {
-              top2.lamp = top1.lamp; top2.d2 = top1.d2;
-              top1.lamp = top0.lamp; top1.d2 = top0.d2;
-              top0.lamp = lamp; top0.d2 = d2;
-            } else if (d2 < top1.d2) {
-              top2.lamp = top1.lamp; top2.d2 = top1.d2;
-              top1.lamp = lamp; top1.d2 = d2;
-            } else if (d2 < top2.d2) {
-              top2.lamp = lamp; top2.d2 = d2;
+            if (d2 < t0D2) {
+              t1Lamp = t0Lamp; t1D2 = t0D2;
+              t0Lamp = lamp; t0D2 = d2;
+            } else if (d2 < t1D2) {
+              t1Lamp = lamp; t1D2 = d2;
             }
           }
         }
 
-        const picked = [top0.lamp, top1.lamp, top2.lamp];
         const baseInt = simple ? 1.05 : 1.35;
         for (let pi = 0; pi < W.interiorPool.length; pi++) {
           const slot = W.interiorPool[pi];
-          const lamp = picked[pi];
+          const lamp = pi === 0 ? t0Lamp : t1Lamp;
           if (lamp) {
             const d = Math.sqrt(lamp.distSq);
             const prox = d < 16 ? 1 : Math.max(0, 1 - (d - 16) / (ACTIVE_R - 16));

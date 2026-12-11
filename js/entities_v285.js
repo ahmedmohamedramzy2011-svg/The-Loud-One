@@ -864,6 +864,50 @@ window.LO = window.LO || {};
     return cnt;
   };
 
+  EntitiesV285.prototype.stopAllChases = function (player) {
+    const h = this.hound;
+    if (h && h.state !== 'cooldown') {
+      h.state = 'cooldown';
+      h.scentLeft = 0;
+      h.backtrack = 0;
+      h.timer = Math.max(h.timer || 0, 18);
+      h.group.visible = false;
+    }
+    const m = this.mimic;
+    if (m && m.state !== 'cooldown') {
+      m.state = 'cooldown';
+      m.windowLeft = 0;
+      m.reveal = 0;
+      m.timer = Math.max(m.timer || 0, 20);
+      m.group.visible = false;
+    }
+    const timbers = this.timbers || [];
+    for (let i = 0; i < timbers.length; i++) {
+      const t = timbers[i];
+      if (t.state !== 'dormant') {
+        t.state = 'dormant';
+        t.cooldown = Math.max(t.cooldown || 0, 16);
+        t.stareTime = 0;
+        t.isWatched = false;
+        t.pos.set(t.homeX, 0, t.homeZ);
+        t.facePanel.visible = false;
+        t.armL.visible = false;
+        t.armR.visible = false;
+      }
+    }
+    const flocks = this.flocks || [];
+    for (let i = 0; i < flocks.length; i++) {
+      const f = flocks[i];
+      f.agitation = 0;
+      f.warnCd = 0;
+      if (f.burstTimer > 0) {
+        f.burstTimer = 0;
+        f.stealthedNear = false;
+      }
+    }
+    if (player) player.crowStaticTimer = 0;
+  };
+
   EntitiesV285.prototype._emitMimicDecoy = function (m, player, ctx) {
     const names = (ctx && Array.isArray(ctx.coopNames) && ctx.coopNames.length) ? ctx.coopNames : null;
     const r = this._rand();
@@ -1187,7 +1231,11 @@ window.LO = window.LO || {};
         if (s.snapT > 0) {
           s.snapT = Math.max(0, s.snapT - dt);
           const targetRot = s.snapT > 0.4 ? 0.14 : 1.25;
-          s.thorns.forEach(sp => { sp.rotation.x += (targetRot - sp.rotation.x) * Math.min(1, dt * 16); });
+          const kRot = Math.min(1, dt * 16);
+          for (let ti = 0; ti < s.thorns.length; ti++) {
+            const sp = s.thorns[ti];
+            sp.rotation.x += (targetRot - sp.rotation.x) * kRot;
+          }
         }
         if (s.cooldown <= 0 && !player.hidden && pPos.y < 0.7) {
           const d = Math.hypot(pPos.x - s.pos.x, pPos.z - s.pos.z);
@@ -1213,33 +1261,42 @@ window.LO = window.LO || {};
           f.cooldown = Math.max(0, f.cooldown - dt);
           if (f.burstTimer > 0) {
             f.burstTimer = Math.max(0, f.burstTimer - dt);
-            f.birds.forEach((b, bi) => {
+            const alt = (2.4 - f.burstTimer) * 4.2;
+            const rad = 1.8 + alt * 0.4;
+            for (let bi = 0; bi < f.birds.length; bi++) {
+              const b = f.birds[bi];
               const orbitA = b.angOffset + gameTime * 6.5;
-              const alt = (2.4 - f.burstTimer) * 4.2;
-              b.g.position.set(Math.cos(orbitA) * (1.8 + alt * 0.4), 0.3 + alt, Math.sin(orbitA) * (1.8 + alt * 0.4));
+              b.g.position.set(Math.cos(orbitA) * rad, 0.3 + alt, Math.sin(orbitA) * rad);
               b.g.rotation.y = orbitA + Math.PI * 0.5;
-              b.wingL.rotation.z = Math.sin(gameTime * 28 + bi) * 0.85;
-              b.wingR.rotation.z = -Math.sin(gameTime * 28 + bi) * 0.85;
-            });
+              const fl = Math.sin(gameTime * 28 + bi) * 0.85;
+              b.wingL.rotation.z = fl;
+              b.wingR.rotation.z = -fl;
+            }
           } else {
             f.group.visible = false;
             if (f.cooldown <= 0.1) {
               f.group.visible = true;
-              f.birds.forEach(b => {
+              for (let bi = 0; bi < f.birds.length; bi++) {
+                const b = f.birds[bi];
                 b.g.position.set(b.baseX, 0.14, b.baseZ);
                 b.g.rotation.y = b.baseYaw;
                 b.wingL.rotation.z = 0;
                 b.wingR.rotation.z = 0;
-              });
+              }
             }
           }
+          continue;
+        }
+        const dx = f.pos.x - pPos.x, dz = f.pos.z - pPos.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 42 * 42 && f.agitation <= 0) {
+          if (f.group.visible) f.group.visible = false;
           continue;
         }
         f.group.visible = true;
         if (f.warnCd > 0) f.warnCd = Math.max(0, f.warnCd - dt);
 
-        const dx = f.pos.x - pPos.x, dz = f.pos.z - pPos.z;
-        const d = Math.hypot(dx, dz) || 1;
+        const d = Math.sqrt(d2) || 1;
         if (d < 9.5 && player.crouch > 0.5 && !player.flashOn) {
           f.stealthedNear = true;
           this.onDiscover && this.onDiscover('crowflock');
@@ -1265,12 +1322,17 @@ window.LO = window.LO || {};
         }
 
         // Restless hopping while agitated
-        const hopAmp = f.agitation * 0.28;
-        f.birds.forEach((b, bi) => {
-          b.g.position.y = 0.14 + Math.abs(Math.sin(gameTime * (5 + f.agitation * 12) + bi * 1.4)) * hopAmp;
-          b.wingL.rotation.z = f.agitation > 0.15 ? Math.sin(gameTime * 18 + bi) * f.agitation * 0.6 : 0;
-          b.wingR.rotation.z = -b.wingL.rotation.z;
-        });
+        if (f.agitation > 0.01) {
+          const hopAmp = f.agitation * 0.28;
+          const hopFreq = 5 + f.agitation * 12;
+          for (let bi = 0; bi < f.birds.length; bi++) {
+            const b = f.birds[bi];
+            b.g.position.y = 0.14 + Math.abs(Math.sin(gameTime * hopFreq + bi * 1.4)) * hopAmp;
+            const wAng = f.agitation > 0.15 ? Math.sin(gameTime * 18 + bi) * f.agitation * 0.6 : 0;
+            b.wingL.rotation.z = wAng;
+            b.wingR.rotation.z = -wAng;
+          }
+        }
 
         if (f.agitation >= 1.0) {
           f.agitation = 0;

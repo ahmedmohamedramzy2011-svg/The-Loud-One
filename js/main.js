@@ -100,7 +100,7 @@
     berserkT: 0,
   };
   const _projVec = new THREE.Vector3();
-  let _lastChromaSig = '';
+  const _mc = {};
   function projectWorldToScreenUV(pos) {
     if (!pos || !camera) return { nx: 0.5, ny: 0.48 };
     _projVec.set(pos.x || 0, (pos.y || 0) + 1.5, pos.z || 0);
@@ -121,14 +121,6 @@
     if (LO.TVFX && LO.TVFX.triggerShockwave) LO.TVFX.triggerShockwave(str, uv.nx, uv.ny);
   }
   function clearBerserkChroma() {
-    document.body.classList.remove('berserk-chroma-on');
-    if (_lastChromaSig !== '0') {
-      _lastChromaSig = '0';
-      const offR = document.getElementById('chroma-off-r');
-      const offB = document.getElementById('chroma-off-b');
-      if (offR) { offR.setAttribute('dx', '0'); offR.setAttribute('dy', '0'); }
-      if (offB) { offB.setAttribute('dx', '0'); offB.setAttribute('dy', '0'); }
-    }
     if (LO.TVFX && LO.TVFX.stopBerserkFX) LO.TVFX.stopBerserkFX();
   }
   function updateBerserkVisualFX(dt) {
@@ -147,23 +139,6 @@
     if (total <= 0.015) {
       clearBerserkChroma();
       return;
-    }
-    document.body.classList.add('berserk-chroma-on');
-    const basePx = 3.5 + evacBase * 7.5 + sirenProx * 6.5;
-    const burstPx = sw * (14.5 + Math.abs(Math.sin(gameTime * 27.5)) * 8.0);
-    const mag = Math.min(28, basePx + burstPx);
-    const ang = gameTime * (3.2 + evacBase * 3.8) + sw * 4.5;
-    const rx = (Math.cos(ang) * mag).toFixed(1);
-    const ry = (Math.sin(ang * 1.3) * mag * 0.42).toFixed(1);
-    const bx = (-Number(rx)).toFixed(1);
-    const by = (-Number(ry)).toFixed(1);
-    const sig = rx + ',' + ry;
-    if (sig !== _lastChromaSig) {
-      _lastChromaSig = sig;
-      const offR = document.getElementById('chroma-off-r');
-      const offB = document.getElementById('chroma-off-b');
-      if (offR) { offR.setAttribute('dx', rx); offR.setAttribute('dy', ry); }
-      if (offB) { offB.setAttribute('dx', bx); offB.setAttribute('dy', by); }
     }
     if (LO.TVFX && LO.TVFX.updateBerserkFX) {
       LO.TVFX.updateBerserkFX(dt, gameTime, evacBase + sirenProx * 0.4, sw);
@@ -258,16 +233,37 @@
     const already = mission.phase === 'uploading';
     mission.phase = 'uploading';
     mission.uploadBeepCd = 0;
-    mission.towerNoiseCd = 0.5;
+    mission.towerNoiseCd = 6.0;
     syncTowerState();
     const ctPos = world && world.cellTower ? world.cellTower.pos : null;
     if (A.setUploadAlarm) A.setUploadAlarm(true, ctPos);
     if (!already) {
-      showHint('UPLINK ACTIVE — Hold out for 50 seconds while the Cell Tower transmits!', 5200);
+      // Stop every active chase immediately when uplink begins so player can zip down safely
+      if (siren && siren.stopChase && (!Net || !Net.isClient())) siren.stopChase();
+      if (fastone && fastone.stopChase) fastone.stopChase();
+      if (sneaky) {
+        if (sneaky.attacking && sneaky.vanish) sneaky.vanish(player, false);
+        else if (sneaky.reset) sneaky.reset();
+      }
+      if (moths && moths.moths) {
+        for (let mi = 0; mi < moths.moths.length; mi++) {
+          moths.moths[mi].lit = 0;
+          moths.moths[mi]._stepCd = 0.12;
+        }
+      }
+      if (A.setMothFlutter) A.setMothFlutter(0);
+      if (entitiesV285 && entitiesV285.stopAllChases) entitiesV285.stopAllChases(player);
+      if (LO.ambush) LO.ambush.active = null;
+      if (player) {
+        player.silentTime = 0;
+        player.silentTick = 0;
+        player.exposure = 0;
+        player.flickerForce = false;
+      }
+      showHint('UPLINK ACTIVE — Ride the Zipline down (E) and survive the 50s transmission!', 5200);
       A.say('player', 'Signal boosted! Stay alive until the evidence finishes sending!');
     }
     if (!fromNet && (!Net || !Net.isClient())) {
-      if (siren && ctPos) siren.hearNoise(ctPos, 120);
       if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
     }
   }
@@ -386,63 +382,89 @@
   }
   function updateMissionUI() {
     const ext = !!(V().extendedMission && (state === 'play' || state === 'spectate'));
-    const om = $('obj-mission');
-    const up = $('upload-panel');
-    const eb = $('evac-banner');
+    const om = hudEl('objMission', () => $('obj-mission'));
+    const up = hudEl('uploadPanel', () => $('upload-panel'));
+    const eb = hudEl('evacBanner', () => $('evac-banner'));
     if (!ext) {
-      if (om) om.classList.remove('show');
-      if (up) up.classList.remove('show');
-      if (eb) eb.classList.remove('show');
-      document.body.classList.remove('berserk-evac');
+      if (_mc.ext !== false) {
+        _mc.ext = false;
+        if (om) om.classList.remove('show');
+        if (up) up.classList.remove('show');
+        if (eb) eb.classList.remove('show');
+        document.body.classList.remove('berserk-evac');
+      }
       return;
     }
-    if (om) om.classList.add('show');
-    const gc = gensCount();
-    const pRow = $('obj-power');
-    if (pRow) {
-      pRow.classList.toggle('done', gc >= 3);
-      const pb = pRow.querySelector('b');
-      if (pb) pb.textContent = `${gc} / 3`;
+    if (_mc.ext !== true) {
+      _mc.ext = true;
+      if (om) om.classList.add('show');
     }
-    const fRow = $('obj-fuel');
-    if (fRow) {
-      const cans = player ? (player.fuelCans || 0) : 0;
-      const fb = fRow.querySelector('b');
+    const gc = gensCount();
+    const pDone = gc >= 3;
+    const pTxt = `${gc} / 3`;
+    if (pDone !== _mc.pDone) {
+      _mc.pDone = pDone;
+      const pRow = hudEl('objPower', () => $('obj-power'));
+      if (pRow) pRow.classList.toggle('done', pDone);
+    }
+    if (pTxt !== _mc.pTxt) {
+      _mc.pTxt = pTxt;
+      const pb = hudEl('objPowerVal', () => { const r = $('obj-power'); return r ? r.querySelector('b') : null; });
+      if (pb) pb.textContent = pTxt;
+    }
+    const cans = player ? (player.fuelCans || 0) : 0;
+    if (cans !== _mc.cans) {
+      _mc.cans = cans;
+      const fb = hudEl('objFuelVal', () => { const r = $('obj-fuel'); return r ? r.querySelector('b') : null; });
       if (fb) fb.textContent = `${cans} / 3`;
     }
-    const tRow = $('obj-tower');
-    if (tRow) {
-      const tb = tRow.querySelector('b');
-      const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
-      tRow.classList.toggle('done', mission.phase === 'evacuate');
-      if (tb) {
-        if (mission.phase === 'evacuate') tb.textContent = 'EVACUATE -> CAR';
-        else if (mission.phase === 'uploading') tb.textContent = `SENDING ${pct}%`;
-        else if (evidenceCount >= EVIDENCE_NEEDED && gc >= 3) tb.textContent = 'READY (CLIMB)';
-        else tb.textContent = 'LOCKED';
+    const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
+    const tDone = mission.phase === 'evacuate';
+    const tTxt = tDone ? 'EVACUATE -> CAR'
+      : (mission.phase === 'uploading' ? `SENDING ${pct}%`
+        : ((evidenceCount >= EVIDENCE_NEEDED && gc >= 3) ? 'READY (CLIMB)' : 'LOCKED'));
+    if (tDone !== _mc.tDone) {
+      _mc.tDone = tDone;
+      const tRow = hudEl('objTower', () => $('obj-tower'));
+      if (tRow) tRow.classList.toggle('done', tDone);
+    }
+    if (tTxt !== _mc.tTxt) {
+      _mc.tTxt = tTxt;
+      const tb = hudEl('objTowerVal', () => { const r = $('obj-tower'); return r ? r.querySelector('b') : null; });
+      if (tb) tb.textContent = tTxt;
+    }
+    const showUp = mission.phase === 'uploading';
+    if (showUp !== _mc.showUp) {
+      _mc.showUp = showUp;
+      if (up) up.classList.toggle('show', showUp);
+    }
+    if (showUp && up) {
+      if (pct !== _mc.upPct) {
+        _mc.upPct = pct;
+        const uPct = hudEl('uploadPct', () => $('upload-pct')); if (uPct) uPct.textContent = pct + '%';
+        const uFill = hudEl('uploadFill', () => $('upload-fill')); if (uFill) uFill.style.width = pct + '%';
+      }
+      const secLeft = Math.max(0, Math.ceil(mission.uploadDuration - mission.uploadProgress));
+      if (secLeft !== _mc.secLeft) {
+        _mc.secLeft = secLeft;
+        const uSub = hudEl('uploadSub', () => $('upload-sub')); if (uSub) uSub.textContent = `TRANSMITTING EVIDENCE — HOLD OUT (${secLeft}s)`;
       }
     }
-    if (up) {
-      const showUp = mission.phase === 'uploading';
-      up.classList.toggle('show', showUp);
-      if (showUp) {
-        const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
-        const secLeft = Math.max(0, Math.ceil(mission.uploadDuration - mission.uploadProgress));
-        const uPct = $('upload-pct'); if (uPct) uPct.textContent = pct + '%';
-        const uFill = $('upload-fill'); if (uFill) uFill.style.width = pct + '%';
-        const uSub = $('upload-sub'); if (uSub) uSub.textContent = `TRANSMITTING EVIDENCE — HOLD OUT (${secLeft}s)`;
-      }
-    }
-    if (eb) {
-      const showEv = mission.phase === 'evacuate';
-      eb.classList.toggle('show', showEv);
+    const showEv = mission.phase === 'evacuate';
+    if (showEv !== _mc.showEv) {
+      _mc.showEv = showEv;
+      if (eb) eb.classList.toggle('show', showEv);
       document.body.classList.toggle('berserk-evac', showEv);
-      if (showEv) {
-        const left = Math.max(0, mission.evacTimer);
-        const mins = Math.floor(left / 60);
-        const secs = (left % 60).toFixed(1).padStart(4, '0');
-        const ck = $('evac-clock');
-        if (ck) ck.textContent = `${String(mins).padStart(2, '0')}:${secs}`;
+    }
+    if (showEv && eb) {
+      const left = Math.max(0, mission.evacTimer);
+      const mins = Math.floor(left / 60);
+      const secs = (left % 60).toFixed(1).padStart(4, '0');
+      const ckTxt = `${String(mins).padStart(2, '0')}:${secs}`;
+      if (ckTxt !== _mc.ckTxt) {
+        _mc.ckTxt = ckTxt;
+        const ck = hudEl('evacClock', () => $('evac-clock'));
+        if (ck) ck.textContent = ckTxt;
       }
     }
   }
@@ -1739,8 +1761,8 @@
   function applyDisplay() {
     if (!renderer) return;
     const rawDpr = window.devicePixelRatio || 1;
-    const capPr = (S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, 2);
-    const pr = Math.min(2.0, capPr * S.renderScale);
+    const capPr = (S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, 1.5);
+    const pr = Math.min(1.6, capPr * S.renderScale);
     renderer.setPixelRatio(pr);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     document.body.classList.toggle('pixelated', S.renderScale < 0.75);
@@ -4216,6 +4238,7 @@
     closeChat(false);
     dieT = 0;
     player.alive = false;
+    player.onZipline = null;
     player.adrenaline = 0;
     player.enabled = false;
     player.flashOn = false;
@@ -4704,18 +4727,20 @@
       let cand = null, candScore = 0, candNx = 0, candNy = 0, candDist = 999;
       for (let i = 0; i < world.flickers.length; i++) {
         const f = world.flickers[i];
-        if (!f.light || f.light.intensity <= 0.08) continue;
-        _flPos.copy(f.light.position).sub(camera.position);
+        const fInt = f.light ? f.light.intensity : (f.intensity || 0);
+        const fPos = f.wp || (f.light && f.light.position);
+        if (!f.on || !fPos || fInt <= 0.08) continue;
+        _flPos.copy(fPos).sub(camera.position);
         const dist = _flPos.length();
         if (dist < 0.8 || dist > 68) continue;
         _flDir.copy(_flPos).divideScalar(dist);
         const dot = _flDir.dot(_flCamDir);
         if (dot <= 0.35) continue;
-        _flProj.copy(f.light.position).project(camera);
+        _flProj.copy(fPos).project(camera);
         if (_flProj.z >= 1 || Math.abs(_flProj.x) > 1.2 || Math.abs(_flProj.y) > 1.2) continue;
         const centerW = Math.max(0, 1 - Math.hypot(_flProj.x, _flProj.y) * 0.55);
         const distW = Math.pow(1 - dist / 68, 1.15);
-        const lInt = Math.min(1, f.light.intensity / 1.4);
+        const lInt = Math.min(1, fInt / 1.4);
         const sc = distW * (0.35 + centerW * 0.65) * lInt;
         if (sc > candScore) {
           candScore = sc; cand = f; candNx = _flProj.x; candNy = _flProj.y; candDist = dist;
@@ -4724,7 +4749,7 @@
       if (cand) {
         if (cand !== _flState.lastLamp || doOcc) {
           _flState.lastLamp = cand;
-          const lp = cand.light.position;
+          const lp = cand.wp || cand.light.position;
           if (world.segmentHitsTree && world.segmentHitsTree(camera.position.x, camera.position.z, lp.x, lp.z)) {
             _flState.lampClear = false;
           } else {
@@ -4818,6 +4843,7 @@
   function hudEl(key, getter) { return _hud[key] || (_hud[key] = getter()); }
   function resetHudCache() {
     for (const k in _hc) _hc[k] = null;
+    for (const k in _mc) _mc[k] = undefined;
     _hc.noiseW = _hc.markLeft = _hc.stamW = _hc.batW = _hc.crossDisp = _hc.hpW = _hc.hpNum = _hc.vfInfo = _hc.vfFilm = _hc.subMode = _hc.fallOp = _hc.fallScale = '';
     lastStatus = ''; lastHideType = '';
     resetFlareState();
@@ -5027,10 +5053,7 @@
     const vfEl = hudEl('viewfinder', () => $('viewfinder'));
     vfEl.style.opacity = glitch ? (Math.random() < 0.4 ? 0.15 : 1) : '';
     const rootEl = hudEl('gameRoot', () => document.getElementById('game-root'));
-    const chromaOn = document.body.classList.contains('berserk-chroma-on');
-    const nextFilter = (glitch && Math.random() < 0.3)
-      ? (chromaOn ? 'brightness(0.15) contrast(1.6) url(#berserk-chroma)' : 'brightness(0.15) contrast(1.6)')
-      : '';
+    const nextFilter = (glitch && Math.random() < 0.3) ? 'brightness(0.15) contrast(1.6)' : '';
     if (nextFilter !== lastRootFilter) {
       lastRootFilter = nextFilter;
       rootEl.style.filter = nextFilter;

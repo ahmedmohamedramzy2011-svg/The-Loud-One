@@ -14,21 +14,6 @@
   <!-- three.js canvas is inserted here -->
 </div>
 
-<!-- Optical RGB chromatic aberration filter for Berserk evacuation & shockwaves -->
-<svg id="chroma-svg" aria-hidden="true" width="0" height="0" style="position:fixed;width:0;height:0;pointer-events:none;overflow:hidden">
-  <defs>
-    <filter id="berserk-chroma" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">
-      <feColorMatrix in="SourceGraphic" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r-ch"/>
-      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g-ch"/>
-      <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="b-ch"/>
-      <feOffset id="chroma-off-r" in="r-ch" dx="0" dy="0" result="r-shift"/>
-      <feOffset id="chroma-off-b" in="b-ch" dx="0" dy="0" result="b-shift"/>
-      <feBlend mode="screen" in="r-shift" in2="g-ch" result="rg"/>
-      <feBlend mode="screen" in="rg" in2="b-shift"/>
-    </filter>
-  </defs>
-</svg>
-
 <!-- Post-process style overlays -->
 <div id="vignette"></div>
 <div id="grain"></div>

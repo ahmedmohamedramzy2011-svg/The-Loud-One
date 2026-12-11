@@ -381,8 +381,30 @@ window.LO = window.LO || {};
       });
     }
 
-    // East Woodland Cell Tower (v2.8.5+)
+    // East Woodland Cell Tower & Silent Zipline (v2.8.5+)
     if (w.cellTower) {
+      if (w.cellTower.zipline) {
+        const z = w.cellTower.zipline;
+        const x0 = toX(z.anchorStart.x), y0 = toY(z.anchorStart.z);
+        const x1 = toX(z.anchorEnd.x), y1 = toY(z.anchorEnd.z);
+        g.save();
+        g.strokeStyle = 'rgba(110, 244, 255, 0.85)';
+        g.lineWidth = 2.0;
+        g.setLineDash([4, 4]);
+        g.beginPath();
+        g.moveTo(x0, y0);
+        g.lineTo(x1, y1);
+        g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = '#52f2ff';
+        g.strokeStyle = '#071b24';
+        g.lineWidth = 1.4;
+        g.beginPath(); g.arc(x1, y1, 3.6, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.textAlign = 'center';
+        g.font = 'bold 7.5px monospace';
+        drawOutlinedText(g, 'ZIPLINE', x1, y1 + 11, '#a6f4ff', '#071b24', 2.4);
+        g.restore();
+      }
       const cx = toX(w.cellTower.pos.x), cy = toY(w.cellTower.pos.z);
       const st = w.cellTower.state;
       g.fillStyle = st === 'done' ? '#5cffb2' : st === 'uploading' ? '#3ae2ff' : st === 'ready' ? '#3dff8a' : '#d63e36';

@@ -17,6 +17,22 @@
   let phase = 'none', t = 0, onBlack = null, onDone = null;
   let berserkDrawn = false;
   const shockRings = [];
+  const _edgeGrads = { w: 0, h: 0, band: 0, gL: null, gR: null, gT: null, gB: null };
+  function ensureEdgeGrads(W, H, band) {
+    const qBand = Math.max(12, Math.round(band / 4) * 4);
+    if (_edgeGrads.w === W && _edgeGrads.h === H && _edgeGrads.band === qBand && _edgeGrads.gL) return _edgeGrads;
+    _edgeGrads.w = W; _edgeGrads.h = H; _edgeGrads.band = qBand;
+    const gL = g.createLinearGradient(0, 0, qBand, 0);
+    gL.addColorStop(0, 'rgba(255, 24, 24, 0.44)'); gL.addColorStop(1, 'rgba(255, 24, 24, 0)');
+    const gR = g.createLinearGradient(W, 0, W - qBand, 0);
+    gR.addColorStop(0, 'rgba(28, 240, 255, 0.40)'); gR.addColorStop(1, 'rgba(28, 240, 255, 0)');
+    const gT = g.createLinearGradient(0, 0, 0, qBand * 0.75);
+    gT.addColorStop(0, 'rgba(255, 42, 20, 0.36)'); gT.addColorStop(1, 'rgba(255, 42, 20, 0)');
+    const gB = g.createLinearGradient(0, H, 0, H - qBand * 0.75);
+    gB.addColorStop(0, 'rgba(40, 215, 255, 0.32)'); gB.addColorStop(1, 'rgba(40, 215, 255, 0)');
+    _edgeGrads.gL = gL; _edgeGrads.gR = gR; _edgeGrads.gT = gT; _edgeGrads.gB = gB;
+    return _edgeGrads;
+  }
   const OFF = 0.16, ON = 0.65;
   let BLACK = 1.9;
   // when each stage happens (seconds after death). fast = the sped-up version, slow = the long recording
@@ -32,6 +48,7 @@
     noise.width = Math.max(160, Math.round(cv.width / 4));
     noise.height = Math.max(90, Math.round(cv.height / 4));
     nImg = ng.createImageData(noise.width, noise.height);
+    _edgeGrads.w = 0;
   }
   size();
   window.addEventListener('resize', size);
@@ -853,33 +870,22 @@
       const tt = time || 0;
       g.clearRect(0, 0, W, H);
 
-      // Heavy RGB optical fringe along screen perimeter
+      // Heavy RGB optical fringe along screen perimeter (cached gradients, globalAlpha scaled)
       const edgeAmp = Math.min(1, ev * 0.72 + sw * 0.58);
       if (edgeAmp > 0.03) {
         const band = Math.max(12, Math.min(W, H) * (0.045 + edgeAmp * 0.065));
-        const gL = g.createLinearGradient(0, 0, band, 0);
-        gL.addColorStop(0, `rgba(255, 24, 24, ${0.42 * edgeAmp})`);
-        gL.addColorStop(1, 'rgba(255, 24, 24, 0)');
-        g.fillStyle = gL;
-        g.fillRect(0, 0, band, H);
-
-        const gR = g.createLinearGradient(W, 0, W - band, 0);
-        gR.addColorStop(0, `rgba(28, 240, 255, ${0.38 * edgeAmp})`);
-        gR.addColorStop(1, 'rgba(28, 240, 255, 0)');
-        g.fillStyle = gR;
-        g.fillRect(W - band, 0, band, H);
-
-        const gT = g.createLinearGradient(0, 0, 0, band * 0.75);
-        gT.addColorStop(0, `rgba(255, 42, 20, ${0.34 * edgeAmp})`);
-        gT.addColorStop(1, 'rgba(255, 42, 20, 0)');
-        g.fillStyle = gT;
-        g.fillRect(0, 0, W, band * 0.75);
-
-        const gB = g.createLinearGradient(0, H, 0, H - band * 0.75);
-        gB.addColorStop(0, `rgba(40, 215, 255, ${0.30 * edgeAmp})`);
-        gB.addColorStop(1, 'rgba(40, 215, 255, 0)');
-        g.fillStyle = gB;
-        g.fillRect(0, H - band * 0.75, W, band * 0.75);
+        const eg = ensureEdgeGrads(W, H, band);
+        const qb = eg.band, qbV = qb * 0.75;
+        g.globalAlpha = Math.min(1, edgeAmp);
+        g.fillStyle = eg.gL;
+        g.fillRect(0, 0, qb, H);
+        g.fillStyle = eg.gR;
+        g.fillRect(W - qb, 0, qb, H);
+        g.fillStyle = eg.gT;
+        g.fillRect(0, 0, W, qbV);
+        g.fillStyle = eg.gB;
+        g.fillRect(0, H - qbV, W, qbV);
+        g.globalAlpha = 1;
       }
 
       // Analog horizontal chromatic tear strips during high intensity / blasts

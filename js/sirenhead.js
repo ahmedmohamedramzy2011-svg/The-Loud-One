@@ -276,6 +276,20 @@
     this.onStateChange && this.onStateChange(s);
   };
 
+  SirenHead.prototype.stopChase = function () {
+    this.hunting = false;
+    this.anger = 0;
+    this.target = null;
+    this.path = [];
+    this.lastHeardTime = -999;
+    this.echoApproach = false;
+    this.reached = false;
+    this.fenceLockPos = null;
+    this.ignorePlayerUntil = 0;
+    this.fenceDistractUntil = 0;
+    this.setState('wander');
+  };
+
   SirenHead.prototype.say = function (kind, dist) {
     const arr = LINES[kind];
     const line = arr[(Math.random() * arr.length) | 0];

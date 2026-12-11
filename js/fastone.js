@@ -1366,6 +1366,13 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
     }
   };
 
+  FastOne.prototype.stopChase = function () {
+    if (this.state !== 'idle') this.finishEncounter();
+    for (let i = 0; i < (this.dust || []).length; i++) this.dust[i].mesh.visible = false;
+    if (this.dust) this.dust.length = 0;
+    this.clearHighlight();
+  };
+
   FastOne.prototype.dispose = function () {
     this.clearHighlight();
     if (this.highlightLight) this.scene.remove(this.highlightLight);

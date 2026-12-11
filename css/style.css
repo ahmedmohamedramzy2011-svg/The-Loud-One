@@ -2694,10 +2694,6 @@ body.replaying #touch {
   color: #ffd8d2;
 }
 
-body.berserk-chroma-on #game-root {
-  filter: url(#berserk-chroma);
-}
-
 body.berserk-evac #hud::after {
   content: "";
   position: fixed;
