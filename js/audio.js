@@ -2466,12 +2466,13 @@
     };
     if (!overlay) speaking = true;
 
+    const vKey = (opts && opts.voiceKey) || text;
     const playItem = () => {
       if (gen !== voiceGen) { cancel(); return; }
-      if (role === 'radio') { A.radioIn(); }
+      if (role === 'radio' && !opts.skipRadioClicks) { A.radioIn(); }
       if (A.still) { setTimeout(finish, 50); return; } // the world is silent
       // recorded voice lines (player, dispatch & siren head), when there is a take for this line
-      const rec = (role === 'player' || role === 'radio' || role === 'siren') && voiceSamples[text];
+      const rec = (role === 'player' || role === 'radio' || role === 'siren') && (voiceSamples[text] || voiceSamples[vKey]);
       if (rec && S.tts && S.voice > 0 && ctx) {
         if (role === 'siren' && sirenRec) {
           try { sirenRec._stopped = true; sirenRec.stop(); } catch (e) {}
@@ -2487,8 +2488,19 @@
           const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 180;
           const warm = ctx.createBiquadFilter(); warm.type = 'peaking'; warm.frequency.value = 150; warm.Q.value = 0.9; warm.gain.value = 3.5;
           const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4600;
-          const g = ctx.createGain(); g.gain.value = 1.25;
-          src.connect(hp); hp.connect(warm); warm.connect(lp); lp.connect(g); g.connect(voiceBus);
+          const baseVol = (opts.volume === undefined ? 1 : opts.volume) * 1.25;
+          const g = ctx.createGain();
+          g.gain.value = (opts.panner || opts.pos) ? Math.max(0.05, Math.min(2.2, S.voice * baseVol)) : baseVol;
+          src.connect(hp); hp.connect(warm); warm.connect(lp); lp.connect(g);
+          if (opts.panner) {
+            g.connect(opts.panner);
+          } else if (opts.pos && ctx.createPanner) {
+            const p = panner(opts.pos, 12, 1.0);
+            g.connect(p);
+            p.connect(worldBus);
+          } else {
+            g.connect(voiceBus);
+          }
         } else if (role === 'siren') {
           // Distorted rusted megaphone / corroded broadcast transmission chain
           const pre = ctx.createGain(); pre.gain.value = opts.urgent ? 2.4 : 1.9;
@@ -2538,7 +2550,7 @@
           if (hissSrc) { try { hissSrc.stop(); } catch (e) {} }
           if (role === 'siren') { if (sirenRec === src) sirenRec = null; }
           else { if (currentRec === src) currentRec = null; }
-          if (role === 'radio' && !quiet) A.radioOut();
+          if (role === 'radio' && !quiet && !opts.skipRadioClicks) A.radioOut();
           finish();
         };
         src.onended = () => doneRec(!!src._stopped);
@@ -2566,10 +2578,10 @@
             const parts = text.split(/(?<=[.!?])\s+/).filter(Boolean);
             let i = 0;
             const next = () => {
-              if (i >= parts.length) { A.radioOut(); finish(); return; }
+              if (i >= parts.length) { if (!opts.skipRadioClicks) A.radioOut(); finish(); return; }
               const pu = new SpeechSynthesisUtterance(parts[i++]);
               pu.voice = u.voice; pu.pitch = u.pitch * (0.97 + Math.random() * 0.06); pu.rate = u.rate * (0.95 + Math.random() * 0.08); pu.volume = u.volume;
-              pu.onend = () => setTimeout(next, 140 + Math.random() * 160); pu.onerror = () => { A.radioOut(); finish(); };
+              pu.onend = () => setTimeout(next, 140 + Math.random() * 160); pu.onerror = () => { if (!opts.skipRadioClicks) A.radioOut(); finish(); };
               synth.speak(pu);
             };
             next();
@@ -2586,9 +2598,9 @@
     };
 
     if (A.still) { setTimeout(finish, 50); return; } // the world is silent
-    if ((role === 'player' || role === 'radio' || role === 'siren') && !voiceSamples[text] && voicePending[text] && S.tts && S.voice > 0 && ctx) {
+    if ((role === 'player' || role === 'radio' || role === 'siren') && !(voiceSamples[text] || voiceSamples[vKey]) && (voicePending[text] || voicePending[vKey]) && S.tts && S.voice > 0 && ctx) {
       Promise.race([
-        voicePending[text],
+        voicePending[text] || voicePending[vKey],
         new Promise(r => setTimeout(r, 1500))
       ]).then(playItem);
       return;
@@ -2905,9 +2917,7 @@
       const g = ctx.createGain(); env(g, st, 0.008, 0.16, 0.11, 0.0001);
       o.connect(g); g.connect(dest); o.start(st); o.stop(st + 0.13);
     }
-    const evPhrase = leftCount <= 0 ? 'all evidence verified' : (leftCount === 1 ? '1 evidence file remaining' : `${leftCount} evidence files remaining`);
-    const spaced = digits.split('').join(' ');
-    const line = `Dispatch relay... sector ${spaced}... ${evPhrase}... do not pick up this handset again.`;
+    const line = 'Dispatch relay... sector 1 2 3 4... do not pick up this handset again.';
     setTimeout(() => {
       A.say('radio', line, { urgent: true, pos: pos || null, panner: null });
       if (onDone) onDone();

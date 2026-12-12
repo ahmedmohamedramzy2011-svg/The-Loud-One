@@ -785,6 +785,14 @@ body.has-touch #subtitles.mode-cutscene { bottom: calc(11vh + 22px); }
   background-color: #3ec45d;
   transition: width 0.08s linear, background-color 0.35s ease, box-shadow 0.35s ease;
 }
+.bar.stamina.boosted > div:first-child {
+  background-color: #36e6b8;
+  box-shadow: 0 0 10px rgba(54,230,184,0.55);
+}
+.bar-row.stamina-boosted label {
+  color: #6ff7d2;
+  letter-spacing: 1px;
+}
 .bar.stamina.low > div:first-child {
   background-color: #f0c430;
 }

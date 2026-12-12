@@ -69,6 +69,7 @@
     this.fallAir = 0;
     this.fallImpact = 0;
     this.crouch = 0;
+    this.maxStamina = 100;
     this.stamina = 100;
     this.exhausted = false;
     this.panting = 0;
@@ -178,7 +179,7 @@
     this.adrenalineArmed = true;
     this.adrenalineSprintTime = 0;
     this.windedTimer = 0;
-    this.stamina = 100;
+    this.stamina = this.maxStamina || 100;
     this.exhausted = false;
     return true;
   };
@@ -189,8 +190,22 @@
     this.adrenalineArmed = false;
     this.adrenalineSprintTime = 0;
     this.windedTimer = 0;
+    this.maxStamina = 100;
     this.stamina = 100;
     this.exhausted = false;
+    return true;
+  };
+
+  Player.prototype.triggerEvacDoubleStamina = function () {
+    this.evacAdrenaline = false;
+    this.adrenaline = 0;
+    this.adrenalineArmed = false;
+    this.adrenalineSprintTime = 0;
+    this.windedTimer = 0;
+    this.exhausted = false;
+    this.maxStamina = 200;
+    this.stamina = 200;
+    this.panting = 0;
     return true;
   };
 
@@ -274,6 +289,7 @@
   // ------------------------------------------------------------
   Player.prototype.update = function (dt, time) {
     const W = this.world, k = this.keys;
+    const maxStam = this.maxStamina || 100;
     this.photoCooldown = Math.max(0, this.photoCooldown - dt);
     this.ladderCooldown = Math.max(0, (this.ladderCooldown || 0) - dt);
     this.ziplineCooldown = Math.max(0, (this.ziplineCooldown || 0) - dt);
@@ -333,12 +349,12 @@
       this.flashOn = false;
       this.cameraUp = false;
       if (LO.admin && LO.admin.infStamina) {
-        this.stamina = 100;
+        this.stamina = maxStam;
         this.exhausted = false;
         this.windedTimer = 0;
         this.panting = 0;
       } else {
-        this.stamina = Math.min(100, this.stamina + 18 * windedMult * dt);
+        this.stamina = Math.min(maxStam, this.stamina + 18 * windedMult * dt);
         if (this.windedTimer > 0) {
           this.exhausted = true;
           this.panting = Math.max(this.panting, this.windedTimer > 2.0 ? 1.0 : 0.7);
@@ -394,9 +410,9 @@
         this.spike = Math.max(this.spike, 6.5);
       }
       if (!adm.infStamina) {
-        this.stamina = Math.min(100, this.stamina + (climbDir === 0 ? 14 : 6) * dt);
+        this.stamina = Math.min(maxStam, this.stamina + (climbDir === 0 ? 14 : 6) * dt);
       } else {
-        this.stamina = 100;
+        this.stamina = maxStam;
       }
       this.moving = climbDir !== 0;
       this.sprinting = false;
@@ -429,8 +445,8 @@
       this.moving = false;
       this.sprinting = false;
       this.bob = Math.sin((time || 0) * 16) * 0.08;
-      if (!adm.infStamina) this.stamina = Math.min(100, this.stamina + 14 * dt);
-      else this.stamina = 100;
+      if (!adm.infStamina) this.stamina = Math.min(maxStam, this.stamina + 14 * dt);
+      else this.stamina = maxStam;
       if (zl.t >= 1) {
         this.dismountZipline();
       }
@@ -562,13 +578,13 @@
 
       // stamina
       if (adm.infStamina) {
-        this.stamina = 100;
+        this.stamina = maxStam;
         this.exhausted = false;
         this.windedTimer = 0;
         this.panting = 0;
       } else if (sprinting) {
         if (this.evacAdrenaline && this.adrenaline > 0) {
-          this.stamina = 100;
+          this.stamina = maxStam;
         } else {
           const Vst = LO.ver ? LO.ver() : { staminaBuff: true };
           const baseDrain = Vst.staminaBuff ? 10.5 : 21;
@@ -576,7 +592,7 @@
           if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; this.panting = 1; }
         }
       } else {
-        this.stamina = Math.min(100, this.stamina + (moving ? 9 : 15) * windedMult * dt);
+        this.stamina = Math.min(maxStam, this.stamina + (moving ? 9 : 15) * windedMult * dt);
       }
       if (!adm.infStamina) {
         if (this.windedTimer > 0) this.panting = Math.max(this.panting, this.windedTimer > 2.0 ? 1.0 : 0.7);

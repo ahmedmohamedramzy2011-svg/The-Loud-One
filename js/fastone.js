@@ -720,7 +720,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         needAdrenaline = estSeconds > LEGACY_THRESHOLD;
         if (localT && needAdrenaline) {
           player.adrenaline = 8.0;
-          player.stamina = 100;
+          player.stamina = player.maxStamina || 100;
           player.exhausted = false;
           LO.audio.adrenaline();
         }

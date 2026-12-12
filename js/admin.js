@@ -1118,8 +1118,11 @@
         break;
       case 'p-stamina':
         if (!ensurePlayContext()) return;
-        player.stamina = 100; player.exhausted = false; player.windedTimer = 0; player.panting = 0;
-        setStatus('Stamina refilled & Winded cleared.');
+        {
+          const maxS = player.maxStamina || 100;
+          player.stamina = maxS; player.exhausted = false; player.windedTimer = 0; player.panting = 0;
+          setStatus(`Stamina refilled (${maxS}) & Winded cleared.`);
+        }
         break;
       case 'p-battery':
         if (!ensurePlayContext()) return;
@@ -3078,6 +3081,8 @@
     const pz = posSrc ? posSrc.z.toFixed(1) : '0';
     const hp = player ? Math.ceil(player.health) : 100;
     const sta = player ? Math.round(player.stamina) : 100;
+    const maxSta = player ? (player.maxStamina || 100) : 100;
+    const staTxt = maxSta > 100 ? `${sta}/${maxSta} STA` : `${sta}% STA`;
     const bat = player ? Math.round(player.battery) : 100;
     const noise = player ? Math.round(player.noiseRadius) : 0;
     const adr = player && player.adrenaline > 0
@@ -3117,7 +3122,7 @@
     strip.innerHTML =
       `<div><b>STATE</b> ${st.toUpperCase()} (${LO.settings ? 'v' + LO.settings.gameVersion : ''})</div>` +
       `<div><b>POS</b> ${px}, ${py}, ${pz}</div>` +
-      `<div><b>PLAYER</b> ${hp}HP · ${sta}% STA · ${bat}% BAT · ${noise}m NOISE · MAP ${mapTxt}${slowTxt}${pinTxt}</div>` +
+      `<div><b>PLAYER</b> ${hp}HP · ${staTxt} · ${bat}% BAT · ${noise}m NOISE · MAP ${mapTxt}${slowTxt}${pinTxt}</div>` +
       `<div><b>ADRENALINE</b> ${adr}${player && player.windedTimer > 0 ? ` · WINDED ${player.windedTimer.toFixed(1)}s` : ''}</div>` +
       `<div><b>SIREN</b> ${shState} · ${shDist} · ANGER ${shAnger}</div>` +
       `<div><b>AMBUSH</b> FAST:${foTxt} · SNEAKY:${snTxt}</div>` +

@@ -268,6 +268,8 @@
     if (player) {
       player.shockwave = 0;
       if (player.evacAdrenaline) { player.evacAdrenaline = false; player.adrenaline = 0; }
+      player.maxStamina = 100;
+      if (player.stamina > 100) player.stamina = 100;
     }
     const up = $('upload-panel'); if (up) up.classList.remove('show');
     const eb = $('evac-banner'); if (eb) eb.classList.remove('show');
@@ -375,8 +377,12 @@
           player.triggerEvacAdrenaline(Math.max(6, mission.evacTimer || 30));
         }
       } else {
-        player.evacAdrenaline = false;
-        player.adrenaline = 0;
+        if ((!already || (player.maxStamina || 100) < 200) && player.triggerEvacDoubleStamina) {
+          player.triggerEvacDoubleStamina();
+        } else {
+          player.evacAdrenaline = false;
+          player.adrenaline = 0;
+        }
       }
     }
     document.body.classList.add('berserk-evac');
@@ -386,8 +392,8 @@
       fireBerserkShockwave(1.38, siren ? siren.pos : null);
       showHint(grantsAdr
         ? 'ADRENALINE SURGE! Ride the Zipline (E) & reach the WHITE CAR in 30s!'
-        : 'UPLOAD COMPLETE! Siren Head is Berserk — Ride the Zipline (E) & reach the WHITE CAR in 30s!', 6000);
-      A.say('radio', 'Upload complete! White patrol unit waiting at the South Gate — RUN! Perimeter seals in thirty seconds!');
+        : '2X STAMINA BOOST! Upload Complete — Ride Zipline (E) & reach the WHITE CAR in 30s!', 6000);
+      A.say('radio', 'Evidence received! White patrol unit waiting at the South Gate — RUN! Perimeter seals in thirty seconds!');
     }
     if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync();
   }
@@ -575,7 +581,7 @@
         const eSub = hudEl('evacSub', () => $('evac-sub'));
         if (eSub) eSub.textContent = grantsAdr
           ? 'ADRENALINE SURGE — REACH THE WHITE PATROL CAR AT THE SOUTH GATE'
-          : 'REACH THE WHITE PATROL CAR AT THE SOUTH GATE — 30 SECONDS LEFT';
+          : '2X STAMINA BOOST — REACH THE WHITE PATROL CAR AT THE SOUTH GATE — 30S LEFT';
       }
       const left = Math.max(0, mission.evacTimer);
       const mins = Math.floor(left / 60);
@@ -4403,6 +4409,8 @@
     player.onZipline = null;
     player.evacAdrenaline = false;
     player.adrenaline = 0;
+    player.maxStamina = 100;
+    if (player.stamina > 100) player.stamina = 100;
     player.enabled = false;
     player.flashOn = false;
     player.mapOpen = false;
@@ -4443,6 +4451,8 @@
     player.onZipline = null;
     player.evacAdrenaline = false;
     player.adrenaline = 0;
+    player.maxStamina = 100;
+    if (player.stamina > 100) player.stamina = 100;
     player.enabled = false;
     player.flashOn = false;
     player.mapOpen = false;
@@ -5020,6 +5030,16 @@
       hpBar.classList.remove('low');
       if (hpBar.parentNode) hpBar.parentNode.classList.remove('health-crit');
     }
+    const stamFill = $('stamina-fill');
+    if (stamFill && stamFill.parentNode) {
+      stamFill.parentNode.classList.remove('boosted');
+      const row = stamFill.parentNode.parentNode;
+      if (row) {
+        row.classList.remove('stamina-boosted');
+        const lbl = row.querySelector('label');
+        if (lbl) lbl.textContent = 'STAMINA';
+      }
+    }
   }
   let _tenantStepCd = 0.35, _expoStepCd = 0.25, _silentStepCd = 0.3, _silentSide = 1;
   function updateHUD(dt) {
@@ -5065,12 +5085,25 @@
     const markLeft = Math.min(99, d / 50 * 100).toFixed(1) + '%';
     if (markLeft !== _hc.markLeft) { _hc.markLeft = markLeft; hudEl('barMark', () => $('bars').querySelector('.bar-mark')).style.left = markLeft; }
 
-    const stamW = player.stamina.toFixed(1) + '%';
+    const maxStam = player.maxStamina || 100;
+    const stamPct = Math.max(0, Math.min(100, (player.stamina / maxStam) * 100));
+    const stamW = stamPct.toFixed(1) + '%';
     const stamBar = hudEl('stamBar', () => $('stamina-fill').parentNode);
     if (stamW !== _hc.stamW) { _hc.stamW = stamW; hudEl('stamFill', () => $('stamina-fill')).style.width = stamW; }
+    const stamBoost = maxStam > 100;
+    if (stamBoost !== _hc.stamBoost) {
+      _hc.stamBoost = stamBoost;
+      stamBar.classList.toggle('boosted', stamBoost);
+      const stamRow = stamBar.parentNode;
+      if (stamRow) {
+        stamRow.classList.toggle('stamina-boosted', stamBoost);
+        const stamLbl = stamRow.querySelector('label');
+        if (stamLbl) stamLbl.textContent = stamBoost ? 'STAMINA 2X' : 'STAMINA';
+      }
+    }
     const isTired = !!(player.exhausted || player.windedTimer > 0);
-    const isCrit = !isTired && player.stamina <= 25;
-    const isStamLow = !isTired && player.stamina > 25 && player.stamina <= 55;
+    const isCrit = !isTired && stamPct <= 25;
+    const isStamLow = !isTired && stamPct > 25 && stamPct <= 55;
     if (isTired !== _hc.stamTired) { _hc.stamTired = isTired; stamBar.classList.toggle('tired', isTired); }
     if (isCrit !== _hc.stamCrit) { _hc.stamCrit = isCrit; stamBar.classList.toggle('critical', isCrit); }
     if (isStamLow !== _hc.stamLow) { _hc.stamLow = isStamLow; stamBar.classList.toggle('low', isStamLow); }
@@ -6380,7 +6413,7 @@
         if (player.hidden || player.hideAnim) player.ejectFromHide && player.ejectFromHide();
         player.alive = true;
         player.health = 100;
-        player.stamina = 100;
+        player.stamina = player.maxStamina || 100;
         player.exhausted = false;
         player.windedTimer = 0;
         player.trapSlowTimer = 0;
@@ -6501,7 +6534,7 @@
         } else if (kind === 'heal') {
           if (player) {
             player.health = 100;
-            player.stamina = 100;
+            player.stamina = player.maxStamina || 100;
             player.exhausted = false;
             player.windedTimer = 0;
             player.trapSlowTimer = 0;

@@ -23,6 +23,12 @@ LO.VOICE_DATA = {
   "They're coming. They're actually coming.": "/assets/aistudio/ElevenLabs_2026-11-24T17_58_54_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_bd0bec3c.mp3",
   "It's over. Hollow Creek can finally be quiet... for the right reasons.": "/assets/aistudio/ElevenLabs_2026-11-24T17_59_17_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_1aa82b51.mp3",
 
+  // Player (Jett) — v2.9.0 Extended Mission
+  "Got all five and power is up. Up the Cell Tower—now.": "/assets/aistudio/ElevenLabs_2026-12-12T11_17_49_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_85b1ff22.mp3",
+  "That's five. Now I need all three generators running so the Cell Tower can send them.": "/assets/aistudio/ElevenLabs_2026-12-12T11_18_27_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_8f2635a8.mp3",
+  "Signal boosted! Stay up here on the tower until the evidence finishes sending!": "/assets/aistudio/ElevenLabs_2026-12-12T11_19_06_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_0c079119.mp3",
+  "Signal dropped! We have to stay on top of the tower!": "/assets/aistudio/ElevenLabs_2026-12-12T11_19_44_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_8e71cd3f.mp3",
+
   // Dispatch / Radio (Jerry B.)
   "Hollow Creek caller, we received your photos. Stay where you are. All units, heavy response to Hollow Creek. This is not a drill. I repeat, this is not a drill.": "/assets/aistudio/ElevenLabs_2026-11-24T18_00_04_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_4588a481.mp3",
   "All units, proceed to Main and Fourth. Heavy equipment is cleared to engage.": "/assets/aistudio/ElevenLabs_2026-11-24T18_00_43_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_b1eeacea.mp3",
@@ -30,6 +36,14 @@ LO.VOICE_DATA = {
   "Fire the restraints! Fire, fire, fire!": "/assets/aistudio/ElevenLabs_2026-11-24T18_01_41_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_2b64d269.mp3",
   "Pull it down! All winches, full power!": "/assets/aistudio/ElevenLabs_2026-11-24T18_02_06_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_7e4e1306.mp3",
   "Suspect is down and restrained. Hollow Creek is secure. Good work, everyone.": "/assets/aistudio/ElevenLabs_2026-11-24T18_02_43_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_eeb795da.mp3",
+  "Evidence received! White patrol unit waiting at the South Gate — RUN! Perimeter seals in thirty seconds!": "/assets/aistudio/ElevenLabs_2026-12-12T11_21_15_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_186e55a5.mp3",
+  "Dispatch relay... sector 1 2 3 4... do not pick up this handset again.": "/assets/aistudio/ElevenLabs_2026-12-12T11_24_22_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_59742dd9.mp3",
+
+  // Mimic Decoys (Jett)
+  "...over here...": "/assets/aistudio/ElevenLabs_2026-12-12T11_22_04_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_cb5a0b04.mp3",
+  "...did you hear that?...": "/assets/aistudio/ElevenLabs_2026-12-12T11_22_23_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_5d90766c.mp3",
+  "...wait up...": "/assets/aistudio/ElevenLabs_2026-12-12T11_22_46_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_6979327d.mp3",
+  "...over here, hurry...": "/assets/aistudio/ElevenLabs_2026-12-12T11_23_10_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_aaf2f3d9.mp3",
 
   // Siren Head (Oxley)
   "...EMERGENCY... EMERGENCY...": "/assets/aistudio/ElevenLabs_2026-11-28T20_10_17_Oxley_-_Evil_Character_pvc_s40_sim75_v4_dd4c29af.mp3",

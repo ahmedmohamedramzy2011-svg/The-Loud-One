@@ -919,7 +919,12 @@ window.LO = window.LO || {};
         ? `${targetName}... over here, hurry...`
         : ['...over here...', '...did you hear that?...', '...wait up...'][(this._rand() * 3) | 0];
       if (LO.audio && LO.audio.say && !LO.audio.still) {
-        LO.audio.say('radio', m.lastDecoyText, { pos: m.pos, volume: 0.45 });
+        LO.audio.say('radio', m.lastDecoyText, {
+          pos: m.pos,
+          volume: 0.55,
+          voiceKey: targetName ? '...over here, hurry...' : m.lastDecoyText,
+          skipRadioClicks: true,
+        });
       }
     } else if (kind === 'click') {
       m.lastDecoyText = '*flashlight click in the fog*';
