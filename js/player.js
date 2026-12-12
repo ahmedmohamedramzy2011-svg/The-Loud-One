@@ -165,6 +165,7 @@
       alive: !!this.alive,
       moving: !!this.moving,
       sprinting: !!this.sprinting,
+      onZipline: !!this.onZipline,
       noiseRadius: +(this.noiseRadius || 0).toFixed(1),
       health: Math.round(this.health || 0),
     };
@@ -709,9 +710,9 @@
       const lad = this.nearestLadder();
       const sp = this.nearestHideSpot();
       if (evCar) this.prompt = '<kbd>E</kbd>Evacuate in Patrol Car';
-      else if (pickZipFirst) this.prompt = '<kbd>E</kbd>Ride Zipline Down (Silent)';
+      else if (pickZipFirst) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
       else if (tc) this.prompt = this.getTowerPrompt ? this.getTowerPrompt() : '<kbd>E</kbd>Cell Tower Uplink';
-      else if (zip) this.prompt = '<kbd>E</kbd>Ride Zipline Down (Silent)';
+      else if (zip) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
       else if (gen) this.prompt = gen.active ? 'Generator Online (Powering Grid)' : (this.fuelCans > 0 ? `<kbd>E</kbd>Fuel & Start Generator (${this.fuelCans}/3 Cans)` : 'Generator Offline — Need Fuel Can');
       else if (fc) this.prompt = this.fuelCans >= 3 ? 'Fuel Capacity Full (3/3 Cans)' : '<kbd>E</kbd>Take Fuel Can';
       else if (wm) this.prompt = '<kbd>E</kbd>Take Town Map';
@@ -1175,6 +1176,7 @@
     this.spike = 0;
     this.noiseRadius = 0;
     if (zip.setTrolleyFrac) zip.setTrolleyFrac(0);
+    if (this.onZiplineMount) this.onZiplineMount(zip);
     return true;
   };
 

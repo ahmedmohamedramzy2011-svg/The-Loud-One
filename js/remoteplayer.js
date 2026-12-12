@@ -306,6 +306,7 @@ window.LO = window.LO || {};
 }
     this.moving = !!st.moving;
     this.sprinting = !!st.sprinting;
+    this.onZipline = !!st.onZipline;
     this.noiseRadius = st.noiseRadius || 0;
     if (st.health !== undefined) this.health = st.health;
   };

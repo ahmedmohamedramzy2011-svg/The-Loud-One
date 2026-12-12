@@ -98,6 +98,8 @@
     evacTimer: 30,
     evacFrozen: false,
     berserkT: 0,
+    ziplineGrace: false,
+    ziplineWarnShown: false,
   };
   const _projVec = new THREE.Vector3();
   const _mc = {};
@@ -205,6 +207,24 @@
     }
     return false;
   }
+  function anyLivingPlayerOnZipline() {
+    if (state === 'play' && player && player.alive !== false && player.onZipline) return true;
+    if (Net && Net.isCoop && Net.isCoop() && remotePlayers) {
+      let riding = false;
+      remotePlayers.forEach(rp => { if (rp && rp.alive !== false && rp.onZipline) riding = true; });
+      if (riding) return true;
+    }
+    return false;
+  }
+  function anyLivingPlayerExists() {
+    if (state === 'play' && player && player.alive !== false) return true;
+    if (Net && Net.isCoop && Net.isCoop() && remotePlayers) {
+      let ok = false;
+      remotePlayers.forEach(rp => { if (rp && rp.alive !== false) ok = true; });
+      if (ok) return true;
+    }
+    return false;
+  }
   function lockOutNonSirenEntities() {
     LO.entityLockout = true;
     if (fastone) {
@@ -266,6 +286,8 @@
     mission.evacTimer = 30;
     mission.evacFrozen = false;
     mission.berserkT = 0;
+    mission.ziplineGrace = false;
+    mission.ziplineWarnShown = false;
     releaseEntityLockout();
     stopMissionAudioAndOverlays();
     if (world) {
@@ -287,12 +309,15 @@
       uploadProgress: mission.uploadProgress,
       evacTimer: mission.evacTimer,
       evacFrozen: !!mission.evacFrozen,
+      ziplineGrace: !!mission.ziplineGrace,
     }, extra || {}));
   }
   function abortUploadPhase(fromNet) {
     if (mission.phase !== 'uploading') return;
     mission.phase = 'gather';
     mission.uploadProgress = 0;
+    mission.ziplineGrace = false;
+    mission.ziplineWarnShown = false;
     releaseEntityLockout();
     if (A.setUploadAlarm) A.setUploadAlarm(false);
     if (A.click) A.click(false);
@@ -308,6 +333,10 @@
     mission.phase = 'uploading';
     mission.uploadBeepCd = 0;
     mission.towerNoiseCd = 6.0;
+    if (!already) {
+      mission.ziplineGrace = false;
+      mission.ziplineWarnShown = false;
+    }
     syncTowerState();
     const ctPos = world && world.cellTower ? world.cellTower.pos : null;
     if (A.setUploadAlarm) A.setUploadAlarm(true, ctPos);
@@ -315,7 +344,7 @@
     if (!already) {
       // Stop Siren Head chase on start so it converges via acoustic search around tower
       if (siren && siren.stopChase && (!Net || !Net.isClient())) siren.stopChase();
-      showHint('UPLINK ACTIVE — STAY ON TOP OF THE TOWER FOR 50s! Leaving aborts upload!', 5500);
+      showHint('UPLINK ACTIVE — STAY ATOP THE TOWER! (Zipline safe in final 10s)', 5500);
       A.say('player', 'Signal boosted! Stay up here on the tower until the evidence finishes sending!');
     }
     if (!fromNet && (!Net || !Net.isClient())) {
@@ -369,6 +398,7 @@
     if (typeof m.uploadProgress === 'number') mission.uploadProgress = m.uploadProgress;
     if (typeof m.evacTimer === 'number') mission.evacTimer = m.evacTimer;
     if (m.evacFrozen !== undefined) mission.evacFrozen = !!m.evacFrozen;
+    if (m.ziplineGrace !== undefined) mission.ziplineGrace = !!m.ziplineGrace;
     if (m.phase === 'uploading' && mission.phase !== 'uploading' && mission.phase !== 'evacuate') {
       beginUploadPhase(true);
     } else if (m.phase === 'evacuate' && mission.phase !== 'evacuate') {
@@ -380,6 +410,8 @@
       }
       mission.phase = m.phase;
       if (mission.phase === 'gather') {
+        mission.ziplineGrace = false;
+        mission.ziplineWarnShown = false;
         releaseEntityLockout();
         stopMissionAudioAndOverlays();
         if (world && world.setEvacCarActive) world.setEvacCarActive(false);
@@ -518,9 +550,16 @@
         const uFill = hudEl('uploadFill', () => $('upload-fill')); if (uFill) uFill.style.width = pct + '%';
       }
       const secLeft = Math.max(0, Math.ceil(mission.uploadDuration - mission.uploadProgress));
-      if (secLeft !== _mc.secLeft) {
+      const zipSafe = secLeft <= 10;
+      if (secLeft !== _mc.secLeft || zipSafe !== _mc.zipSafe) {
         _mc.secLeft = secLeft;
-        const uSub = hudEl('uploadSub', () => $('upload-sub')); if (uSub) uSub.textContent = `TRANSMITTING EVIDENCE — STAY ATOP TOWER (${secLeft}s)`;
+        _mc.zipSafe = zipSafe;
+        const uSub = hudEl('uploadSub', () => $('upload-sub'));
+        if (uSub) {
+          uSub.textContent = zipSafe
+            ? `FINALIZING (${secLeft}s) — SAFE TO ZIPLINE DOWN NOW!`
+            : `TRANSMITTING EVIDENCE — STAY ATOP TOWER (${secLeft}s)`;
+        }
       }
     }
     const showEv = mission.phase === 'evacuate';
@@ -554,8 +593,24 @@
     LO.entityLockout = isEntityLockoutActive();
     if (A.setGeneratorHum) A.setGeneratorHum(world.generators, player ? player.pos : null);
     if (mission.phase === 'uploading') {
+      const remaining = Math.max(0, mission.uploadDuration - mission.uploadProgress);
+      if (remaining <= 10.0 && !mission.ziplineWarnShown) {
+        mission.ziplineWarnShown = true;
+        showHint('FINAL 10 SECONDS — You can ride the Zipline (E) now without aborting!', 4200);
+      }
       if (!Net || !Net.isClient()) {
-        if (!anyLivingPlayerAtopTower()) {
+        if (remaining <= 10.05 && anyLivingPlayerOnZipline()) {
+          if (!mission.ziplineGrace) {
+            mission.ziplineGrace = true;
+            if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
+          }
+        }
+        if (!mission.ziplineGrace) {
+          if (!anyLivingPlayerAtopTower()) {
+            abortUploadPhase(false);
+            return;
+          }
+        } else if (!anyLivingPlayerExists()) {
           abortUploadPhase(false);
           return;
         }
@@ -624,6 +679,7 @@
     if (st.alive !== false) sig |= 16;
     if (st.moving) sig |= 32;
     if (st.sprinting) sig |= 64;
+    if (st.onZipline) sig |= 128;
     const hideCode = ((typeof st.hideSpotIdx === 'number' ? st.hideSpotIdx : -1) + 2) & 0xff;
     const pitchCode = Math.round((Number(st.pitch) || 0) * 100) & 0xfff;
     return sig | (hideCode << 8) | (pitchCode << 16);
@@ -2152,6 +2208,25 @@
         return `UPLINK LOCKED — Need ${evidenceCount}/${EVIDENCE_NEEDED} Evidence &amp; ${gc}/3 Generators`;
       }
       return '[E] Boost Signal &amp; Transmit Evidence (50s)';
+    };
+    player.getZiplinePrompt = () => {
+      if (V().extendedMission && mission.phase === 'uploading') {
+        const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
+        if (rem <= 10.05) return '<kbd>E</kbd>Ride Zipline Down (SAFE — Last 10s)';
+        return '<kbd>E</kbd>Ride Zipline Down (ABORTS Uplink until 10s left!)';
+      }
+      return '<kbd>E</kbd>Ride Zipline Down (Silent)';
+    };
+    player.onZiplineMount = () => {
+      if (!V().extendedMission || mission.phase !== 'uploading') return;
+      const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
+      if (rem <= 10.05) {
+        if (!mission.ziplineGrace) {
+          mission.ziplineGrace = true;
+          if (Net && Net.isClient && Net.isClient()) Net.sendToHost({ type: 'tower_zipline' });
+          else if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
+        }
+      }
     };
     player.onTowerUpload = ct => {
       if (!V().extendedMission || mission.phase !== 'gather') return;
@@ -5309,7 +5384,7 @@
       hidden: !!(player.hidden || player.hideAnim),
       hideSpotIdx: player.hidden && player.hidden.idx !== undefined ? player.hidden.idx : -1,
       alive: player.alive !== false, moving: !!player.moving,
-      sprinting: !!player.sprinting, noiseRadius: player.noiseRadius || 0,
+      sprinting: !!player.sprinting, onZipline: !!player.onZipline, noiseRadius: player.noiseRadius || 0,
       health: player.health !== undefined ? player.health : 100,
     };
   }
@@ -7342,6 +7417,13 @@
         } else if (msg.type === 'tower_upload') {
           if (Net.isHost() && V().extendedMission && mission.phase === 'gather' && evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) {
             beginUploadPhase(false);
+          }
+        } else if (msg.type === 'tower_zipline') {
+          if (Net.isHost() && V().extendedMission && mission.phase === 'uploading' && (mission.uploadDuration - mission.uploadProgress) <= 10.25) {
+            if (!mission.ziplineGrace) {
+              mission.ziplineGrace = true;
+              broadcastMissionSync();
+            }
           }
         } else if (msg.type === 'evacuate_start') {
           if (Net.isHost() && V().extendedMission && mission.phase === 'evacuate') {
