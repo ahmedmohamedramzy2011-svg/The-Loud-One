@@ -13,6 +13,13 @@ window.LO = window.LO || {};
     ultra:  { renderScale: 1.25, shadows: 'high', antialias: true,  textures: 'high', viewDistance: 'far',    lighting: 'full' },
   };
 
+  const PERF_PROFILES = {
+    low:    { tier: 'low',    debrisSpawn: 0,  debrisCap: 0,  debrisTrimTo: 0,  debrisLife: 0,   fenceDebrisCount: 0,  shakeScale: 0.12, shockwaveScale: 0.12, dizzyScale: 0.0,  tvfxShockScale: 0.15, tvfxMaxRings: 0, tvfxTearCount: 0 },
+    medium: { tier: 'medium', debrisSpawn: 2,  debrisCap: 10, debrisTrimTo: 6,  debrisLife: 2.0, fenceDebrisCount: 6,  shakeScale: 0.34, shockwaveScale: 0.28, dizzyScale: 0.25, tvfxShockScale: 0.35, tvfxMaxRings: 1, tvfxTearCount: 1 },
+    high:   { tier: 'high',   debrisSpawn: 5,  debrisCap: 24, debrisTrimTo: 18, debrisLife: 3.2, fenceDebrisCount: 10, shakeScale: 0.62, shockwaveScale: 0.58, dizzyScale: 0.60, tvfxShockScale: 0.65, tvfxMaxRings: 2, tvfxTearCount: 2 },
+    ultra:  { tier: 'ultra',  debrisSpawn: 12, debrisCap: 56, debrisTrimTo: 44, debrisLife: 5.0, fenceDebrisCount: 18, shakeScale: 1.00, shockwaveScale: 1.00, dizzyScale: 1.00, tvfxShockScale: 1.00, tvfxMaxRings: 3, tvfxTearCount: 4 },
+  };
+
   const DEFAULTS = Object.assign({
     quality: 'medium',
     fov: 75,
@@ -480,7 +487,7 @@ window.LO = window.LO || {};
   // type: 'choice' (values/labels) or 'range' (min/max/step/format)
   const GRAPHICS_OPTIONS = [
     { section: 'PRESET' },
-    { key: 'quality', label: 'Graphics Quality', desc: 'Sets everything below at once', type: 'choice',
+    { key: 'quality', label: 'Graphics Quality', desc: 'Sets visuals, flying debris & screen shake intensity', type: 'choice',
       values: ['low', 'medium', 'high', 'ultra', 'custom'], labels: ['Low', 'Medium', 'High', 'Ultra', 'Custom'] },
     { section: 'DISPLAY' },
     { key: 'renderScale', label: 'Resolution Scale', type: 'choice', custom: true,
@@ -587,6 +594,17 @@ window.LO = window.LO || {};
     document.body.classList.toggle('testing-build', isTesting);
   }
 
+  function getQualityTier() {
+    if (PERF_PROFILES[S.quality]) return S.quality;
+    if (S.lighting === 'simple' || (Number(S.renderScale) || 1) <= 0.65) return 'low';
+    if (S.shadows === 'high' && (Number(S.renderScale) || 1) >= 1.1) return 'ultra';
+    if (S.shadows !== 'off' || (Number(S.renderScale) || 1) >= 0.95) return 'high';
+    return 'medium';
+  }
+  function getPerfProfile() {
+    return PERF_PROFILES[getQualityTier()] || PERF_PROFILES.medium;
+  }
+
   LO.events = LO.events || new EventTarget();
   LO.isTesting = isTesting;
   LO.AdminAuth = {
@@ -603,6 +621,9 @@ window.LO = window.LO || {};
   LO.Settings = {
     set,
     save,
+    getQualityTier,
+    getPerfProfile,
+    PERF_PROFILES,
     formatKeyCode,
     clampMicThreshold,
     rmsToMicPct,

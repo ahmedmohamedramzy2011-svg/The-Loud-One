@@ -106,9 +106,55 @@
       }
       return false;
     }
+    const TOWER_SITES = [
+      {
+        id: 'east',
+        label: 'East Woodland',
+        grantsAdrenaline: false,
+        tx: 126, tz: -26,
+        zipEndX: 104.0, zipEndZ: -78.0,
+        mx: [1, 0], mz: [0, 1],
+        mountYaw: Math.PI,
+        screenRotY: Math.PI,
+        trailSpur: [[134, -26], [126, -30.5]],
+        zipDur: 2.9,
+      },
+      {
+        id: 'ngate',
+        label: 'N. Gate',
+        grantsAdrenaline: true,
+        tx: -10, tz: 126,
+        zipEndX: 14.0, zipEndZ: 52.0,
+        mx: [0, 1], mz: [1, 0],
+        mountYaw: -Math.PI / 2,
+        screenRotY: -Math.PI / 2,
+        trailSpur: [[-24.5, 117], [-14.8, 126]],
+        zipDur: 3.6,
+      },
+      {
+        id: 'wgate',
+        label: 'W. Gate',
+        grantsAdrenaline: false,
+        tx: -126, tz: -42,
+        zipEndX: -66.0, zipEndZ: -52.0,
+        mx: [-1, 0], mz: [0, -1],
+        mountYaw: 0,
+        screenRotY: 0,
+        trailSpur: [[-125.5, -29.2], [-126, -37.2]],
+        zipDur: 3.1,
+      },
+    ];
+    let towerSite = TOWER_SITES[0];
+    if (opts.towerSite) {
+      towerSite = TOWER_SITES.find(s => s.id === opts.towerSite) || TOWER_SITES[0];
+    } else {
+      const tRng = mulberry(((opts.seed !== undefined ? (opts.seed >>> 0) : 1337) ^ 0x517cc1b7) >>> 0);
+      towerSite = TOWER_SITES[(tRng() * TOWER_SITES.length) | 0];
+    }
+
     reserveBox(-5.8, 3.6, -HALF + 0.5, -HALF + 9.5, 'spawn');
     if (!LO.ver || LO.ver().extendedMission) {
-      reserveBox(102.0, 106.0, -80.2, -75.8, 'zipline');
+      reserveBox(towerSite.zipEndX - 3.0, towerSite.zipEndX + 3.0, towerSite.zipEndZ - 3.0, towerSite.zipEndZ + 3.0, 'zipline');
     }
 
     // ---------- materials ----------
@@ -3446,19 +3492,24 @@
       reserveBox(-14, 14, -520, -HALF, 'road');
       reserveBox(10, 25, -176, -162, 'hero');
       if (!LO.ver || LO.ver().extendedMission) {
-        reserveBox(117.5, 134.5, -34.5, -17.5, 'celltower');
+        const ts = towerSite;
+        reserveBox(ts.tx - 8.5, ts.tx + 8.5, ts.tz - 8.5, ts.tz + 8.5, 'celltower');
+        const zipStartX = ts.tx + ts.mx[0] * (-2.55);
+        const zipStartZ = ts.tz + ts.mz[0] * (-2.55);
         for (let zs = 1; zs <= 9; zs++) {
           const zt = zs / 10;
-          const zx = 123.5 + (104.0 - 123.5) * zt;
-          const zz = -26.0 + (-78.0 - (-26.0)) * zt;
-          if (zx > HALF - 2.5) reserveBox(zx - 2.6, zx + 2.6, zz - 2.6, zz + 2.6, 'zipline');
+          const zx = zipStartX + (ts.zipEndX - zipStartX) * zt;
+          const zz = zipStartZ + (ts.zipEndZ - zipStartZ) * zt;
+          if (Math.abs(zx) > HALF - 2.5 || Math.abs(zz) > HALF - 2.5) {
+            reserveBox(zx - 2.6, zx + 2.6, zz - 2.6, zz + 2.6, 'zipline');
+          }
         }
       }
 
       // Outskirt buildings beyond the wooden fence: full town-styled models spaced with weaving paths between them
       const outskirtBoxes = [];
       if (!LO.ver || LO.ver().extendedMission) {
-        outskirtBoxes.push({ x0: 120.5, x1: 131.5, z0: -31.5, z1: -20.5, cx: 126, cz: -26 });
+        outskirtBoxes.push({ x0: towerSite.tx - 5.5, x1: towerSite.tx + 5.5, z0: towerSite.tz - 5.5, z1: towerSite.tz + 5.5, cx: towerSite.tx, cz: towerSite.tz });
       }
       for (const side of [0, 1, 2, 3]) {
         for (let k = -HALF - 10; k <= HALF + 10; ) {
@@ -3540,8 +3591,8 @@
       addTrailPath([[109, 27], [116, 28.5], [123, 25.2], [129, 27.4], [133.5, 27.0]], 4.0); // East gate -> Fire Lookout
       addTrailPath([[123, 25.2], [121, 46], [142, 66], [120, 88], [142, 110], [134, 136], [104, 121], [72, 143], [38, 121], [4, 142], [-27, 138]], 4.2); // NE woodland loop
       addTrailPath([[123, 25.2], [120, 2], [142, -24], [120, -52], [142, -82], [134, -118], [96, -142], [60, -120], [22, -138]], 4.2); // SE woodland loop
-      if (!LO.ver || LO.ver().extendedMission) {
-        addTrailPath([[134, -26], [126, -30.5]], 3.6); // Spur trail to East Woodland Cell Tower ladder
+      if ((!LO.ver || LO.ver().extendedMission) && towerSite.trailSpur) {
+        addTrailPath(towerSite.trailSpur, 3.6); // Spur trail to active Cell Tower ladder
       }
       addTrailPath([[-27, 109], [-24.5, 117], [-29.2, 125], [-27, 138]], 4.0); // North gate -> Ranger Evidence
       addTrailPath([[-27, 138], [-58, 121], [-94, 143], [-134, 134], [-142, 98], [-120, 62], [-142, 24], [-121, -8], [-135, -24]], 4.2); // NW woodland loop
@@ -3613,9 +3664,34 @@
 
       // Extended Mission Loop (v2.8.5+): Climbable Steel Cell Tower, 3 Portable Generators, 5 Fuel Cans, White-Highlighted Evacuation Car
       if (!LO.ver || LO.ver().extendedMission) {
-        // 1. East Woodland Lattice Cell Tower at (126, 0, -26)
+        // 1. Randomized Climbable Woodland Lattice Cell Tower (East Woodland / N. Gate / W. Gate)
         {
-          const tx = 126, tz = -26, deckY = 14.0, mastTop = 21.2;
+          const ts = towerSite;
+          const tx = ts.tx, tz = ts.tz, deckY = 14.0, mastTop = 21.2;
+          const mx0 = ts.mx[0], mx1 = ts.mx[1], mz0 = ts.mz[0], mz1 = ts.mz[1];
+          const twP = (lx, lz) => [tx + mx0 * lx + mx1 * lz, tz + mz0 * lx + mz1 * lz];
+          const boxLocal = (w, h, d, lx, ly, lz, material, o) => {
+            const [wx, wz] = twP(lx, lz);
+            const sw = Math.abs(mx0) * w + Math.abs(mx1) * d;
+            const sd = Math.abs(mz0) * w + Math.abs(mz1) * d;
+            return box(sw, h, sd, material, wx, ly, wz, o);
+          };
+          const boxAtLocal = (lx0, lx1, ly0, ly1, lz0, lz1, material, o) => {
+            const [ax, az] = twP(lx0, lz0);
+            const [bx, bz] = twP(lx1, lz1);
+            return boxAt(Math.min(ax, bx), Math.max(ax, bx), ly0, ly1, Math.min(az, bz), Math.max(az, bz), material, o);
+          };
+          const decoBoxLocal = (material, w, h, d, lx, ly, lz) => {
+            const [wx, wz] = twP(lx, lz);
+            const sw = Math.abs(mx0) * w + Math.abs(mx1) * d;
+            const sd = Math.abs(mz0) * w + Math.abs(mz1) * d;
+            return decoBox(material, sw, h, sd, wx, ly, wz);
+          };
+          const decoStrutLocal = (material, lx0, y0, lz0, lx1, y1, lz1, w, d) => {
+            const [ax, az] = twP(lx0, lz0);
+            const [bx, bz] = twP(lx1, lz1);
+            return decoStrut(material, ax, y0, az, bx, y1, bz, w, d);
+          };
           const steelMat = M.pole;
           const beamMat = M.iron;
           const hazardMat = mat({ color: 0xa83226, roughness: 0.65, metalness: 0.25 });
@@ -3625,8 +3701,8 @@
           const bOff = 2.15, tOff = 1.45;
           const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
           corners.forEach(([sx, sz]) => {
-            box(0.62, 0.85, 0.62, M.concrete, tx + sx * bOff, 0.425, tz + sz * bOff, { collide: true, minY: 0 });
-            decoStrut(hazardMat, tx + sx * bOff, 0.4, tz + sz * bOff, tx + sx * tOff, deckY, tz + sz * tOff, 0.14, 0.14);
+            boxLocal(0.62, 0.85, 0.62, sx * bOff, 0.425, sz * bOff, M.concrete, { collide: true, minY: 0 });
+            decoStrutLocal(hazardMat, sx * bOff, 0.4, sz * bOff, sx * tOff, deckY, sz * tOff, 0.14, 0.14);
           });
           // horizontal collars + diagonal lattice cross-bracing (4 vertical bays)
           for (let bay = 0; bay < 4; bay++) {
@@ -3635,66 +3711,71 @@
             const w0 = bOff + (tOff - bOff) * k0, w1 = bOff + (tOff - bOff) * k1;
             const ringEdges = [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]];
             ringEdges.forEach(([a, b]) => {
-              decoStrut(steelMat, tx + a[0] * w1, y1, tz + a[1] * w1, tx + b[0] * w1, y1, tz + b[1] * w1, 0.08, 0.08);
-              if (bay > 0 || !(a[1] === -1 && b[1] === -1)) { // leave bottom north ladder entry clear
-                decoStrut(steelMat, tx + a[0] * w0, y0, tz + a[1] * w0, tx + b[0] * w1, y1, tz + b[1] * w1, 0.065, 0.065);
-                decoStrut(steelMat, tx + b[0] * w0, y0, tz + b[1] * w0, tx + a[0] * w1, y1, tz + a[1] * w1, 0.065, 0.065);
+              decoStrutLocal(steelMat, a[0] * w1, y1, a[1] * w1, b[0] * w1, y1, b[1] * w1, 0.08, 0.08);
+              if (bay > 0 || !(a[1] === -1 && b[1] === -1)) { // leave bottom ladder entry clear
+                decoStrutLocal(steelMat, a[0] * w0, y0, a[1] * w0, b[0] * w1, y1, b[1] * w1, 0.065, 0.065);
+                decoStrutLocal(steelMat, b[0] * w0, y0, b[1] * w0, a[0] * w1, y1, a[1] * w1, 0.065, 0.065);
               }
             });
           }
-          // steel ladder on North face (x = 126, z = -28.55), climbable from y = 0 to y = 14.05
-          const ladZ = tz - 2.55;
+          // steel ladder on local -Z face (0, -2.55), climbable from y = 0 to y = 14.05
           [-0.27, 0.27].forEach(ox => {
-            decoBox(steelMat, 0.055, deckY + 1.05, 0.055, tx + ox, (deckY + 1.05) * 0.5, ladZ);
+            decoBoxLocal(steelMat, 0.055, deckY + 1.05, 0.055, ox, (deckY + 1.05) * 0.5, -2.55);
           });
           for (let ry = 0.45; ry <= deckY + 0.85; ry += 0.46) {
-            decoBox(steelMat, 0.52, 0.036, 0.036, tx, ry, ladZ);
+            decoBoxLocal(steelMat, 0.52, 0.036, 0.036, 0, ry, -2.55);
           }
           // top steel deck grating + walkSurface
           boxAt(tx - 2.5, tx + 2.5, deckY - 0.16, deckY, tz - 2.5, tz + 2.5, beamMat, { collide: false, occlude: true, tile: 4 });
           walkSurface({ type: 'flat', minX: tx - 2.5, maxX: tx + 2.5, minZ: tz - 2.5, maxZ: tz + 2.5, y: deckY });
-          // top perimeter guardrails (North side leaves ladder portal x: 125.1..126.9 open; West side leaves zipline bay z: -26.85..-25.15 open)
-          boxAt(tx - 2.52, tx + 2.52, deckY + 1.0, deckY + 1.08, tz + 2.42, tz + 2.54, beamMat, { collide: true, minY: deckY });
-          boxAt(tx - 2.52, tx + 2.52, deckY + 0.50, deckY + 0.56, tz + 2.44, tz + 2.52, beamMat, { collide: false });
-          boxAt(tx - 2.54, tx - 2.42, deckY + 1.0, deckY + 1.08, tz - 2.5, tz - 0.85, beamMat, { collide: true, minY: deckY });
-          boxAt(tx - 2.52, tx - 2.44, deckY + 0.50, deckY + 0.56, tz - 2.5, tz - 0.85, beamMat, { collide: false });
-          boxAt(tx - 2.54, tx - 2.42, deckY + 1.0, deckY + 1.08, tz + 0.85, tz + 2.5, beamMat, { collide: true, minY: deckY });
-          boxAt(tx - 2.52, tx - 2.44, deckY + 0.50, deckY + 0.56, tz + 0.85, tz + 2.5, beamMat, { collide: false });
-          boxAt(tx + 2.42, tx + 2.54, deckY + 1.0, deckY + 1.08, tz - 2.5, tz + 2.5, beamMat, { collide: true, minY: deckY });
-          boxAt(tx + 2.44, tx + 2.52, deckY + 0.50, deckY + 0.56, tz - 2.5, tz + 2.5, beamMat, { collide: false });
-          boxAt(tx - 2.52, tx - 0.90, deckY + 1.0, deckY + 1.08, tz - 2.54, tz - 2.42, beamMat, { collide: true, minY: deckY });
-          boxAt(tx + 0.90, tx + 2.52, deckY + 1.0, deckY + 1.08, tz - 2.54, tz - 2.42, beamMat, { collide: true, minY: deckY });
+          // top perimeter guardrails (local -Z leaves ladder portal open; local -X leaves zipline bay open)
+          boxAtLocal(-2.52, 2.52, deckY + 1.0, deckY + 1.08, 2.42, 2.54, beamMat, { collide: true, minY: deckY });
+          boxAtLocal(-2.52, 2.52, deckY + 0.50, deckY + 0.56, 2.44, 2.52, beamMat, { collide: false });
+          boxAtLocal(-2.54, -2.42, deckY + 1.0, deckY + 1.08, -2.5, -0.85, beamMat, { collide: true, minY: deckY });
+          boxAtLocal(-2.52, -2.44, deckY + 0.50, deckY + 0.56, -2.5, -0.85, beamMat, { collide: false });
+          boxAtLocal(-2.54, -2.42, deckY + 1.0, deckY + 1.08, 0.85, 2.5, beamMat, { collide: true, minY: deckY });
+          boxAtLocal(-2.52, -2.44, deckY + 0.50, deckY + 0.56, 0.85, 2.5, beamMat, { collide: false });
+          boxAtLocal(2.42, 2.54, deckY + 1.0, deckY + 1.08, -2.5, 2.5, beamMat, { collide: true, minY: deckY });
+          boxAtLocal(2.44, 2.52, deckY + 0.50, deckY + 0.56, -2.5, 2.5, beamMat, { collide: false });
+          boxAtLocal(-2.52, -0.90, deckY + 1.0, deckY + 1.08, -2.54, -2.42, beamMat, { collide: true, minY: deckY });
+          boxAtLocal(0.90, 2.52, deckY + 1.0, deckY + 1.08, -2.54, -2.42, beamMat, { collide: true, minY: deckY });
           // antenna mast + microwave drum + blinking aviation beacon
-          decoBox(steelMat, 0.24, mastTop - deckY, 0.24, tx + 1.45, deckY + (mastTop - deckY) * 0.5, tz + 1.45);
+          const [mastX, mastZ] = twP(1.45, 1.45);
+          decoBoxLocal(steelMat, 0.24, mastTop - deckY, 0.24, 1.45, deckY + (mastTop - deckY) * 0.5, 1.45);
           [0, 2.1, -2.1].forEach(ang => {
-            const sx = tx + 1.45 + Math.cos(ang) * 0.52, sz = tz + 1.45 + Math.sin(ang) * 0.52;
+            const sx = mastX + Math.cos(ang) * 0.52, sz = mastZ + Math.sin(ang) * 0.52;
             box(0.24, 1.55, 0.42, mat({ color: 0xc2c6ca, roughness: 0.45, metalness: 0.3 }), sx, mastTop - 1.8, sz, { ry: -ang, collide: false });
           });
-          decoCyl(mat({ color: 0xcac6be, roughness: 0.4 }), 0.65, 0.65, 0.45, tx - 1.45, deckY + 2.6, tz + 1.45, 10, { rz: Math.PI / 2 });
-          decoBox(steelMat, 0.14, 2.8, 0.14, tx - 1.65, deckY + 1.4, tz + 1.45);
-          // Uplink Terminal Console on south deck edge
-          box(1.35, 1.25, 0.68, beamMat, tx, deckY + 0.625, tz + 1.55, { collide: true, minY: deckY });
-          decoBox(M.dark, 1.15, 0.65, 0.08, tx, deckY + 0.88, tz + 1.20);
+          const [drumX, drumZ] = twP(-1.45, 1.45);
+          const [drumPostX, drumPostZ] = twP(-1.65, 1.45);
+          decoCyl(mat({ color: 0xcac6be, roughness: 0.4 }), 0.65, 0.65, 0.45, drumX, deckY + 2.6, drumZ, 10, { rz: Math.PI / 2 });
+          decoBox(steelMat, 0.14, 2.8, 0.14, drumPostX, deckY + 1.4, drumPostZ);
+          // Uplink Terminal Console on local +Z deck edge
+          boxLocal(1.35, 1.25, 0.68, 0, deckY + 0.625, 1.55, beamMat, { collide: true, minY: deckY });
+          decoBoxLocal(M.dark, 1.15, 0.65, 0.08, 0, deckY + 0.88, 1.20);
           const scrMat = new THREE.MeshBasicMaterial({ color: 0x3b1212 });
           const scrMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.44), scrMat);
-          scrMesh.position.set(tx, deckY + 0.88, tz + 1.15);
-          scrMesh.rotation.y = Math.PI;
+          const [scrX, scrZ] = twP(0, 1.15);
+          scrMesh.position.set(scrX, deckY + 0.88, scrZ);
+          scrMesh.rotation.y = ts.screenRotY;
           scrMesh.userData.keepDynamic = true;
           W.root.add(scrMesh);
           const ledMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
-          const ledMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.08, 0.06), ledMat);
-          ledMesh.position.set(tx + 0.42, deckY + 1.26, tz + 1.24);
+          const [ledX, ledZ] = twP(0.42, 1.24);
+          const ledMesh = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(mx0) * 0.18 + Math.abs(mx1) * 0.06, 0.08, Math.abs(mz0) * 0.18 + Math.abs(mz1) * 0.06), ledMat);
+          ledMesh.position.set(ledX, deckY + 1.26, ledZ);
           ledMesh.userData.keepDynamic = true;
           W.root.add(ledMesh);
+          const [cgX, cgZ] = twP(0, 1.08);
           const consoleGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,255,255,0.65)'), color: 0xff2b2b, depthWrite: false, transparent: true, opacity: 0.48 }));
           consoleGlow.scale.set(1.6, 1.1, 1);
-          consoleGlow.position.set(tx, deckY + 1.05, tz + 1.08);
+          consoleGlow.position.set(cgX, deckY + 1.05, cgZ);
           consoleGlow.userData.keepDynamic = true;
           W.root.add(consoleGlow);
           // tower peak red aviation beacon
           const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff241a });
           const beaconOrb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), beaconMat);
-          beaconOrb.position.set(tx + 1.45, mastTop + 0.22, tz + 1.45);
+          beaconOrb.position.set(mastX, mastTop + 0.22, mastZ);
           beaconOrb.userData.keepDynamic = true;
           W.root.add(beaconOrb);
           const beaconLight = new THREE.PointLight(0xff241a, 1.5, 36, 1.4);
@@ -3707,22 +3788,24 @@
           beaconGlow.userData.keepDynamic = true;
           W.root.add(beaconGlow);
 
-          // Silent Escape Zipline (West tower deck anchor -> 5th Ave street landing stanchion)
-          const zipStartAnchor = new THREE.Vector3(tx - 2.55, deckY + 2.18, tz);
-          const zipEndX = 104.0, zipEndZ = -78.0;
+          // Silent Escape Zipline (tower deck anchor -> town street landing stanchion)
+          const [zsAx, zsAz] = twP(-2.55, 0);
+          const zipStartAnchor = new THREE.Vector3(zsAx, deckY + 2.18, zsAz);
+          const zipEndX = ts.zipEndX, zipEndZ = ts.zipEndZ;
           const zipEndAnchor = new THREE.Vector3(zipEndX, 2.35, zipEndZ);
           const zipDx = zipEndX - zipStartAnchor.x, zipDz = zipEndZ - zipStartAnchor.z;
           const zipLenH = Math.hypot(zipDx, zipDz) || 1;
           const zipUx = zipDx / zipLenH, zipUz = zipDz / zipLenH;
           const zipYaw = Math.atan2(-zipUx, -zipUz);
           // Deck anchor A-frame pylon + indicator beacon
-          decoBox(beamMat, 0.14, 2.28, 0.14, tx - 2.48, deckY + 1.14, tz - 0.72);
-          decoBox(beamMat, 0.14, 2.28, 0.14, tx - 2.48, deckY + 1.14, tz + 0.72);
-          decoBox(beamMat, 0.16, 0.14, 1.62, tx - 2.48, deckY + 2.22, tz);
-          decoStrut(steelMat, tx - 1.9, deckY + 0.08, tz - 0.72, tx - 2.48, deckY + 2.15, tz - 0.72, 0.07, 0.07);
-          decoStrut(steelMat, tx - 1.9, deckY + 0.08, tz + 0.72, tx - 2.48, deckY + 2.15, tz + 0.72, 0.07, 0.07);
+          decoBoxLocal(beamMat, 0.14, 2.28, 0.14, -2.48, deckY + 1.14, -0.72);
+          decoBoxLocal(beamMat, 0.14, 2.28, 0.14, -2.48, deckY + 1.14, 0.72);
+          decoBoxLocal(beamMat, 0.16, 0.14, 1.62, -2.48, deckY + 2.22, 0);
+          decoStrutLocal(steelMat, -1.9, deckY + 0.08, -0.72, -2.48, deckY + 2.15, -0.72, 0.07, 0.07);
+          decoStrutLocal(steelMat, -1.9, deckY + 0.08, 0.72, -2.48, deckY + 2.15, 0.72, 0.07, 0.07);
+          const [zlX, zlZ] = twP(-2.48, 0);
           const zipLamp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.18), new THREE.MeshBasicMaterial({ color: 0x52f2ff }));
-          zipLamp.position.set(tx - 2.48, deckY + 2.36, tz);
+          zipLamp.position.set(zlX, deckY + 2.36, zlZ);
           zipLamp.userData.keepDynamic = true;
           W.root.add(zipLamp);
           const zipLampGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(82,242,255,0.75)'), depthWrite: false, transparent: true }));
@@ -3730,7 +3813,7 @@
           zipLampGlow.position.copy(zipLamp.position);
           zipLampGlow.userData.keepDynamic = true;
           W.root.add(zipLampGlow);
-          // Landing steel stanchion on 5th Ave
+          // Landing steel stanchion in town street
           box(0.84, 0.24, 0.84, M.concrete, zipEndX, 0.12, zipEndZ, { collide: false, cast: false });
           box(0.24, 2.45, 0.24, beamMat, zipEndX, 1.225, zipEndZ, { collide: false });
           collider(zipEndX - 0.36, zipEndX + 0.36, zipEndZ - 0.36, zipEndZ + 0.36, 2.5, 0);
@@ -3752,26 +3835,40 @@
           trolley.position.copy(zipStartAnchor);
           W.root.add(trolley);
 
+          const [ladWorldX, ladWorldZ] = twP(0, -2.55);
+          const [climberX, climberZ] = twP(0, -3.03);
+          const [ladTopRefX, ladTopRefZ] = twP(0, -1.65);
+          const [disTopX, disTopZ] = twP(0, -1.35);
+          const [disBotX, disBotZ] = twP(0, -3.90);
+          const [mountX, mountZ] = twP(-2.15, 0);
+          const [conWorldX, conWorldZ] = twP(0, 1.25);
+
           W.ladders.push({
-            x: tx, z: ladZ, climbZ: ladZ - 0.48,
-            bottomY: 0, topY: deckY + 0.05, radius: 1.85,
-            dismountTop: { x: tx, y: deckY + 0.05, z: tz - 1.35 },
-            dismountBottom: { x: tx, y: 0, z: ladZ - 1.35 },
+            x: ladWorldX, z: ladWorldZ,
+            climbX: climberX, climbZ: climberZ,
+            topX: ladTopRefX, topZ: ladTopRefZ,
+            mountYaw: ts.mountYaw,
+            bottomY: 0, topY: deckY + 0.05, radius: 1.95,
+            dismountTop: { x: disTopX, y: deckY + 0.05, z: disTopZ },
+            dismountBottom: { x: disBotX, y: 0, z: disBotZ },
           });
           W.cellTower = {
+            siteId: ts.id,
+            siteLabel: ts.label,
+            grantsAdrenaline: !!ts.grantsAdrenaline,
             pos: new THREE.Vector3(tx, 0, tz),
             deckY,
-            consolePos: new THREE.Vector3(tx, deckY + 1.0, tz + 1.25),
+            consolePos: new THREE.Vector3(conWorldX, deckY + 1.0, conWorldZ),
             beaconMat, beaconLight, beaconGlow,
             consoleScreenMat: scrMat, consoleLedMat: ledMat, consoleGlow,
             zipline: {
-              mountPos: new THREE.Vector3(tx - 2.15, deckY, tz),
+              mountPos: new THREE.Vector3(mountX, deckY, mountZ),
               startPos: new THREE.Vector3(zipStartAnchor.x, deckY + 0.25, zipStartAnchor.z),
               endPos: new THREE.Vector3(zipEndX - zipUx * 1.55, 0, zipEndZ - zipUz * 1.55),
               anchorStart: zipStartAnchor,
               anchorEnd: zipEndAnchor,
               yaw: zipYaw,
-              duration: 2.9,
+              duration: ts.zipDur || 2.9,
               interactRadius: 2.55,
               trolley,
               setTrolleyFrac(u) {
@@ -4268,8 +4365,10 @@
       return out;
     };
     W.isIndoor = function (p) {
-      const inExt = (p.x > 130 && p.x < 146 && p.z > 23 && p.z < 31) || (p.x >= 120 && p.x <= 132 && p.z >= -32 && p.z <= -20);
-      if (Math.abs(p.x) > HALF + 2 && !inExt) return false;
+      const ct = W.cellTower && W.cellTower.pos;
+      const inTower = !!(ct && p.x >= ct.x - 6 && p.x <= ct.x + 6 && p.z >= ct.z - 6 && p.z <= ct.z + 6);
+      const inExt = (p.x > 130 && p.x < 146 && p.z > 23 && p.z < 31) || inTower;
+      if ((Math.abs(p.x) > HALF + 2 || Math.abs(p.z) > HALF + 2) && !inExt) return false;
       const py = p.y || 0;
       for (let i = 0; i < W.interiors.length; i++) {
         const r = W.interiors[i];
@@ -4280,8 +4379,10 @@
       return false;
     };
     W.floorHeightAt = function (x, z, curY) {
-      const inExt = (x > 130 && x < 146 && z > 23 && z < 31) || (x >= 120 && x <= 132 && z >= -32 && z <= -20);
-      if (Math.abs(x) > HALF + 2 && !inExt) return 0;
+      const ct = W.cellTower && W.cellTower.pos;
+      const inTower = !!(ct && x >= ct.x - 6 && x <= ct.x + 6 && z >= ct.z - 6 && z <= ct.z + 6);
+      const inExt = (x > 130 && x < 146 && z > 23 && z < 31) || inTower;
+      if ((Math.abs(x) > HALF + 2 || Math.abs(z) > HALF + 2) && !inExt) return 0;
       const maxStep = (curY || 0) + 0.72;
       let best = 0;
       for (let i = 0; i < W.walkSurfaces.length; i++) {
@@ -4503,10 +4604,15 @@
       }
       if (!skipSync) W.syncOccluders();
 
-      // erupting flying debris parts pushed in Siren Head's travel direction (pooled + capped)
+      // erupting flying debris parts pushed in Siren Head's travel direction (quality-scaled + pooled)
+      const perfProf = (LO.Settings && LO.Settings.getPerfProfile) ? LO.Settings.getPerfProfile() : null;
+      const debCap = perfProf ? perfProf.debrisCap : 48;
+      const debTrim = perfProf ? perfProf.debrisTrimTo : 40;
+      const debWant = perfProf ? perfProf.debrisSpawn : 8;
+      const debLife = perfProf ? perfProf.debrisLife : 4.2;
       let nonPersist = 0;
       for (let i = 0; i < W.flyingDebris.length; i++) if (!W.flyingDebris[i].persistent) nonPersist++;
-      while (nonPersist > 40) {
+      while (nonPersist > debTrim) {
         let removed = false;
         for (let i = 0; i < W.flyingDebris.length; i++) {
           if (!W.flyingDebris[i].persistent) {
@@ -4519,28 +4625,30 @@
         }
         if (!removed) break;
       }
-      const ox = impactPos ? impactPos.x : b.cx, oz = impactPos ? impactPos.z : b.cz;
-      const dx = dir ? dir.x : 0, dz = dir ? dir.z : 1;
-      const mats = [M.brick, M.rubble, M.wood, M.trim];
-      const spawnCount = Math.min(8, Math.max(0, 48 - nonPersist));
-      for (let i = 0; i < spawnCount; i++) {
-        const sx = 0.28 + Math.random() * 0.65, sy = 0.18 + Math.random() * 0.4, sz = 0.28 + Math.random() * 0.9;
-        const m = acquireDebrisMesh(_debrisGeo, mats[i % mats.length]);
-        m.scale.set(sx, sy, sz);
-        m.position.set(ox + (Math.random() - 0.5) * 5, 1.5 + Math.random() * Math.min(7, b.H * 0.6), oz + (Math.random() - 0.5) * 5);
-        m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-        const fwdSp = 5 + Math.random() * 14, sideSp = (Math.random() - 0.5) * 14;
-        W.flyingDebris.push({
-          mesh: m, halfY: sy * 0.5,
-          vx: dx * fwdSp + (-dz) * sideSp,
-          vy: 3 + Math.random() * 10,
-          vz: dz * fwdSp + dx * sideSp,
-          rx: (Math.random() - 0.5) * 10,
-          ry: (Math.random() - 0.5) * 10,
-          rz: (Math.random() - 0.5) * 10,
-          settled: false,
-          life: 4.2,
-        });
+      if (debWant > 0 && debCap > 0) {
+        const ox = impactPos ? impactPos.x : b.cx, oz = impactPos ? impactPos.z : b.cz;
+        const dx = dir ? dir.x : 0, dz = dir ? dir.z : 1;
+        const mats = [M.brick, M.rubble, M.wood, M.trim];
+        const spawnCount = Math.min(debWant, Math.max(0, debCap - nonPersist));
+        for (let i = 0; i < spawnCount; i++) {
+          const sx = 0.28 + Math.random() * 0.65, sy = 0.18 + Math.random() * 0.4, sz = 0.28 + Math.random() * 0.9;
+          const m = acquireDebrisMesh(_debrisGeo, mats[i % mats.length]);
+          m.scale.set(sx, sy, sz);
+          m.position.set(ox + (Math.random() - 0.5) * 5, 1.5 + Math.random() * Math.min(7, b.H * 0.6), oz + (Math.random() - 0.5) * 5);
+          m.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+          const fwdSp = 5 + Math.random() * 14, sideSp = (Math.random() - 0.5) * 14;
+          W.flyingDebris.push({
+            mesh: m, halfY: sy * 0.5,
+            vx: dx * fwdSp + (-dz) * sideSp,
+            vy: 3 + Math.random() * 10,
+            vz: dz * fwdSp + dx * sideSp,
+            rx: (Math.random() - 0.5) * 10,
+            ry: (Math.random() - 0.5) * 10,
+            rz: (Math.random() - 0.5) * 10,
+            settled: false,
+            life: debLife,
+          });
+        }
       }
       return true;
     };
@@ -4653,8 +4761,10 @@
         }
       }
 
-      // dynamic airborne boards that bounce and stay settled on the ground permanently (pooled)
-      for (let i = 0; i < 18; i++) {
+      // dynamic airborne boards that bounce and stay settled on the ground permanently (quality-scaled + pooled)
+      const fenceProf = (LO.Settings && LO.Settings.getPerfProfile) ? LO.Settings.getPerfProfile() : null;
+      const fenceDebCount = fenceProf ? fenceProf.fenceDebrisCount : 18;
+      for (let i = 0; i < fenceDebCount; i++) {
         const pw = 0.14 + Math.random() * 0.10;
         const ph = 0.045;
         const pl = 0.65 + Math.random() * 1.15;

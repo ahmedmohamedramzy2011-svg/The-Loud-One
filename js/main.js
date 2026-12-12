@@ -185,6 +185,63 @@
     else if (evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) world.cellTower.setTerminalState('ready');
     else world.cellTower.setTerminalState('locked');
   }
+  function isEntityLockoutActive() {
+    return !!(V().extendedMission && (mission.phase === 'uploading' || mission.phase === 'evacuate'));
+  }
+  function isPlayerAtopTower(p, ct) {
+    if (!p || !ct || !ct.pos || p.alive === false || p.onZipline) return false;
+    const minY = (ct.deckY || 14.0) - 1.8;
+    if ((p.pos.y || 0) < minY) return false;
+    return Math.abs(p.pos.x - ct.pos.x) <= 3.1 && Math.abs(p.pos.z - ct.pos.z) <= 3.1;
+  }
+  function anyLivingPlayerAtopTower() {
+    const ct = world && world.cellTower;
+    if (!ct) return true;
+    if (state === 'play' && isPlayerAtopTower(player, ct)) return true;
+    if (Net && Net.isCoop && Net.isCoop() && remotePlayers) {
+      let ok = false;
+      remotePlayers.forEach(rp => { if (isPlayerAtopTower(rp, ct)) ok = true; });
+      if (ok) return true;
+    }
+    return false;
+  }
+  function lockOutNonSirenEntities() {
+    LO.entityLockout = true;
+    if (fastone) {
+      if (fastone.stopChase) fastone.stopChase();
+      if (fastone.reset) fastone.reset();
+    }
+    if (sneaky) {
+      if (sneaky.attacking && sneaky.vanish) sneaky.vanish(player, false);
+      else if (sneaky.reset) sneaky.reset();
+    }
+    if (moths) {
+      if (moths.moths) {
+        for (let mi = 0; mi < moths.moths.length; mi++) {
+          moths.moths[mi].lit = 0;
+          moths.moths[mi]._stepCd = 0.12;
+        }
+      }
+      if (moths.root) moths.root.visible = false;
+    }
+    if (A.setMothFlutter) A.setMothFlutter(0);
+    if (entitiesV285 && entitiesV285.stopAllChases) entitiesV285.stopAllChases(player);
+    if (LO.ambush) {
+      LO.ambush.active = null;
+      LO.ambush.gapUntil = gameTime + 999;
+    }
+    if (player) {
+      player.silentTime = 0;
+      player.silentTick = 0;
+      player.exposure = 0;
+      player.flickerForce = false;
+    }
+  }
+  function releaseEntityLockout() {
+    LO.entityLockout = false;
+    if (moths && moths.root) moths.root.visible = true;
+    if (LO.ambush && LO.ambush.gapUntil > gameTime + 12) LO.ambush.gapUntil = gameTime + 6;
+  }
   function stopMissionAudioAndOverlays() {
     document.body.classList.remove('berserk-evac');
     clearBerserkChroma();
@@ -209,6 +266,7 @@
     mission.evacTimer = 30;
     mission.evacFrozen = false;
     mission.berserkT = 0;
+    releaseEntityLockout();
     stopMissionAudioAndOverlays();
     if (world) {
       applyFuelMask(0);
@@ -219,9 +277,9 @@
     }
     if (siren && siren.setBerserk) siren.setBerserk(false);
   }
-  function broadcastMissionSync() {
+  function broadcastMissionSync(extra) {
     if (!Net || !Net.isHost || !Net.isHost() || !Net.broadcast) return;
-    Net.broadcast({
+    Net.broadcast(Object.assign({
       type: 'mission_sync',
       phase: mission.phase,
       gensMask: mission.gensMask,
@@ -229,7 +287,20 @@
       uploadProgress: mission.uploadProgress,
       evacTimer: mission.evacTimer,
       evacFrozen: !!mission.evacFrozen,
-    });
+    }, extra || {}));
+  }
+  function abortUploadPhase(fromNet) {
+    if (mission.phase !== 'uploading') return;
+    mission.phase = 'gather';
+    mission.uploadProgress = 0;
+    releaseEntityLockout();
+    if (A.setUploadAlarm) A.setUploadAlarm(false);
+    if (A.click) A.click(false);
+    syncTowerState();
+    showHint('UPLINK ABORTED — You left the Cell Tower! Climb back up to restart.', 5200);
+    if (A.say) A.say('player', 'Signal dropped! We have to stay on top of the tower!');
+    if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync({ aborted: true });
+    updateMissionUI();
   }
   function beginUploadPhase(fromNet) {
     if (!V().extendedMission || mission.phase === 'evacuate') return;
@@ -240,31 +311,12 @@
     syncTowerState();
     const ctPos = world && world.cellTower ? world.cellTower.pos : null;
     if (A.setUploadAlarm) A.setUploadAlarm(true, ctPos);
+    lockOutNonSirenEntities();
     if (!already) {
-      // Stop every active chase immediately when uplink begins so player can zip down safely
+      // Stop Siren Head chase on start so it converges via acoustic search around tower
       if (siren && siren.stopChase && (!Net || !Net.isClient())) siren.stopChase();
-      if (fastone && fastone.stopChase) fastone.stopChase();
-      if (sneaky) {
-        if (sneaky.attacking && sneaky.vanish) sneaky.vanish(player, false);
-        else if (sneaky.reset) sneaky.reset();
-      }
-      if (moths && moths.moths) {
-        for (let mi = 0; mi < moths.moths.length; mi++) {
-          moths.moths[mi].lit = 0;
-          moths.moths[mi]._stepCd = 0.12;
-        }
-      }
-      if (A.setMothFlutter) A.setMothFlutter(0);
-      if (entitiesV285 && entitiesV285.stopAllChases) entitiesV285.stopAllChases(player);
-      if (LO.ambush) LO.ambush.active = null;
-      if (player) {
-        player.silentTime = 0;
-        player.silentTick = 0;
-        player.exposure = 0;
-        player.flickerForce = false;
-      }
-      showHint('UPLINK ACTIVE — Ride the Zipline down (E) and survive the 50s transmission!', 5200);
-      A.say('player', 'Signal boosted! Stay alive until the evidence finishes sending!');
+      showHint('UPLINK ACTIVE — STAY ON TOP OF THE TOWER FOR 50s! Leaving aborts upload!', 5500);
+      A.say('player', 'Signal boosted! Stay up here on the tower until the evidence finishes sending!');
     }
     if (!fromNet && (!Net || !Net.isClient())) {
       if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
@@ -278,25 +330,34 @@
     if (!already) mission.evacTimer = 30;
     if (A.setUploadAlarm) A.setUploadAlarm(false);
     if (A.setEvacAlarm) A.setEvacAlarm(true, mission.evacTimer);
+    lockOutNonSirenEntities();
     if (world) {
       if (world.cellTower && world.cellTower.setTerminalState) world.cellTower.setTerminalState('done');
       if (world.setEvacCarActive) world.setEvacCarActive(true);
       if (world.setStreetlightBlackout && !already) world.setStreetlightBlackout('berserk');
     }
     if (siren && siren.setBerserk) siren.setBerserk(true);
+    const grantsAdr = !!(world && world.cellTower && world.cellTower.grantsAdrenaline);
     if (player) {
       player.noSilent = true;
       player.exposure = 0;
-      if ((!already || !player.evacAdrenaline) && player.triggerEvacAdrenaline) {
-        player.triggerEvacAdrenaline(Math.max(6, mission.evacTimer || 30));
+      if (grantsAdr) {
+        if ((!already || !player.evacAdrenaline) && player.triggerEvacAdrenaline) {
+          player.triggerEvacAdrenaline(Math.max(6, mission.evacTimer || 30));
+        }
+      } else {
+        player.evacAdrenaline = false;
+        player.adrenaline = 0;
       }
     }
     document.body.classList.add('berserk-evac');
     if (!already) {
       mission.shockPulseCd = 0.75;
-      if (A.adrenaline) A.adrenaline();
+      if (grantsAdr && A.adrenaline) A.adrenaline();
       fireBerserkShockwave(1.38, siren ? siren.pos : null);
-      showHint('ADRENALINE SURGE! Siren Head is Berserk — Reach the WHITE CAR in 30s!', 6000);
+      showHint(grantsAdr
+        ? 'ADRENALINE SURGE! Ride the Zipline (E) & reach the WHITE CAR in 30s!'
+        : 'UPLOAD COMPLETE! Siren Head is Berserk — Ride the Zipline (E) & reach the WHITE CAR in 30s!', 6000);
       A.say('radio', 'Upload complete! White patrol unit waiting at the South Gate — RUN! Perimeter seals in thirty seconds!');
     }
     if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync();
@@ -313,8 +374,13 @@
     } else if (m.phase === 'evacuate' && mission.phase !== 'evacuate') {
       beginEvacuatePhase(true);
     } else if (m.phase && m.phase !== mission.phase) {
+      if (mission.phase === 'uploading' && m.phase === 'gather') {
+        abortUploadPhase(true);
+        return;
+      }
       mission.phase = m.phase;
       if (mission.phase === 'gather') {
+        releaseEntityLockout();
         stopMissionAudioAndOverlays();
         if (world && world.setEvacCarActive) world.setEvacCarActive(false);
         if (world && world.setStreetlightBlackout) world.setStreetlightBlackout('normal');
@@ -454,7 +520,7 @@
       const secLeft = Math.max(0, Math.ceil(mission.uploadDuration - mission.uploadProgress));
       if (secLeft !== _mc.secLeft) {
         _mc.secLeft = secLeft;
-        const uSub = hudEl('uploadSub', () => $('upload-sub')); if (uSub) uSub.textContent = `TRANSMITTING EVIDENCE — HOLD OUT (${secLeft}s)`;
+        const uSub = hudEl('uploadSub', () => $('upload-sub')); if (uSub) uSub.textContent = `TRANSMITTING EVIDENCE — STAY ATOP TOWER (${secLeft}s)`;
       }
     }
     const showEv = mission.phase === 'evacuate';
@@ -464,6 +530,14 @@
       document.body.classList.toggle('berserk-evac', showEv);
     }
     if (showEv && eb) {
+      const grantsAdr = !!(world && world.cellTower && world.cellTower.grantsAdrenaline);
+      if (grantsAdr !== _mc.evacAdr) {
+        _mc.evacAdr = grantsAdr;
+        const eSub = hudEl('evacSub', () => $('evac-sub'));
+        if (eSub) eSub.textContent = grantsAdr
+          ? 'ADRENALINE SURGE — REACH THE WHITE PATROL CAR AT THE SOUTH GATE'
+          : 'REACH THE WHITE PATROL CAR AT THE SOUTH GATE — 30 SECONDS LEFT';
+      }
       const left = Math.max(0, mission.evacTimer);
       const mins = Math.floor(left / 60);
       const secs = (left % 60).toFixed(1).padStart(4, '0');
@@ -476,10 +550,15 @@
     }
   }
   function updateMission(dt) {
-    if (!V().extendedMission || !world) { updateMissionUI(); return; }
+    if (!V().extendedMission || !world) { LO.entityLockout = false; updateMissionUI(); return; }
+    LO.entityLockout = isEntityLockoutActive();
     if (A.setGeneratorHum) A.setGeneratorHum(world.generators, player ? player.pos : null);
     if (mission.phase === 'uploading') {
       if (!Net || !Net.isClient()) {
+        if (!anyLivingPlayerAtopTower()) {
+          abortUploadPhase(false);
+          return;
+        }
         mission.uploadProgress = Math.min(mission.uploadDuration, mission.uploadProgress + dt);
       }
       mission.uploadBeepCd -= dt;
@@ -2051,7 +2130,7 @@
       const gc = gensCount();
       if (gc >= 3) {
         if (evidenceCount >= EVIDENCE_NEEDED) {
-          showHint('3/3 Generators Online! Climb the East Cell Tower to boost signal & transmit!', 5200);
+          showHint('3/3 Generators Online! Climb the Cell Tower (check Map) to boost signal & transmit!', 5200);
         } else {
           showHint(`3/3 Generators Online! Photograph ${EVIDENCE_NEEDED - evidenceCount} more evidence.`, 4800);
         }
@@ -3722,8 +3801,9 @@
       updateMissionUI();
       const gc = gensCount();
       if (gc >= 3) {
-        showHint('5/5 Evidence & 3/3 Generators Ready! Climb the East Cell Tower to transmit!', 5500);
-        A.say('player', 'Got all five and power is up. Up the East Cell Tower—now.');
+        const siteName = (world && world.cellTower && world.cellTower.siteLabel) ? world.cellTower.siteLabel : '';
+        showHint(`5/5 Evidence & 3/3 Generators Ready! Climb the ${siteName ? siteName + ' ' : ''}Cell Tower (check Map) to transmit!`, 5500);
+        A.say('player', 'Got all five and power is up. Up the Cell Tower—now.');
       } else {
         showHint(`5/5 Evidence photographed! Power ${3 - gc} more Generator(s) before climbing the Cell Tower.`, 5500);
         A.say('player', 'That\'s five. Now I need all three generators running so the Cell Tower can send them.');
@@ -5370,13 +5450,19 @@
           updateRemoteRocks(simDt);
         }
 
+        const entLock = isEntityLockoutActive();
+        LO.entityLockout = entLock;
+        if (entLock && LO.ambush) {
+          LO.ambush.active = null;
+          LO.ambush.gapUntil = gameTime + 999;
+        }
         if (isClient) {
           siren.applyNetState(lastWorldSnap ? lastWorldSnap.siren : null, simDt, player.pos);
-          if (state === 'play') moths.applyNetSync(lastWorldSnap ? lastWorldSnap.moths : null, player, hasRemoteBeam, camera, gameTime);
+          if (state === 'play' && !entLock) moths.applyNetSync(lastWorldSnap ? lastWorldSnap.moths : null, player, hasRemoteBeam, camera, gameTime);
         } else {
           if (adm && adm.chaosMode && siren) siren.anger = 100;
           siren.update(simDt, isCoop ? _coopPlayers : player, gameTime);
-          if (state === 'play' && !(adm && adm.freezeAllEntities)) moths.update(simDt, isCoop ? _coopPlayers : player, camera, gameTime);
+          if (state === 'play' && !entLock && !(adm && adm.freezeAllEntities)) moths.update(simDt, isCoop ? _coopPlayers : player, camera, gameTime);
         }
 
         if (isCoop) {
@@ -5396,10 +5482,10 @@
           }
         }
 
-        if (state === 'play' && sneaky.update(simDt, player, camera, siren) === 'kill') dieBy('sneaky');
-        if (state === 'play' && fastone.update(simDt, player, camera, siren, gameTime) === 'kill') dieBy('fastone');
+        if (state === 'play' && !entLock && sneaky.update(simDt, player, camera, siren) === 'kill') dieBy('sneaky');
+        if (state === 'play' && !entLock && fastone.update(simDt, player, camera, siren, gameTime) === 'kill') dieBy('fastone');
         if (state === 'play' && hazards) hazards.update(simDt, player, siren, gameTime);
-        if (state === 'play' && entitiesV285 && entitiesV285.update) {
+        if (state === 'play' && !entLock && entitiesV285 && entitiesV285.update) {
           const coopNames = isCoop && Net && Array.isArray(Net.players)
             ? Net.players.filter(np => np && np.id !== Net.localId && !np.left && !np.hiddenAdmin && np.name).map(np => np.name)
             : null;
@@ -5558,14 +5644,16 @@
         });
         updateRemoteRocks(dt);
       }
+      const specEntLock = isEntityLockoutActive();
+      LO.entityLockout = specEntLock;
       if (isClient) {
         if (siren) siren.applyNetState(lastWorldSnap ? lastWorldSnap.siren : null, dt, camera ? camera.position : null);
-        if (moths) moths.applyNetSync(lastWorldSnap ? lastWorldSnap.moths : null, null, hasRemoteBeam, camera, gameTime);
+        if (moths && !specEntLock) moths.applyNetSync(lastWorldSnap ? lastWorldSnap.moths : null, null, hasRemoteBeam, camera, gameTime);
       } else {
         if (siren) siren.update(dt, isCoop ? _coopPlayers : player, gameTime);
-        if (moths) moths.update(dt, isCoop ? _coopPlayers : player, camera, gameTime);
-        // Keep co-op waves advancing for surviving clients if the host is dead/spectating.
-        if (Net && Net.isHost() && _coopPlayers.length > 1) {
+        if (moths && !specEntLock) moths.update(dt, isCoop ? _coopPlayers : player, camera, gameTime);
+        // Keep co-op waves advancing for surviving clients if the host is dead/spectating (unless entity lockout is active).
+        if (Net && Net.isHost() && !specEntLock && _coopPlayers.length > 1) {
           if (fastone && V().fastone && !(LO.admin && LO.admin.noFastOne) && !LO.ambush.active && LO.ambush.now >= LO.ambush.gapUntil) {
             if (fastone.cooldown > 0) fastone.cooldown = Math.max(0, fastone.cooldown - dt);
             else {
@@ -7265,14 +7353,14 @@
         } else if (msg.type === 'berserk_timeout') {
           triggerBerserkTimeout(true);
         } else if (msg.type === 'sneaky_wave') {
-          if (sneaky && !sneaky.attacking) {
+          if (!isEntityLockoutActive() && sneaky && !sneaky.attacking) {
             sneaky.waveActive = true;
             sneaky.timer = Math.random() * 10;
           }
         } else if (msg.type === 'sneaky_result') {
           if (Net.isHost() && sneaky && sneaky.finishHostAmbush) sneaky.finishHostAmbush();
         } else if (msg.type === 'fast_wave') {
-          if (fastone && player && fastone.triggerLocalAttack) {
+          if (!isEntityLockoutActive() && fastone && player && fastone.triggerLocalAttack) {
             fastone.triggerLocalAttack(player, gameTime);
           }
         } else if (msg.type === 'fastone_breach') {

@@ -417,10 +417,11 @@ window.LO = window.LO || {};
       g.lineTo(cx - 8, cy);
       g.closePath();
       g.fill(); g.stroke();
-      const labelX = Math.min(cx, MAP_SIZE - 54);
+      const labelX = Math.max(52, Math.min(cx, MAP_SIZE - 54));
+      const labelY = Math.min(cy + 18, MAP_SIZE - 18);
       g.textAlign = 'center';
       g.font = 'bold 9px monospace';
-      drawOutlinedText(g, 'CELL TOWER', labelX, cy + 18, '#a6f4ff', '#071b24', 3.0);
+      drawOutlinedText(g, 'CELL TOWER', labelX, labelY, '#a6f4ff', '#071b24', 3.0);
     }
 
     // White-Highlighted Evacuation Car at South Gate (only drawn once active)
@@ -637,7 +638,7 @@ window.LO = window.LO || {};
         const levelTag = player.pos.y > 2.2 ? ' (UPPER / ROOF)' : '';
         zone = curBuildingName ? `${curBuildingName.toUpperCase()}${levelTag}` : (player.pos.y > 2.2 ? 'INDOORS (UPPER / ROOF)' : 'INSIDE BUILDING');
       } else if (w.lookout && Math.hypot(player.pos.x - w.lookout.x, player.pos.z - w.lookout.z) < 6) zone = 'FIRE LOOKOUT TOWER';
-      else if (w.cellTower && Math.hypot(player.pos.x - w.cellTower.pos.x, player.pos.z - w.cellTower.pos.z) < 6.5) zone = player.pos.y > 10 ? 'CELL TOWER DECK' : 'EAST WOODLAND CELL TOWER';
+      else if (w.cellTower && Math.hypot(player.pos.x - w.cellTower.pos.x, player.pos.z - w.cellTower.pos.z) < 6.5) zone = player.pos.y > 10 ? 'CELL TOWER DECK' : `${(w.cellTower.siteLabel || 'WOODLAND').toUpperCase()} CELL TOWER`;
       else if (w.isForest && w.isForest(player.pos)) zone = 'WOODLAND PERIMETER';
       const nextZoneText = `${zone}  ·  ${opts.evidenceCount || 0}/${opts.evidenceNeeded || 5} EVIDENCE`;
       if (nextZoneText !== lastZoneText) {

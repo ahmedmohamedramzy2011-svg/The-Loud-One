@@ -643,7 +643,8 @@
     // ---------- THE SILENT ONE ----------
     // any sound at all resets it; total silence (including hiding) feeds it
     const Vs = LO.ver ? LO.ver() : { silent: true, silentDamage: SILENT_DAMAGE, rocks: true, exposure: true };
-    if (!Vs.silent || n > 0 || this.noSilent || this.onZipline || admB.noSilent || this.calm) { this.silentTime = 0; this.silentTick = 0; }
+    const extLock = !!(LO.entityLockout);
+    if (!Vs.silent || extLock || n > 0 || this.noSilent || this.onZipline || admB.noSilent || this.calm) { this.silentTime = 0; this.silentTick = 0; }
     else {
       this.silentTime += dt;
       if (this.silentTime >= SILENT_ATTACK) {
@@ -724,10 +725,10 @@
 
     // ---------- THE EXPOSURE ----------
     // it lives in the lens: the longer the camera is up, the closer it gets
-    if (!Vs.exposure || admB.noExposure || this.calm) this.exposure = 0;
+    if (!Vs.exposure || extLock || admB.noExposure || this.calm) this.exposure = 0;
     else if (this.zoom > 0.5) this.exposure += dt;
     else this.exposure = Math.max(0, this.exposure - dt * EXPO.DECAY);
-    if (Vs.exposure && !admB.noExposure && this.exposure >= EXPO.LUNGE) {
+    if (Vs.exposure && !extLock && !admB.noExposure && this.exposure >= EXPO.LUNGE) {
       this.exposure = 0;
       this.cameraUp = false;
       this.damage(EXPO.LUNGE_DMG, 'exposure');
@@ -786,10 +787,14 @@
     this.shake = Math.max(0, this.shake - dt * 0.8);
     this.shockwave = Math.max(0, (this.shockwave || 0) - dt * 1.32);
     this.shockwaveT = (this.shockwaveT || 0) + dt;
-    const sw = this.shockwave || 0;
+    const perfProf = (LO.Settings && LO.Settings.getPerfProfile) ? LO.Settings.getPerfProfile() : null;
+    const shScale = perfProf ? perfProf.shakeScale : 1;
+    const swScale = perfProf ? perfProf.shockwaveScale : 1;
+    const dzScale = perfProf ? perfProf.dizzyScale : 1;
+    const sw = (this.shockwave || 0) * swScale;
     const swt = this.shockwaveT || 0;
-    const sh = this.shake;
-    const dz = Math.min(1, this.dizzy || 0);
+    const sh = this.shake * shScale;
+    const dz = Math.min(1, this.dizzy || 0) * dzScale;
     const dtz = this.dizzyT || 0;
     const Ve = LO.ver ? LO.ver() : { envShake: true };
     let envProx = 0;
@@ -812,7 +817,7 @@
       ? envProx * (this.sprinting ? 1.0 : this.crouch > 0.5 ? 0.25 : 0.65)
       : 0;
     this.envShake = (this.envShake || 0) + (targetEnvShake - (this.envShake || 0)) * Math.min(1, (dt || 0.016) * 8);
-    const esh = this.envShake;
+    const esh = this.envShake * shScale;
     const tt = time || 0;
     const ex = esh > 0.002 ? esh * (Math.sin(tt * 31.3) * 0.011 + Math.sin(tt * 47.7) * 0.006) : 0;
     const ey = esh > 0.002 ? esh * (Math.cos(tt * 37.9) * 0.013 + Math.sin(tt * 53.1) * 0.005) : 0;
@@ -1061,8 +1066,12 @@
     if (!lads || !lads.length) return null;
     for (let i = 0; i < lads.length; i++) {
       const l = lads[i];
-      const atBot = Math.abs(this.pos.y - l.bottomY) < 1.5 && Math.hypot(this.pos.x - l.x, this.pos.z - l.climbZ) <= l.radius;
-      const atTop = Math.abs(this.pos.y - l.topY) < 1.5 && Math.hypot(this.pos.x - l.x, this.pos.z - (l.z + 0.9)) <= l.radius + 0.3;
+      const cx = l.climbX !== undefined ? l.climbX : l.x;
+      const cz = l.climbZ !== undefined ? l.climbZ : l.z;
+      const tx = l.topX !== undefined ? l.topX : l.x;
+      const tz = l.topZ !== undefined ? l.topZ : (l.z + 0.9);
+      const atBot = Math.abs(this.pos.y - l.bottomY) < 1.5 && Math.hypot(this.pos.x - cx, this.pos.z - cz) <= l.radius;
+      const atTop = Math.abs(this.pos.y - l.topY) < 1.5 && Math.hypot(this.pos.x - tx, this.pos.z - tz) <= l.radius + 0.35;
       if (atBot || atTop) return l;
     }
     return null;
@@ -1072,11 +1081,11 @@
     const nearTop = Math.abs(this.pos.y - lad.topY) < Math.abs(this.pos.y - lad.bottomY);
     this.onLadder = lad;
     this.cameraUp = false;
-    this.pos.x = lad.x;
-    this.pos.z = lad.climbZ;
+    this.pos.x = lad.climbX !== undefined ? lad.climbX : lad.x;
+    this.pos.z = lad.climbZ !== undefined ? lad.climbZ : lad.z;
     this.pos.y = nearTop ? Math.max(lad.bottomY + 0.5, lad.topY - 0.55) : lad.bottomY + 0.22;
     this.vel.set(0, 0, 0);
-    this.yaw = Math.PI; // face South toward the steel rungs & deck
+    this.yaw = lad.mountYaw !== undefined ? lad.mountYaw : Math.PI; // face toward steel rungs & deck
     this.fallPeakY = this.pos.y;
     this.ladderStepDist = 0;
     LO.audio.ladderStep && LO.audio.ladderStep();

@@ -1342,28 +1342,37 @@
       }
       case 'm-tp-tower': {
         if (!ensurePlayContext() || !world || !world.cellTower) { setStatus('Cell Tower not spawned in this build.'); break; }
+        const lad = world.ladders && world.ladders[0];
         const ct = world.cellTower.pos;
-        safeTeleport({ x: ct.x - 5.2, y: 0, z: ct.z }, { x: ct.x, y: 8, z: ct.z });
-        setStatus('Teleported to East Cell Tower ladder.');
+        const tp = (lad && lad.dismountBottom) ? lad.dismountBottom : { x: ct.x - 5.2, y: 0, z: ct.z };
+        safeTeleport({ x: tp.x, y: 0, z: tp.z }, { x: ct.x, y: 8, z: ct.z });
+        setStatus(`Teleported to ${world.cellTower.siteLabel || 'Cell'} Tower ladder.`);
         break;
       }
       case 'm-tp-tower-top': {
         if (!ensurePlayContext() || !world || !world.cellTower) { setStatus('Cell Tower not spawned in this build.'); break; }
         const ct = world.cellTower.pos;
-        safeTeleport({ x: ct.x - 1.4, y: 14.0, z: ct.z }, { x: ct.x + 1.8, y: 15.2, z: ct.z });
-        setStatus('Teleported onto Cell Tower top uplink deck.');
+        const con = world.cellTower.consolePos || ct;
+        safeTeleport({ x: ct.x, y: world.cellTower.deckY || 14.0, z: ct.z }, { x: con.x, y: (world.cellTower.deckY || 14.0) + 1.1, z: con.z });
+        setStatus(`Teleported onto ${world.cellTower.siteLabel || 'Cell'} Tower top uplink deck.`);
         break;
       }
       case 'm-upload-start': {
         if (!ensurePlayContext() || !H.startTowerUpload) return;
+        if (world && world.cellTower && player && player.pos.y < (world.cellTower.deckY || 14.0) - 1.5) {
+          const ct = world.cellTower.pos;
+          const con = world.cellTower.consolePos || ct;
+          safeTeleport({ x: ct.x, y: world.cellTower.deckY || 14.0, z: ct.z }, { x: con.x, y: (world.cellTower.deckY || 14.0) + 1.1, z: con.z });
+        }
         H.startTowerUpload(false);
-        setStatus('Started 50s Cell Tower Uplink! Siren Head alerted.');
+        setStatus('Teleported atop tower & started 50s Uplink (only Siren Head remains active)!');
         break;
       }
       case 'm-upload-finish': {
         if (!ensurePlayContext() || !H.startTowerUpload) return;
         H.startTowerUpload(true);
-        setStatus('Upload finished -> 30s BERSERK Evacuation started (Adrenaline + blackout + white car active)!');
+        const hasAdr = !!(world && world.cellTower && world.cellTower.grantsAdrenaline);
+        setStatus(`Upload finished -> 30s BERSERK Evacuation (${hasAdr ? 'N. Gate Adrenaline + ' : 'No Adrenaline, '}blackout + white car)!`);
         break;
       }
       case 'm-evac-set10':

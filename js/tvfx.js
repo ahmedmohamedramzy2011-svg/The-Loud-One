@@ -841,8 +841,15 @@
     },
     triggerShockwave(strength, nx, ny) {
       if (phase !== 'none') return;
-      const str = Math.max(0.25, Math.min(1.6, Number(strength) || 0.85));
-      if (shockRings.length >= 2) shockRings.shift();
+      const prof = (LO.Settings && LO.Settings.getPerfProfile) ? LO.Settings.getPerfProfile() : null;
+      const maxRings = prof ? prof.tvfxMaxRings : 2;
+      const sc = prof ? prof.tvfxShockScale : 1;
+      if (maxRings <= 0 || sc <= 0) {
+        shockRings.length = 0;
+        return;
+      }
+      const str = Math.max(0.2, Math.min(1.6, (Number(strength) || 0.85) * sc));
+      while (shockRings.length >= maxRings) shockRings.shift();
       shockRings.push({
         p: 0,
         spd: 1.5 + Math.min(0.85, str * 0.42),
@@ -853,13 +860,21 @@
     },
     updateBerserkFX(dt, time, intensity, shockLevel) {
       if (phase !== 'none') return;
+      const prof = (LO.Settings && LO.Settings.getPerfProfile) ? LO.Settings.getPerfProfile() : null;
+      const tvSc = prof ? prof.tvfxShockScale : 1;
+      const maxRings = prof ? prof.tvfxMaxRings : 2;
+      const maxTears = prof ? prof.tvfxTearCount : 4;
       const stepDt = Math.max(0, Math.min(0.06, dt || 0));
-      for (let i = shockRings.length - 1; i >= 0; i--) {
-        shockRings[i].p += stepDt * shockRings[i].spd;
-        if (shockRings[i].p >= 1) shockRings.splice(i, 1);
+      if (maxRings <= 0) {
+        shockRings.length = 0;
+      } else {
+        for (let i = shockRings.length - 1; i >= 0; i--) {
+          shockRings[i].p += stepDt * shockRings[i].spd;
+          if (shockRings[i].p >= 1) shockRings.splice(i, 1);
+        }
       }
       const ev = Math.max(0, Math.min(1.3, intensity || 0));
-      const sw = Math.max(0, Math.min(1.6, shockLevel || 0));
+      const sw = Math.max(0, Math.min(1.6, (shockLevel || 0) * tvSc));
       if (ev <= 0.005 && sw <= 0.005 && shockRings.length === 0) {
         if (berserkDrawn) {
           g.clearRect(0, 0, cv.width, cv.height);
@@ -875,7 +890,7 @@
       g.clearRect(0, 0, W, H);
 
       // Heavy RGB optical fringe along screen perimeter (cached gradients, globalAlpha scaled)
-      const edgeAmp = Math.min(1, ev * 0.72 + sw * 0.58);
+      const edgeAmp = Math.min(1, ev * (0.35 + 0.37 * tvSc) + sw * 0.58);
       if (edgeAmp > 0.03) {
         const band = Math.max(12, Math.min(W, H) * (0.045 + edgeAmp * 0.065));
         const eg = ensureEdgeGrads(W, H, band);
@@ -892,8 +907,8 @@
         g.globalAlpha = 1;
       }
 
-      // Analog horizontal chromatic tear strips during high intensity / blasts
-      const tearCount = Math.min(4, Math.floor(edgeAmp * 3 + sw * 2.5));
+      // Analog horizontal chromatic tear strips during high intensity / blasts (quality-gated)
+      const tearCount = maxTears > 0 ? Math.min(maxTears, Math.floor(edgeAmp * 3 + sw * 2.5)) : 0;
       for (let i = 0; i < tearCount; i++) {
         if (Math.sin(tt * 31 + i * 7.3) < 0.25 && sw < 0.35) continue;
         const sy = ((Math.sin(tt * 19.7 + i * 11.1) * 0.5 + 0.5) * H) | 0;
