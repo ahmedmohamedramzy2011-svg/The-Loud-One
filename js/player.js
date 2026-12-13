@@ -122,6 +122,7 @@
     this.adrenalineArmed = false;
     this.adrenalineSprintTime = 0;
     this.evacAdrenaline = false;
+    this.evacSpeedBoost = false;
     this.windedTimer = 0;
     this.dizzy = 0;
     this.dizzyT = 0;
@@ -187,6 +188,7 @@
   Player.prototype.triggerEvacAdrenaline = function (duration) {
     this.adrenaline = Math.max(this.adrenaline || 0, duration || 30);
     this.evacAdrenaline = true;
+    this.evacSpeedBoost = false;
     this.adrenalineArmed = false;
     this.adrenalineSprintTime = 0;
     this.windedTimer = 0;
@@ -198,6 +200,7 @@
 
   Player.prototype.triggerEvacDoubleStamina = function () {
     this.evacAdrenaline = false;
+    this.evacSpeedBoost = true;
     this.adrenaline = 0;
     this.adrenalineArmed = false;
     this.adrenalineSprintTime = 0;
@@ -482,7 +485,7 @@
         str = 0;
       }
       const speedMult = adm.speedMult || 1;
-      const sprintSpeed = this.adrenaline > 0 ? 13.8 : 6.9;
+      const sprintSpeed = this.adrenaline > 0 ? 13.8 : (this.evacSpeedBoost ? 9.8 : 6.9);
       let speed = (wantCrouch ? 1.6 : sprinting ? sprintSpeed : 3.3) * (sprinting ? 1 : Math.max(0.5, analog)) * speedMult;
       if (this.cameraUp) speed *= 0.6;
       if (this.trapSlowTimer > 0) speed *= 0.28;
@@ -587,7 +590,7 @@
           this.stamina = maxStam;
         } else {
           const Vst = LO.ver ? LO.ver() : { staminaBuff: true };
-          const baseDrain = Vst.staminaBuff ? 10.5 : 21;
+          const baseDrain = Vst.staminaBuff ? (this.evacSpeedBoost ? 8.0 : 10.5) : 21;
           this.stamina -= (this.adrenaline > 0 ? 4.5 : baseDrain) * dt;
           if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; this.panting = 1; }
         }
@@ -863,7 +866,8 @@
     cam.rotation.x = this.pitch + dz * Math.sin(dtz * 3.1) * 0.045 + fi * 0.06 + swPitch;
     cam.rotation.z = Math.sin(this.stepPhase * Math.PI * 0.5) * 0.006 * bobAmt * (this.moving ? 1 : 0)
       + dz * (Math.sin(dtz * 2.5) * 0.14 + Math.sin(dtz * 5.2) * 0.045) + eroll + fallRoll + swRoll;
-    const fov = LO.settings.fov * (1 - this.zoom * 0.35) + dz * Math.sin(dtz * 3.7) * 5.5 + fa * 6.5 - fi * 3.5 + swFov;
+    const boostFov = this.sprinting ? (this.adrenaline > 0 ? 5.5 : (this.evacSpeedBoost ? 3.2 : 0)) : 0;
+    const fov = LO.settings.fov * (1 - this.zoom * 0.35) + boostFov + dz * Math.sin(dtz * 3.7) * 5.5 + fa * 6.5 - fi * 3.5 + swFov;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
 
     // dynamic handheld flashlight sway (gait figure-8 + turn inertia + idle breathing)

@@ -48,6 +48,8 @@
     this.berserk = false;
     this.berserkSmashCd = 0;
     this.berserkTarget = null;
+    this.berserkTargetTimer = 0;
+    this.berserkChaseUntil = 0;
     this.voice = LO.audio.createMonsterVoice();
     this.spawnFar();
   }
@@ -370,18 +372,65 @@
       this.glowOverride = 1.0;
       this.anger = 100;
       this.hunting = true;
-      if (!adminIgnore && nearestP) {
+
+      // Berserk is furious & destructive, NOT omnipotent: detect via scaled noise, close sight, or flashlight beam
+      let detectedP = null, bestDetectScore = 0;
+      if (!adminIgnore) {
+        const blds = W && W.buildings;
+        const losBlocked = (p) => {
+          if (!blds || !W.segmentHitsBox) return false;
+          for (let bi = 0; bi < blds.length; bi++) {
+            const b = blds[bi];
+            if (b.smashed) continue;
+            if (W.segmentHitsBox(this.pos.x, this.pos.z, p.pos.x, p.pos.z, b.minX, b.maxX, b.minZ, b.maxZ, 0.35)) return true;
+          }
+          return false;
+        };
+        for (let i = 0; i < players.length; i++) {
+          const p = players[i];
+          if (p.hidden) continue;
+          const pdx = p.pos.x - this.pos.x, pdz = p.pos.z - this.pos.z;
+          const pd = Math.hypot(pdx, pdz);
+          const dot = pd > 0.01 ? ((pdx / pd) * sinY + (pdz / pd) * cosY) : 1;
+          const bRad = (p.noiseRadius || 0) * HEAR * 0.78;
+          const heardHere = bRad > 0 && pd < bRad;
+          const sightCone = (!p.indoor || pd < 14) && ((pd < 24 && dot > 0.05) || (p.flashOn && pd < 42 && dot > 0.25));
+          const seenHere = sightCone && !losBlocked(p);
+          if (heardHere || seenHere) {
+            const score = (seenHere ? 2 : 1) / Math.max(1, pd);
+            if (!detectedP || score > bestDetectScore) {
+              bestDetectScore = score;
+              detectedP = p;
+            }
+          }
+        }
+      }
+
+      if (detectedP) {
         heard = true;
         strength = 1;
-        heardP = nearestP;
-        this.lastHeard.set(nearestP.pos.x, 0, nearestP.pos.z);
+        heardP = detectedP;
+        this.lastHeard.set(detectedP.pos.x, 0, detectedP.pos.z);
         this.lastHeardTime = time;
+        this.berserkChaseUntil = time + 2.25;
+        this.berserkTarget = null;
       } else {
-        if (!this.berserkTarget || Math.hypot(this.berserkTarget.x - this.pos.x, this.berserkTarget.z - this.pos.z) < 8) {
-          this.berserkTarget = new V3((Math.random() - 0.5) * 180, 0, (Math.random() - 0.5) * 180);
+        heard = false;
+        heardP = null;
+        if (time <= (this.berserkChaseUntil || 0)) {
+          // Charge toward the last detected spot; once reached, pivot back to town rampage
+          if (Math.hypot(this.lastHeard.x - this.pos.x, this.lastHeard.z - this.pos.z) < 4.0) {
+            this.berserkChaseUntil = 0;
+          }
         }
-        this.lastHeard.copy(this.berserkTarget);
-        this.lastHeardTime = time;
+        if (time > (this.berserkChaseUntil || 0)) {
+          this.berserkTargetTimer = (this.berserkTargetTimer || 0) - dt;
+          if (!this.berserkTarget || Math.hypot(this.berserkTarget.x - this.pos.x, this.berserkTarget.z - this.pos.z) < 9 || this.berserkTargetTimer <= 0) {
+            this.pickBerserkRampageTarget();
+          }
+          this.lastHeard.copy(this.berserkTarget);
+          this.lastHeardTime = time;
+        }
       }
       if (this.state !== 'hunt') this.setState('hunt');
     } else if (fenceLocked) {
@@ -524,7 +573,7 @@
         break;
       }
       case 'hunt':
-        this.speed = this.berserk ? 11.4 : (V.sirenFast ? 7.4 : 6.0); // faster than you can sprint (or classic v1.0 speed)
+        this.speed = this.berserk ? 10.2 : (V.sirenFast ? 7.4 : 6.0); // faster than you can sprint (or classic v1.0 speed)
         this.goTo(this.lastHeard, dt);
         if (!this.berserk && sinceHeard > 9 && this.anger < 60 && this.stateTime > 6) {
           this.setState('search');
@@ -532,13 +581,14 @@
           this.onAudioEvent && this.onAudioEvent({ kind: 'siren', sirenKind: 'short', loud: 0.7 });
           this.hunting = false;
         }
-        // CATCH — check any living, noisy (or any unhidden in berserk), unhidden player within 7m
+        // CATCH — check any living, noisy (or any unhidden in berserk), unhidden player within catch range
         if (!adminIgnore && !(LO.admin && LO.admin.god) && !fenceLocked && this.stateTime > 0.6) {
           for (let i = 0; i < players.length; i++) {
             const p = players[i];
             if (p.hidden || (!this.berserk && (p.noiseRadius || 0) <= 0)) continue;
+            if (this.berserk && p.onZipline && (p.pos.y || 0) > 4.0) continue;
             const pd = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z);
-            if (pd < (this.berserk ? 7.3 : 7)) {
+            if (pd < (this.berserk ? 5.2 : 7)) {
               this.onCatch && this.onCatch(p);
               return;
             }
@@ -611,11 +661,16 @@
       return false;
     }
     const d = Math.hypot(pos.x - this.pos.x, pos.z - this.pos.z);
-    if (d > radius * 1.3) return false;
+    if (d > radius * (this.berserk ? 1.35 : 1.3)) return false;
     this.lastHeard.set(pos.x, 0, pos.z);
     this.lastHeardTime = now;
     this.echoApproach = false;
     this.path = [];
+    if (this.berserk) {
+      this.berserkChaseUntil = now + 2.8;
+      this.berserkTarget = null;
+      return true;
+    }
     if (this.state === 'hunt') return true;           // keeps hunting — but toward the rock
     this.anger = Math.min(90, this.anger + 15);
     this.setState('investigate');
@@ -691,6 +746,31 @@
     return best || [corners[0]];
   };
 
+  SirenHead.prototype.pickBerserkRampageTarget = function () {
+    const W = this.world;
+    const blds = W && W.buildings;
+    const mid = [], any = [];
+    if (blds && blds.length) {
+      for (let i = 0; i < blds.length; i++) {
+        const b = blds[i];
+        if (!b || b.smashed || b.outskirt) continue;
+        const cx = (b.minX + b.maxX) * 0.5, cz = (b.minZ + b.maxZ) * 0.5;
+        const d = Math.hypot(cx - this.pos.x, cz - this.pos.z);
+        any.push({ x: cx, z: cz });
+        if (d >= 24 && d <= 125) mid.push({ x: cx, z: cz });
+      }
+    }
+    const pool = mid.length ? mid : any;
+    if (pool.length) {
+      const pick = pool[(Math.random() * pool.length) | 0];
+      this.berserkTarget = new V3(pick.x, 0, pick.z);
+    } else {
+      this.berserkTarget = new V3((Math.random() - 0.5) * 190, 0, (Math.random() - 0.5) * 190);
+    }
+    this.berserkTargetTimer = 5.5 + Math.random() * 4.5;
+    return this.berserkTarget;
+  };
+
   SirenHead.prototype.setBerserk = function (on) {
     this.berserk = !!on;
     if (this.berserk) {
@@ -707,12 +787,19 @@
       this.berserkSmashCd = 0;
       this._berserkScanCd = 0;
       this.berserkTarget = null;
+      this.berserkTargetTimer = 0;
+      this.berserkChaseUntil = 0;
+      this.lastHeardTime = -999;
+      this.pickBerserkRampageTarget();
+      if (this.berserkTarget) this.lastHeard.copy(this.berserkTarget);
       this.callTimer = 0.2;
     } else {
       this.glowOverride = undefined;
       this.forceLean = undefined;
       this.armRaise = 0;
       this.pos.y = 0;
+      this.berserkChaseUntil = 0;
+      this.berserkTarget = null;
     }
   };
 

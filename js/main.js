@@ -268,6 +268,7 @@
     if (player) {
       player.shockwave = 0;
       if (player.evacAdrenaline) { player.evacAdrenaline = false; player.adrenaline = 0; }
+      player.evacSpeedBoost = false;
       player.maxStamina = 100;
       if (player.stamina > 100) player.stamina = 100;
     }
@@ -392,7 +393,7 @@
       fireBerserkShockwave(1.38, siren ? siren.pos : null);
       showHint(grantsAdr
         ? 'ADRENALINE SURGE! Ride the Zipline (E) & reach the WHITE CAR in 30s!'
-        : '2X STAMINA BOOST! Upload Complete — Ride Zipline (E) & reach the WHITE CAR in 30s!', 6000);
+        : '2X STAMINA & SPEED BOOST! Ride Zipline (E) & reach the WHITE CAR in 30s!', 6000);
       A.say('radio', 'Evidence received! White patrol unit waiting at the South Gate — RUN! Perimeter seals in thirty seconds!');
     }
     if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync();
@@ -581,7 +582,7 @@
         const eSub = hudEl('evacSub', () => $('evac-sub'));
         if (eSub) eSub.textContent = grantsAdr
           ? 'ADRENALINE SURGE — REACH THE WHITE PATROL CAR AT THE SOUTH GATE'
-          : '2X STAMINA BOOST — REACH THE WHITE PATROL CAR AT THE SOUTH GATE — 30S LEFT';
+          : '2X STAMINA & SPEED BOOST — REACH THE WHITE CAR IN 30S';
       }
       const left = Math.max(0, mission.evacTimer);
       const mins = Math.floor(left / 60);
@@ -650,13 +651,6 @@
       }
       if (!Net || !Net.isClient()) {
         if (!mission.evacFrozen) mission.evacTimer = Math.max(0, mission.evacTimer - dt);
-        mission.towerNoiseCd -= dt;
-        if (mission.towerNoiseCd <= 0) {
-          mission.towerNoiseCd = 2.4;
-          if (siren && player && player.alive !== false) {
-            siren.hearNoise(player.pos, 140);
-          }
-        }
         if (mission.evacTimer <= 0 && !mission.evacFrozen) {
           triggerBerserkTimeout(false);
           return;
@@ -4408,6 +4402,7 @@
     player.alive = false;
     player.onZipline = null;
     player.evacAdrenaline = false;
+    player.evacSpeedBoost = false;
     player.adrenaline = 0;
     player.maxStamina = 100;
     if (player.stamina > 100) player.stamina = 100;
@@ -4450,6 +4445,7 @@
     player.alive = false;
     player.onZipline = null;
     player.evacAdrenaline = false;
+    player.evacSpeedBoost = false;
     player.adrenaline = 0;
     player.maxStamina = 100;
     if (player.stamina > 100) player.stamina = 100;
