@@ -398,8 +398,8 @@
       const climbSpeed = (sprintClimb ? 6.0 : 4.2) * (adm.speedMult || 1);
       this.cameraUp = false;
       this.crouch += (0 - this.crouch) * Math.min(1, dt * 10);
-      this.pos.x = lad.x;
-      this.pos.z = lad.climbZ;
+      this.pos.x = lad.climbX !== undefined ? lad.climbX : lad.x;
+      this.pos.z = lad.climbZ !== undefined ? lad.climbZ : lad.z;
       this.pos.y += climbDir * climbSpeed * dt;
       this.vel.set(0, climbDir * climbSpeed, 0);
       this.onGround = false;

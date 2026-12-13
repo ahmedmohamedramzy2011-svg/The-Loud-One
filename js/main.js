@@ -3677,6 +3677,10 @@
   }
 
   function startGame(skipIntro, seed, evSeed) {
+    if (seed === undefined && (!Net || !Net.isCoop())) {
+      seed = (Math.random() * 0x7fffffff) | 0;
+      if (evSeed === undefined) evSeed = (Math.random() * 0x7fffffff) | 0;
+    }
     if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
     if (cutscene) endCutscene();
     cleanupGhostReplay();

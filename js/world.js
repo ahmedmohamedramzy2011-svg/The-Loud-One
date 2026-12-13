@@ -149,7 +149,12 @@
       towerSite = TOWER_SITES.find(s => s.id === opts.towerSite) || TOWER_SITES[0];
     } else {
       const tRng = mulberry(((opts.seed !== undefined ? (opts.seed >>> 0) : 1337) ^ 0x517cc1b7) >>> 0);
-      towerSite = TOWER_SITES[(tRng() * TOWER_SITES.length) | 0];
+      tRng();
+      const tr = tRng();
+      // 50% N. Gate (furthest from Evac Car), 25% East Woodland, 25% W. Gate
+      if (tr < 0.50) towerSite = TOWER_SITES[1];
+      else if (tr < 0.75) towerSite = TOWER_SITES[0];
+      else towerSite = TOWER_SITES[2];
     }
 
     reserveBox(-5.8, 3.6, -HALF + 0.5, -HALF + 9.5, 'spawn');
