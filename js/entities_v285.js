@@ -60,6 +60,8 @@ window.LO = window.LO || {};
       mimicSkin: M({ color: 0x9aa0a6, roughness: 0.68 }),
       mimicCoat: M({ color: 0x16181c, roughness: 0.95 }),
       mimicEye: new THREE.MeshBasicMaterial({ color: 0xdce6f0 }),
+      mimicVoid: new THREE.MeshBasicMaterial({ color: 0x040308, transparent: true, opacity: 0.90 }),
+      mimicRing: new THREE.MeshBasicMaterial({ color: 0x5c2078, transparent: true, opacity: 0.62, side: THREE.DoubleSide }),
       pineBark: M({ color: 0x2f2419, roughness: 0.96 }),
       pineNeedle: M({ color: 0x152518, roughness: 0.94 }),
       timberGlow: new THREE.MeshBasicMaterial({ color: 0xffb347 }),
@@ -138,6 +140,7 @@ window.LO = window.LO || {};
       scentLeft: 0,
       scentDuration: 12,
       backtrack: 0,
+      touchCd: 0,
       phase: 0,
       fleeDir: new V3(1, 0, 0),
     };
@@ -176,18 +179,41 @@ window.LO = window.LO || {};
       arms.push(arm);
     });
 
+    const voidGroup = new THREE.Group();
+    voidGroup.position.set(0, 1.48, 0);
+    voidGroup.visible = false;
+    const voidCore = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), this.mats.mimicVoid);
+    voidGroup.add(voidCore);
+    const voidRings = [];
+    [0.72, 1.05].forEach((r, idx) => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.042, 6, 20), this.mats.mimicRing);
+      ring.rotation.x = idx ? 1.15 : 0.55;
+      ring.rotation.y = idx ? -0.75 : 0.45;
+      voidGroup.add(ring);
+      voidRings.push(ring);
+    });
+    g.add(voidGroup);
+
     this.root.add(g);
     this.mimic = {
       group: g,
       head,
       arms,
+      voidGroup,
+      voidCore,
+      voidRings,
       pos: g.position,
       yaw: 0,
-      state: 'cooldown', // 'cooldown' | 'lurk' | 'surge'
+      state: 'cooldown', // 'cooldown' | 'lurk' | 'blackhole' | 'surge'
       timer: 44,
       windowLeft: 0,
       decoyCd: 0,
       reveal: 0,
+      gazeTime: 0,
+      enrageLimit: 3.3,
+      flickerCount: 0,
+      flickerTarget: 6,
+      flickerDisrupt: 0,
       lastDecoyText: '',
     };
   };
@@ -409,6 +435,7 @@ window.LO = window.LO || {};
       h.timer = 34 + this._rand() * 14;
       h.scentLeft = 0;
       h.backtrack = 0;
+      h.touchCd = 0;
       h.group.visible = false;
     }
     const m = this.mimic;
@@ -418,9 +445,15 @@ window.LO = window.LO || {};
       m.windowLeft = 0;
       m.decoyCd = 0;
       m.reveal = 0;
+      m.gazeTime = 0;
+      m.flickerCount = 0;
+      m.flickerDisrupt = 0;
       m.lastDecoyText = '';
+      if (m.voidGroup) m.voidGroup.visible = false;
       m.group.visible = false;
     }
+    LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
+    LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
     (this.timbers || []).forEach(t => {
       t.state = 'dormant';
       t.cooldown = 0;
@@ -474,6 +507,7 @@ window.LO = window.LO || {};
       target = h;
     } else if (cause === 'mimic' && this.mimic) {
       const m = this.mimic;
+      if (m.voidGroup) m.voidGroup.visible = false;
       m.group.visible = true;
       m.pos.set(camX + dx * 1.9, baseY, camZ + dz * 1.9);
       m.group.rotation.y = faceYaw;
@@ -589,6 +623,10 @@ window.LO = window.LO || {};
     if (camera) {
       if (camera.position) camera.position.set(jx, jy, jz);
       if (camera.lookAt) camera.lookAt(lookX, lookY, lookZ);
+      if (j.cause === 'mimic' && j.t > 0.14 && camera.rotateZ) {
+        const snapFrac = Math.min(1, (j.t - 0.14) / 0.07);
+        camera.rotateZ(snapFrac * 1.22);
+      }
       if (typeof camera.fov === 'number' && typeof camera.updateProjectionMatrix === 'function') {
         const wantFov = Math.max(48, j.startFov - lunge * 16);
         if (Math.abs(camera.fov - wantFov) > 0.1) {
@@ -627,28 +665,89 @@ window.LO = window.LO || {};
     });
   };
 
+  EntitiesV285.prototype._pickClearSpot = function (pPos, yaw, angOffset, dist) {
+    const tries = [angOffset, -angOffset, angOffset * 0.5, 0, Math.PI * 0.75, -Math.PI * 0.75];
+    for (let i = 0; i < tries.length; i++) {
+      const a = yaw + tries[i];
+      const d = dist * (i > 2 ? 0.8 : 1);
+      const x = pPos.x - Math.sin(a) * d;
+      const z = pPos.z - Math.cos(a) * d;
+      if (!this.world || typeof this.world.collides !== 'function' || !this.world.collides(x, z, 0.7)) {
+        return { x, z };
+      }
+    }
+    const a = yaw + angOffset;
+    return { x: pPos.x - Math.sin(a) * dist, z: pPos.z - Math.cos(a) * dist };
+  };
+
+  EntitiesV285.prototype.onPlayerFlashToggle = function (player) {
+    const m = this.mimic;
+    if (!m || m.state !== 'blackhole') return false;
+    m.flickerCount = (m.flickerCount || 0) + 1;
+    m.flickerDisrupt = 0.22;
+    const prog = m.flickerCount / (m.flickerTarget || 6);
+    LO.audio.mimicFlickerHit && LO.audio.mimicFlickerHit(m.pos, prog);
+    if (m.flickerCount >= (m.flickerTarget || 6)) {
+      LO.audio.mimicVanish && LO.audio.mimicVanish(m.pos);
+      LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+      m.state = 'cooldown';
+      m.timer = 46 + this._rand() * 14;
+      m.gazeTime = 0;
+      m.flickerCount = 0;
+      m.flickerDisrupt = 0;
+      if (m.voidGroup) m.voidGroup.visible = false;
+      m.group.visible = false;
+      this.onInvestigate && this.onInvestigate('mimic');
+      return true;
+    }
+    return false;
+  };
+
   EntitiesV285.prototype.forceTrailhound = function (player) {
     const h = this.hound;
     if (!h || !player) return false;
+    const V = LO.ver ? LO.ver() : { v291: true };
     const hist = player.posHistory || [];
-    const anchor = hist.length > 3 ? hist[Math.max(0, hist.length - 6)] : {
-      x: player.pos.x + Math.sin(player.yaw) * 14,
-      z: player.pos.z + Math.cos(player.yaw) * 14,
-    };
+    const anchor = (!V.v291 && hist.length > 3)
+      ? hist[Math.max(0, hist.length - 6)]
+      : {
+          x: player.pos.x + Math.sin(player.yaw) * 8.5,
+          z: player.pos.z + Math.cos(player.yaw) * 8.5,
+        };
     h.pos.set(anchor.x, 0, anchor.z);
     h.state = 'scent_lock';
     h.scentDuration = 12;
     h.scentLeft = 12;
     h.backtrack = 0;
+    h.touchCd = 0;
     h.group.visible = true;
     this.onDiscover && this.onDiscover('trailhound');
-    LO.audio.trailhoundCue && LO.audio.trailhoundCue(player.pos);
+    LO.audio.trailhoundCue && LO.audio.trailhoundCue(h.pos);
     return true;
   };
 
   EntitiesV285.prototype.forceMimic = function (player, ctx) {
     const m = this.mimic;
     if (!m || !player) return false;
+    const V = LO.ver ? LO.ver() : { v291: true };
+    if (V.v291) {
+      const spot = this._pickClearSpot(player.pos, player.yaw, (this._rand() < 0.5 ? 1 : -1) * 0.52, 11.5);
+      m.pos.set(spot.x, 0, spot.z);
+      m.state = 'blackhole';
+      m.windowLeft = 18;
+      m.decoyCd = 0.4;
+      m.reveal = 0;
+      m.gazeTime = 0;
+      m.enrageLimit = 3.3;
+      m.flickerCount = 0;
+      m.flickerTarget = 6;
+      m.flickerDisrupt = 0;
+      if (m.voidGroup) m.voidGroup.visible = true;
+      m.group.visible = true;
+      this.onDiscover && this.onDiscover('mimic');
+      this._emitMimicDecoy(m, player, ctx);
+      return true;
+    }
     const sideAng = player.yaw + Math.PI * (0.78 + (this._rand() - 0.5) * 0.55);
     const dist = 20;
     m.pos.set(player.pos.x - Math.sin(sideAng) * dist, 0, player.pos.z - Math.cos(sideAng) * dist);
@@ -656,6 +755,7 @@ window.LO = window.LO || {};
     m.windowLeft = 16;
     m.decoyCd = 0.4;
     m.reveal = 0;
+    if (m.voidGroup) m.voidGroup.visible = false;
     m.group.visible = true;
     this.onDiscover && this.onDiscover('mimic');
     this._emitMimicDecoy(m, player, ctx);
@@ -682,16 +782,17 @@ window.LO = window.LO || {};
     if (!h || !player) return false;
     const hist = player.posHistory || [];
     const anchor = hist.length > 3 ? hist[Math.max(0, hist.length - 5)] : {
-      x: player.pos.x + Math.sin(player.yaw) * 10,
-      z: player.pos.z + Math.cos(player.yaw) * 10,
+      x: player.pos.x + Math.sin(player.yaw) * 9,
+      z: player.pos.z + Math.cos(player.yaw) * 9,
     };
     h.pos.set(anchor.x, 0, anchor.z);
     h.state = 'lunge';
     h.timer = 3.0;
     h.backtrack = 1;
+    h.touchCd = 0;
     h.group.visible = true;
     this.onDiscover && this.onDiscover('trailhound');
-    LO.audio.trailhoundBacktrack && LO.audio.trailhoundBacktrack(h.pos);
+    LO.audio.trailhoundCue && LO.audio.trailhoundCue(h.pos);
     return true;
   };
 
@@ -706,6 +807,7 @@ window.LO = window.LO || {};
     const ax = h.pos.x - sx, az = h.pos.z - sz;
     const len = Math.hypot(ax, az) || 1;
     h.fleeDir.set(ax / len, 0, az / len);
+    LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
     LO.audio.trailhoundFlee && LO.audio.trailhoundFlee(h.pos);
     return true;
   };
@@ -716,7 +818,9 @@ window.LO = window.LO || {};
     h.state = 'cooldown';
     h.timer = 40;
     h.backtrack = 0;
+    h.touchCd = 0;
     h.group.visible = false;
+    LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
     return true;
   };
 
@@ -734,12 +838,20 @@ window.LO = window.LO || {};
   EntitiesV285.prototype.forceMimicSurge = function (player, ctx) {
     const m = this.mimic;
     if (!m || !player) return false;
+    const V = LO.ver ? LO.ver() : { v291: true };
     if (m.state === 'cooldown' || !m.group.visible) {
       this.forceMimic(player, ctx);
     }
-    m.state = 'surge';
-    m.windowLeft = 8;
-    m.reveal = 0;
+    if (V.v291) {
+      m.state = 'blackhole';
+      m.windowLeft = 18;
+      m.gazeTime = Math.max(m.gazeTime || 0, 1.5);
+      if (m.voidGroup) m.voidGroup.visible = true;
+    } else {
+      m.state = 'surge';
+      m.windowLeft = 8;
+      m.reveal = 0;
+    }
     m.group.visible = true;
     return true;
   };
@@ -750,7 +862,12 @@ window.LO = window.LO || {};
     m.state = 'cooldown';
     m.timer = 40;
     m.reveal = 0;
+    m.gazeTime = 0;
+    m.flickerCount = 0;
+    m.flickerDisrupt = 0;
+    if (m.voidGroup) m.voidGroup.visible = false;
     m.group.visible = false;
+    LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
     return true;
   };
 
@@ -870,17 +987,24 @@ window.LO = window.LO || {};
       h.state = 'cooldown';
       h.scentLeft = 0;
       h.backtrack = 0;
+      h.touchCd = 0;
       h.timer = Math.max(h.timer || 0, 18);
       h.group.visible = false;
     }
+    LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
     const m = this.mimic;
     if (m && m.state !== 'cooldown') {
       m.state = 'cooldown';
       m.windowLeft = 0;
       m.reveal = 0;
+      m.gazeTime = 0;
+      m.flickerCount = 0;
+      m.flickerDisrupt = 0;
       m.timer = Math.max(m.timer || 0, 20);
+      if (m.voidGroup) m.voidGroup.visible = false;
       m.group.visible = false;
     }
+    LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
     const timbers = this.timbers || [];
     for (let i = 0; i < timbers.length; i++) {
       const t = timbers[i];
@@ -969,23 +1093,28 @@ window.LO = window.LO || {};
     // ---- 1. TRAILHOUND ----
     const h = this.hound;
     if (h && !adm.noTrailhound) {
+      h.touchCd = Math.max(0, (h.touchCd || 0) - dt);
       if (ending) {
         h.state = 'cooldown';
         h.group.visible = false;
+        LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
       } else if (h.state === 'cooldown') {
         h.group.visible = false;
+        LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
         h.timer -= dt * (adm.chaosMode ? 2.2 : 1);
         if (h.timer <= 0 && !player.hidden && !sirenDanger && (player.posHistory && player.posHistory.length >= 6)) {
           const hist = player.posHistory;
-          const anchor = hist[Math.max(0, hist.length - 8)];
+          const anchor = hist[Math.max(0, hist.length - (V.v291 ? 6 : 8))];
           h.pos.set(anchor.x, 0, anchor.z);
           h.state = 'scent_lock';
           h.scentDuration = 12;
           h.scentLeft = 12;
           h.backtrack = 0;
+          h.touchCd = 0.25;
           h.group.visible = true;
           this.onDiscover && this.onDiscover('trailhound');
-          LO.audio.trailhoundCue && LO.audio.trailhoundCue(anchor);
+          if (!V.v291) LO.audio.trailhoundCue && LO.audio.trailhoundCue(anchor);
+          else LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(true, h.pos, 0.85);
         } else if (h.timer <= 0) {
           h.timer = 6;
         }
@@ -998,6 +1127,7 @@ window.LO = window.LO || {};
           const awayZ = pPos.z - (siren && siren.pos ? siren.pos.z : 0);
           const len = Math.hypot(awayX, awayZ) || 1;
           h.fleeDir.set(awayX / len, 0, awayZ / len);
+          LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
           LO.audio.trailhoundFlee && LO.audio.trailhoundFlee(h.pos);
           this.onInvestigate && this.onInvestigate('trailhound');
           this.onHint && this.onHint('The Trailhound bolted into the woods at the sound of Siren Head!', 3200);
@@ -1014,29 +1144,67 @@ window.LO = window.LO || {};
             backDot = (player.vel.x / speedH) * (tx / tLen) + (player.vel.z / speedH) * (tz / tLen);
           }
           if (backDot > 0.44) {
-            h.backtrack = Math.min(1.0, h.backtrack + dt * 0.65);
+            h.backtrack = Math.min(1.0, h.backtrack + dt * (V.v291 ? 0.92 : 0.65));
           } else {
             h.backtrack = Math.max(0, h.backtrack - dt * 0.28);
           }
-          // Shadow player's rear breadcrumb at ~11m unless backtracking drives lunge
-          const shadowPt = hist[Math.max(0, hist.length - 7)] || h.pos;
-          this._tmpA.set(shadowPt.x, 0, shadowPt.z);
-          h.pos.lerp(this._tmpA, Math.min(1, dt * 1.4));
+
+          const dx = pPos.x - h.pos.x, dz = pPos.z - h.pos.z;
+          const curDist = Math.hypot(dx, dz) || 1;
+          if (V.v291) {
+            // Skulk visibly right behind the player (~4.6–6.2m shadow range) so turning around reveals it
+            const tailIdx = Math.max(0, hist.length - 4);
+            const shadowPt = hist[tailIdx];
+            const rearX = pPos.x + Math.sin(player.yaw) * 4.9;
+            const rearZ = pPos.z + Math.cos(player.yaw) * 4.9;
+            const tgtX = shadowPt ? (shadowPt.x * 0.45 + rearX * 0.55) : rearX;
+            const tgtZ = shadowPt ? (shadowPt.z * 0.45 + rearZ * 0.55) : rearZ;
+            const tdx = tgtX - h.pos.x, tdz = tgtZ - h.pos.z;
+            const tDist = Math.hypot(tdx, tdz) || 1;
+            const pursueSpd = curDist > 7.5 ? 7.6 : 5.4;
+            const moveStep = Math.min(tDist, pursueSpd * dt);
+            if (tDist > 0.25) {
+              h.pos.x += (tdx / tDist) * moveStep;
+              h.pos.z += (tdz / tDist) * moveStep;
+            }
+            if (h.head) h.head.rotation.x = 0.34 + Math.sin(gameTime * 11) * 0.08;
+            LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(true, h.pos, Math.max(0.45, Math.min(1.15, 1.25 - curDist / 16)));
+          } else {
+            const shadowPt = hist[Math.max(0, hist.length - 7)] || h.pos;
+            this._tmpA.set(shadowPt.x, 0, shadowPt.z);
+            h.pos.lerp(this._tmpA, Math.min(1, dt * 1.4));
+          }
+
           h.yaw = Math.atan2(pPos.x - h.pos.x, pPos.z - h.pos.z);
           h.group.rotation.y = h.yaw;
-          h.phase += dt * 7;
+          h.phase += dt * (V.v291 ? 9.5 : 7);
           for (let li = 0; li < h.legs.length; li++) {
             h.legs[li].rotation.x = Math.sin(h.phase + (li % 2 ? Math.PI : 0)) * 0.35;
           }
 
-          if (h.backtrack >= 1.0) {
+          const contactDist = Math.hypot(pPos.x - h.pos.x, pPos.z - h.pos.z);
+          if (V.v291 && !player.hidden && !player.hideAnim && h.touchCd <= 0 && contactDist < 2.15) {
+            h.touchCd = 1.35;
+            LO.audio.trailhoundAttack && LO.audio.trailhoundAttack();
+            player.shake = Math.max(player.shake, 0.8);
+            player.damage(36, 'trailhound');
+            if (player.alive !== false) {
+              const bLen = curDist || 1;
+              h.pos.x -= (dx / bLen) * 2.8;
+              h.pos.z -= (dz / bLen) * 2.8;
+            } else {
+              LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
+            }
+          } else if (h.backtrack >= 1.0) {
             h.state = 'lunge';
             h.timer = 2.6;
-            LO.audio.trailhoundCue && LO.audio.trailhoundCue(h.pos);
-          } else if (h.scentLeft <= 0) {
+            if (!V.v291) LO.audio.trailhoundCue && LO.audio.trailhoundCue(h.pos);
+          } else if (h.scentLeft <= 0 || (V.v291 && player.hidden)) {
             h.state = 'cooldown';
             h.timer = 42 + this._rand() * 14;
             h.group.visible = false;
+            if (h.head) h.head.rotation.x = 0;
+            LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
             this.onInvestigate && this.onInvestigate('trailhound');
           }
         } else {
@@ -1053,20 +1221,27 @@ window.LO = window.LO || {};
           for (let li = 0; li < h.legs.length; li++) {
             h.legs[li].rotation.x = Math.sin(h.phase + (li % 2 ? Math.PI : 0)) * 0.65;
           }
-          if (dist < 1.85 && !player.hidden) {
+          if (V.v291) LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(true, h.pos, 1.2);
+          if (dist < (V.v291 ? 2.15 : 1.85) && !player.hidden && !player.hideAnim && (!V.v291 || h.touchCd <= 0)) {
+            h.touchCd = 1.35;
             LO.audio.trailhoundAttack && LO.audio.trailhoundAttack();
-            player.shake = Math.max(player.shake, 0.7);
-            player.damage(34, 'trailhound');
+            LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
+            player.shake = Math.max(player.shake, 0.78);
+            player.damage(V.v291 ? 36 : 34, 'trailhound');
             h.state = 'cooldown';
             h.timer = 46 + this._rand() * 14;
             h.group.visible = false;
+            if (h.head) h.head.rotation.x = 0;
           } else if (h.timer <= 0 || player.hidden) {
             h.state = 'cooldown';
             h.timer = 42 + this._rand() * 12;
             h.group.visible = false;
+            if (h.head) h.head.rotation.x = 0;
+            LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
           }
         }
       } else if (h.state === 'flee') {
+        LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
         h.timer -= dt;
         h.pos.x += h.fleeDir.x * 16 * dt;
         h.pos.z += h.fleeDir.z * 16 * dt;
@@ -1089,31 +1264,157 @@ window.LO = window.LO || {};
       if (ending) {
         m.state = 'cooldown';
         m.group.visible = false;
+        if (m.voidGroup) m.voidGroup.visible = false;
+        LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
       } else if (m.state === 'cooldown') {
         m.group.visible = false;
+        if (m.voidGroup) m.voidGroup.visible = false;
+        LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
         m.timer -= dt * (adm.chaosMode ? 2.0 : 1);
-        if (m.timer <= 0 && !player.hidden && !(LO.ambush && LO.ambush.active)) {
-          const ang = player.yaw + (this._rand() < 0.5 ? 1 : -1) * (1.2 + this._rand() * 1.4);
-          const r = 18 + this._rand() * 10;
-          const mx = pPos.x - Math.sin(ang) * r;
-          const mz = pPos.z - Math.cos(ang) * r;
-          m.pos.set(mx, 0, mz);
-          m.state = 'lurk';
-          m.windowLeft = 16;
-          m.decoyCd = 0.6;
-          m.reveal = 0;
-          m.group.visible = true;
-          this.onDiscover && this.onDiscover('mimic');
+        if (m.timer <= 0 && !player.hidden && !player.hideAnim && !(LO.ambush && LO.ambush.active)) {
+          if (V.v291) {
+            const angOff = (this._rand() < 0.5 ? 1 : -1) * (0.35 + this._rand() * 0.75);
+            const r = 10.5 + this._rand() * 3.5;
+            const spot = this._pickClearSpot(pPos, player.yaw, angOff, r);
+            m.pos.set(spot.x, 0, spot.z);
+            m.state = 'blackhole';
+            m.windowLeft = 18;
+            m.decoyCd = 0.4;
+            m.reveal = 0;
+            m.gazeTime = 0;
+            m.enrageLimit = 3.3;
+            m.flickerCount = 0;
+            m.flickerTarget = 6;
+            m.flickerDisrupt = 0;
+            if (m.voidGroup) m.voidGroup.visible = true;
+            m.group.visible = true;
+            this.onDiscover && this.onDiscover('mimic');
+            this._emitMimicDecoy(m, player, ctx);
+          } else {
+            const ang = player.yaw + (this._rand() < 0.5 ? 1 : -1) * (1.2 + this._rand() * 1.4);
+            const r = 18 + this._rand() * 10;
+            const mx = pPos.x - Math.sin(ang) * r;
+            const mz = pPos.z - Math.cos(ang) * r;
+            m.pos.set(mx, 0, mz);
+            m.state = 'lurk';
+            m.windowLeft = 16;
+            m.decoyCd = 0.6;
+            m.reveal = 0;
+            if (m.voidGroup) m.voidGroup.visible = false;
+            m.group.visible = true;
+            this.onDiscover && this.onDiscover('mimic');
+          }
         } else if (m.timer <= 0) {
           m.timer = 7;
         }
-      } else if (m.state === 'lurk') {
+      } else if (m.state === 'blackhole') {
+        if (player.hidden || player.hideAnim) {
+          m.state = 'cooldown';
+          m.timer = 38 + this._rand() * 12;
+          m.gazeTime = 0;
+          m.flickerCount = 0;
+          if (m.voidGroup) m.voidGroup.visible = false;
+          m.group.visible = false;
+          LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+        } else {
+          m.windowLeft -= dt;
+          if (m.flickerDisrupt > 0) m.flickerDisrupt = Math.max(0, m.flickerDisrupt - dt);
+          if (player.cameraUp) player.cameraUp = false;
+
+          const eyeY = (pPos.y || 0) + (player.crouch > 0.5 ? 0.95 : 1.62);
+          const dx = m.pos.x - pPos.x;
+          const dz = m.pos.z - pPos.z;
+          const dy = (m.pos.y + 1.68) - eyeY;
+          const distH = Math.hypot(dx, dz) || 1;
+          const enrageFrac = Math.max(0, Math.min(1, (m.gazeTime || 0) / (m.enrageLimit || 3.3)));
+
+          m.yaw = Math.atan2(-dx, -dz);
+          m.group.rotation.y = m.yaw;
+          m.head.rotation.z = (m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.55 : 0.22 + Math.sin(gameTime * (4 + enrageFrac * 10)) * (0.08 + enrageFrac * 0.14));
+
+          if (m.voidGroup) {
+            m.voidGroup.visible = true;
+            const pulse = 0.92 + Math.sin(gameTime * 9) * 0.12 + enrageFrac * 0.45;
+            const recoil = m.flickerDisrupt > 0 ? 0.65 : 1.0;
+            m.voidGroup.scale.setScalar(pulse * recoil);
+            if (m.voidRings) {
+              m.voidRings.forEach((ring, ri) => {
+                ring.rotation.z += dt * (ri ? -3.4 : 2.8) * (1 + enrageFrac * 1.8);
+                ring.rotation.x += dt * (ri ? 1.2 : -0.9);
+              });
+            }
+          }
+
+          m.decoyCd -= dt;
+          if (m.decoyCd <= 0) {
+            m.decoyCd = 3.2 + this._rand() * 1.4;
+            this._emitMimicDecoy(m, player, ctx);
+          }
+
+          // Blackhole gravitational vision pull toward The Mimic
+          const targetYaw = Math.atan2(-dx, -dz);
+          const targetPitch = Math.max(-1.15, Math.min(1.15, Math.atan2(dy, distH)));
+          const dYaw = Math.atan2(Math.sin(targetYaw - player.yaw), Math.cos(targetYaw - player.yaw));
+          const dPitch = targetPitch - player.pitch;
+          if (m.flickerDisrupt <= 0) {
+            const pull = Math.min(1, dt * (3.8 + enrageFrac * 5.0));
+            player.yaw += dYaw * pull;
+            player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch + dPitch * pull));
+            if (camera && camera.rotation) {
+              camera.rotation.order = 'YXZ';
+              camera.rotation.set(player.pitch, player.yaw, 0);
+            }
+          }
+          player.shake = Math.max(player.shake || 0, 0.08 + enrageFrac * 0.28);
+          LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(true, m.pos, enrageFrac);
+
+          // Gaze check — resting gaze on Mimic enrages it REGARDLESS of flashlight ON or OFF
+          const cosP = Math.cos(player.pitch);
+          const lx = -Math.sin(player.yaw) * cosP;
+          const ly = Math.sin(player.pitch);
+          const lz = -Math.cos(player.yaw) * cosP;
+          const d3 = Math.hypot(dx, dy, dz) || 1;
+          const gazeDot = (dx * lx + dy * ly + dz * lz) / d3;
+
+          if (gazeDot > 0.84) {
+            m.gazeTime += dt;
+          } else {
+            m.gazeTime = Math.max(0, m.gazeTime - dt * 0.35);
+          }
+
+          if (m.gazeTime >= (m.enrageLimit || 3.3)) {
+            LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+            LO.audio.mimicScreech && LO.audio.mimicScreech(m.pos);
+            LO.audio.mimicNeckSnap && LO.audio.mimicNeckSnap();
+            m.state = 'cooldown';
+            m.timer = 48 + this._rand() * 14;
+            m.gazeTime = 0;
+            m.flickerCount = 0;
+            m.flickerDisrupt = 0;
+            if (m.voidGroup) m.voidGroup.visible = false;
+            m.group.visible = false;
+            player.damage(9999, 'mimic');
+          } else if (m.windowLeft <= 0) {
+            LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+            m.state = 'cooldown';
+            m.timer = 40 + this._rand() * 12;
+            m.gazeTime = 0;
+            m.flickerCount = 0;
+            if (m.voidGroup) m.voidGroup.visible = false;
+            m.group.visible = false;
+          }
+        }
+      } else if (m.state === 'lurk' || m.state === 'surge') {
         m.windowLeft -= dt;
         const dx = m.pos.x - pPos.x, dz = m.pos.z - pPos.z;
         const dist = Math.hypot(dx, dz) || 1;
         m.yaw = Math.atan2(-dx, -dz);
         m.group.rotation.y = m.yaw;
         m.head.rotation.z = 0.22 + Math.sin(gameTime * 3.1) * 0.08;
+        if (m.state === 'surge' && dist > 1.5) {
+          m.pos.x -= (dx / dist) * 7.5 * dt;
+          m.pos.z -= (dz / dist) * 7.5 * dt;
+        }
 
         m.decoyCd -= dt;
         if (m.decoyCd <= 0) {

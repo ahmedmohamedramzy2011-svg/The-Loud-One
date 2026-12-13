@@ -40,11 +40,12 @@ window.LO = window.LO || {};
     discoveredEntities: {},
     investigatedEntities: {},
     // playable version
-    gameVersion: '2.9.0',
-    autoLatest: '2.9.0',
+    gameVersion: '2.9.1',
+    autoLatest: '2.9.1',
   }, PRESETS.medium);
 
   const VERSIONS = [
+    { id: '2.9.1', label: 'v2.9.1', era: 'The Mimic & Trailhound Reworks' },
     { id: '2.9.0', label: 'v2.9.0', era: 'Expanded Objective Loop, Final Evacuation, Chromatic Shockwaves & Timeout Jumpscare' },
     { id: '2.8.5', label: 'v2.8.5', era: '5 New Entities, Hidden Easter Eggs, Flickering Bulbs & Audio/Jumpscare Rework' },
     { id: '2.8.4', label: 'v2.8.4', era: 'Revamped Multiplayer browser, Public/Private rooms, chat filter & Bestiary' },
@@ -146,6 +147,7 @@ window.LO = window.LO || {};
       reverb: v >= 20803,
       v285: v >= 20805,
       extendedMission: v >= 20900,
+      v291: v >= 20901,
     };
   }
 
@@ -160,7 +162,7 @@ window.LO = window.LO || {};
       Object.assign(S, parsed);
     }
   } catch (e) { /* storage unavailable — defaults are fine */ }
-  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === '2.8.5' || S.gameVersion === loadedAuto)) {
+  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === '2.8.5' || S.gameVersion === '2.9.0' || S.gameVersion === loadedAuto)) {
     S.gameVersion = LATEST_VER;
     S.autoLatest = LATEST_VER;
   }
@@ -320,15 +322,15 @@ window.LO = window.LO || {};
       name: 'THE TRAILHOUND',
       code: 'PHENOMENON-246',
       threat: 'SCENT-LOCK TRACKER',
-      lockedTooltip: 'Origin: Town streets & forest clearings — locks onto fresh footprints to punish backtracking.',
-      investigationGoal: 'Outlast a scent-lock window without backtracking, or scare it off near Siren Head.',
-      summary: 'A gaunt ribbed quadrupod with an elongated horned skull that periodically locks onto your recent breadcrumb trail. Retracing your steps while its scent-lock is active invites a sudden flank strike.',
+      lockedTooltip: 'Origin: Town streets & forest clearings — silently stalks your trail from behind, heralded only by heavy sniffing.',
+      investigationGoal: 'Keep moving forward while its sniffing pursues you, or scare it off near Siren Head.',
+      summary: 'A gaunt ribbed quadrupod with an elongated horned skull that tracks right behind your boots. With no HUD warning, only wet sniffing directly behind your neck betrays its approach—and brushing against it triggers an instant maul.',
       tips: [
-        'When wet sniffing bursts and a "DO NOT BACKTRACK" alert trigger, push forward or cut sideways across new ground.',
-        'It hunts only in periodic windows (~12 seconds) rather than chasing non-stop.',
+        'Listen closely for rapid sniffing directly behind you and keep pushing forward without turning into it.',
+        'Do not touch or back straight into the hound while it shadows your heels—contact wounds instantly.',
         'Siren Head outranks it: if Siren Head closes nearby, the Trailhound panics and bolts into the treeline.',
       ],
-      lore: 'A skeletal canine scavenger adapted to ambush investigators who double back down familiar alleys. Once Phenomenon-246 locks onto fresh bootprints, only pushing into unwalked streets—or crossing beneath Siren Head’s territorial radius—breaks the hunt.',
+      lore: 'A skeletal canine scavenger that skulks noiselessly along your recent trail with its skull lowered to the dirt. Only ragged wet sniffing reveals how close it is creeping behind your heels, punishing anyone who stops, backtracks, or collides with it.',
       loreInspirations: 'Original Loud One anti-looping stalker built to keep routes dynamic alongside Siren Head’s acoustic stealth.',
     },
     {
@@ -336,16 +338,16 @@ window.LO = window.LO || {};
       num: '09',
       name: 'THE MIMIC',
       code: 'PHENOMENON-255',
-      threat: 'PARANOIA DECOY',
-      lockedTooltip: 'Origin: Unlit corners & fog-veiled streets — imitates footsteps, flashlight switches, and familiar voices.',
-      investigationGoal: 'Expose and dispel a lurking Mimic with your direct gaze or flashlight beam.',
-      summary: 'A pale blank-faced stalker lurking just outside your light cone. It mimics gravel footsteps, flashlight clicks, and even distorted teammate callsigns or dispatch lures to bait investigators out of cover.',
+      threat: 'GRAVITIC DECOY',
+      lockedTooltip: 'Origin: Unlit corners & fog-veiled streets — drags your gaze inward like a void while imitating familiar voices.',
+      investigationGoal: 'Rapidly flicker your flashlight on and off to shatter a Mimic void before it enrages.',
+      summary: 'A pale blank-faced stalker surrounded by a heavy blackhole pull that yanks your vision straight toward it. Whether your flashlight is on or off, letting your gaze linger too long enrages it into an instant fatal neck snap.',
       tips: [
-        'Always double-check lone footsteps, unexplained light clicks, or weird voice callouts before walking blind around a corner.',
-        'Shine your flashlight or focus your direct sightline onto the decoy from afar to dissolve its disguise.',
-        'Stay vigilant in Co-op — never blindly sprint toward an unverified teammate voice in heavy fog.',
+        'The instant your camera gets tugged toward a pale silhouette, rapidly spam [F] to flicker your flashlight on and off.',
+        'Do not freeze and stare—resting your gaze on it too long (light on or off) triggers an instant fatal neck snap.',
+        'Listen critically in Co-op—false footsteps, switch clicks, and stolen callsigns often precede the pull.',
       ],
-      lore: 'Phenomenon-255 survives on hesitation and squad confusion, replaying stolen acoustic fragments—bootsteps, switch clicks, and chopped callsigns—from just past visibility. Caught squarely in direct sight and beam light at medium range, the illusion collapses like frayed magnetic tape.',
+      lore: 'Phenomenon-255 bends sightlines inward like a localized gravitational well, forcing an investigator’s head round toward its blank stare while replaying stolen audio. Only rapid capacitor surges from flickering a flashlight on and off shatter its pull before its patience snaps.',
       loreInspirations: 'Inspired by Trevor Henderson’s mimic folklore, Skinwalker urban legends, and paranoid co-op audio horror.',
     },
     {
@@ -614,6 +616,7 @@ window.LO = window.LO || {};
     getToken: () => adminAuthToken || '',
     isVerified: () => !!(typeof adminAuthToken === 'string' && adminAuthToken.length > 0),
   };
+  LO.isLocalAdmin = () => !!(LO.isTesting && (!LO.AdminAuth || !LO.AdminAuth.isVerified || LO.AdminAuth.isVerified()));
   LO.settings = S;
   LO.VERSIONS = VERSIONS;
   LO.versionFeatures = versionFeatures;

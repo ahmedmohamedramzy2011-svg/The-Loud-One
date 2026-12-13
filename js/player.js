@@ -284,9 +284,15 @@
   };
   Player.prototype.toggleFlash = function () {
     if (this.hidden) { this.blindTenant(); return; }
-    if (!this.flashOn && this.battery <= 0) { LO.audio.click(false); this.hint && this.hint('The flashlight is dead. Find batteries.'); return; }
+    if (!this.flashOn && this.battery <= 0) {
+      LO.audio.click(false);
+      this.hint && this.hint('The flashlight is dead. Find batteries.');
+      this.onFlashDeadClick && this.onFlashDeadClick();
+      return;
+    }
     this.flashOn = !this.flashOn;
     LO.audio.click(this.flashOn);
+    this.onFlashToggle && this.onFlashToggle(this.flashOn);
   };
 
   // ------------------------------------------------------------
@@ -1227,7 +1233,8 @@
 
   Player.prototype.toggleMap = function (force) {
     if (LO.ver && !LO.ver().townMap) return;
-    if (!this.hasMap) {
+    const isAdmin = !!(LO.isLocalAdmin && LO.isLocalAdmin());
+    if (!this.hasMap && !isAdmin) {
       if (force !== false) this.hint && this.hint('Find the town map on a building wall first.');
       return;
     }
@@ -1351,7 +1358,10 @@
       this.mapOpen = true;
       LO.audio.pickup();
       this.onMapTaken && this.onMapTaken();
-      this.hint && this.hint(`Town Map collected! Press ${LO.isTouch ? 'MAP' : 'M or Tab'} anytime to view.`, 5500);
+      const isAdmin = !!(LO.isLocalAdmin && LO.isLocalAdmin());
+      this.hint && this.hint(isAdmin
+        ? 'Town Map collected — upgraded Admin Map remains active on Tab.'
+        : `Town Map collected! Press ${LO.isTouch ? 'MAP' : 'M or Tab'} anytime to view.`, 5500);
       return;
     }
     const lad = this.nearestLadder();

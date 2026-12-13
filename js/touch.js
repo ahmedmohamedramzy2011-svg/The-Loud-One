@@ -121,7 +121,8 @@
     const tMap = $('t-map');
     if (tMap) {
       const mapAllowed = !LO.ver || LO.ver().townMap;
-      tMap.style.display = (p.hasMap && mapAllowed) ? '' : 'none';
+      const isAdmin = !!(LO.isLocalAdmin && LO.isLocalAdmin());
+      tMap.style.display = ((p.hasMap || isAdmin) && mapAllowed) ? '' : 'none';
       tMap.classList.toggle('on', !!p.mapOpen);
     }
     document.body.classList.toggle('cam-up', p.cameraUp);

@@ -507,6 +507,258 @@ window.LO = window.LO || {};
     }
   }
 
+  function drawAdminOverlay(g, opts, w, toX, toY) {
+    // 1. Pre-evac Evacuation Car outline (normal map only draws it once active)
+    if (w.evacCar && !w.evacCar.active && w.evacCar.pos) {
+      const ex = toX(w.evacCar.pos.x), ey = toY(w.evacCar.pos.z);
+      g.save();
+      g.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      g.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      g.lineWidth = 1.6;
+      g.setLineDash([3, 3]);
+      g.fillRect(ex - 5, ey - 8, 10, 16);
+      g.strokeRect(ex - 5, ey - 8, 10, 16);
+      g.setLineDash([]);
+      g.textAlign = 'center';
+      g.font = 'bold 8px monospace';
+      drawOutlinedText(g, 'EVAC', ex, ey - 11, '#d8eeff', '#091018', 2.6);
+      g.restore();
+    }
+
+    // 2. Uncollected Town Wall Map pickup
+    if (w.wallMap && !w.wallMap.taken && w.wallMap.pos) {
+      const mx = toX(w.wallMap.pos.x), my = toY(w.wallMap.pos.z);
+      g.fillStyle = '#f5e7bd';
+      g.strokeStyle = '#33220a';
+      g.lineWidth = 1.5;
+      g.fillRect(mx - 4, my - 4, 8, 8);
+      g.strokeRect(mx - 4, my - 4, 8, 8);
+      g.textAlign = 'center';
+      g.font = 'bold 7.5px monospace';
+      drawOutlinedText(g, 'MAP', mx, my - 7, '#fff2c4', '#1c1205', 2.4);
+    }
+
+    // 3. Unfound Evidence Locations
+    if (w.evidence && w.evidence.length) {
+      for (let i = 0; i < w.evidence.length; i++) {
+        const ev = w.evidence[i];
+        if (!ev || ev.found || !ev.pos) continue;
+        const ex = toX(ev.pos.x), ey = toY(ev.pos.z);
+        g.fillStyle = '#2fe0ff';
+        g.strokeStyle = '#071b24';
+        g.lineWidth = 1.6;
+        g.beginPath();
+        g.moveTo(ex, ey - 6);
+        g.lineTo(ex + 6, ey);
+        g.lineTo(ex, ey + 6);
+        g.lineTo(ex - 6, ey);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.textAlign = 'center';
+        g.font = 'bold 8px monospace';
+        const tag = ev.name ? ('EV:' + String(ev.name).split(' ')[0].toUpperCase()) : 'EVIDENCE';
+        drawOutlinedText(g, tag, ex, ey - 8, '#8bf5ff', '#041219', 2.6);
+      }
+    }
+
+    // 4. Remaining Red Fuel Cans
+    if (w.fuelCans && w.fuelCans.length) {
+      for (let i = 0; i < w.fuelCans.length; i++) {
+        const c = w.fuelCans[i];
+        if (!c || c.taken || !c.pos) continue;
+        const fx = toX(c.pos.x), fy = toY(c.pos.z);
+        g.fillStyle = '#ff5722';
+        g.strokeStyle = '#1f0802';
+        g.lineWidth = 1.5;
+        g.fillRect(fx - 4, fy - 5, 8, 10);
+        g.strokeRect(fx - 4, fy - 5, 8, 10);
+        g.textAlign = 'center';
+        g.font = 'bold 7.5px monospace';
+        drawOutlinedText(g, 'FUEL', fx, fy - 7, '#ffb685', '#210802', 2.4);
+      }
+    }
+
+    // 5. Extra Generator Status Halos (highlight power readiness)
+    if (w.generators && w.generators.length) {
+      for (let i = 0; i < w.generators.length; i++) {
+        const gen = w.generators[i];
+        if (!gen || !gen.pos) continue;
+        const gx = toX(gen.pos.x), gy = toY(gen.pos.z);
+        g.strokeStyle = gen.active ? 'rgba(72, 255, 148, 0.85)' : 'rgba(255, 194, 72, 0.85)';
+        g.lineWidth = 1.4;
+        g.beginPath(); g.arc(gx, gy, 9, 0, Math.PI * 2); g.stroke();
+      }
+    }
+
+    // 6. Live Entities (Trailhound, Mimic, Timber Mimics, Root-Snares, Carrion Flocks, Moths, Sneaky, Fast One, Siren Head)
+    const ev285 = opts.entitiesV285;
+    if (ev285) {
+      // Root-Snares (armed)
+      const snares = ev285.snares || [];
+      for (let i = 0; i < snares.length; i++) {
+        const s = snares[i];
+        if (!s || s.cooldown > 0 || !s.pos) continue;
+        const sx = toX(s.pos.x), sy = toY(s.pos.z);
+        g.strokeStyle = '#c880ff';
+        g.lineWidth = 1.8;
+        g.beginPath();
+        g.moveTo(sx - 3.5, sy - 3.5); g.lineTo(sx + 3.5, sy + 3.5);
+        g.moveTo(sx + 3.5, sy - 3.5); g.lineTo(sx - 3.5, sy + 3.5);
+        g.stroke();
+      }
+      // Carrion Flocks (ready)
+      const flocks = ev285.flocks || [];
+      for (let i = 0; i < flocks.length; i++) {
+        const fl = flocks[i];
+        if (!fl || fl.cooldown > 0 || !fl.pos) continue;
+        const cx = toX(fl.pos.x), cy = toY(fl.pos.z);
+        g.fillStyle = '#c43bff';
+        g.strokeStyle = '#180524';
+        g.lineWidth = 1.4;
+        g.beginPath(); g.arc(cx, cy, 4, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.textAlign = 'center'; g.font = 'bold 7px monospace';
+        drawOutlinedText(g, 'CROWS', cx, cy - 6, '#e8a8ff', '#160420', 2.4);
+      }
+      // Timber Mimics
+      const timbers = ev285.timbers || [];
+      for (let i = 0; i < timbers.length; i++) {
+        const t = timbers[i];
+        if (!t || !t.pos) continue;
+        const tx = toX(t.pos.x), ty = toY(t.pos.z);
+        const awake = t.state === 'stalk';
+        g.fillStyle = awake ? '#ff6f24' : '#5ed672';
+        g.strokeStyle = '#0d1a0f';
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(tx, ty - 5.5); g.lineTo(tx + 5, ty + 4); g.lineTo(tx - 5, ty + 4);
+        g.closePath();
+        g.fill(); g.stroke();
+        g.textAlign = 'center'; g.font = 'bold 7.5px monospace';
+        drawOutlinedText(g, awake ? 'PINE!' : 'PINE', tx, ty - 7, awake ? '#ffae66' : '#a8ffba', '#0b140d', 2.4);
+      }
+      // Trailhound
+      if (ev285.hound && ev285.hound.state !== 'cooldown' && ev285.hound.pos) {
+        const hx = toX(ev285.hound.pos.x), hy = toY(ev285.hound.pos.z);
+        const lunge = ev285.hound.state === 'lunge';
+        g.fillStyle = lunge ? '#ff3a29' : '#ffa726';
+        g.strokeStyle = '#1f0b02';
+        g.lineWidth = 1.8;
+        g.beginPath(); g.arc(hx, hy, 5.5, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.textAlign = 'center'; g.font = 'bold 8px monospace';
+        drawOutlinedText(g, lunge ? 'HOUND!' : 'HOUND', hx, hy - 8, lunge ? '#ff9d94' : '#ffd27a', '#1b0902', 2.6);
+      }
+      // The Mimic
+      if (ev285.mimic && ev285.mimic.state !== 'cooldown' && ev285.mimic.pos) {
+        const mx = toX(ev285.mimic.pos.x), my = toY(ev285.mimic.pos.z);
+        g.strokeStyle = '#e49cff';
+        g.lineWidth = 2;
+        g.beginPath(); g.arc(mx, my, 8, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = '#12081c';
+        g.beginPath(); g.arc(mx, my, 4.5, 0, Math.PI * 2); g.fill();
+        g.textAlign = 'center'; g.font = 'bold 8px monospace';
+        drawOutlinedText(g, 'MIMIC', mx, my - 10, '#f3c2ff', '#160521', 2.6);
+      }
+    }
+
+    // Moths (active)
+    if (opts.moths && Array.isArray(opts.moths.moths)) {
+      const ms = opts.moths.moths;
+      for (let i = 0; i < ms.length; i++) {
+        const m = ms[i];
+        if (!m || !m.active || !m.g || !m.g.position) continue;
+        const mx = toX(m.g.position.x), my = toY(m.g.position.z);
+        g.fillStyle = (m.lit && m.lit > 0.1) ? '#ffffff' : '#b7d4ff';
+        g.strokeStyle = '#0e1929';
+        g.lineWidth = 1.3;
+        g.fillRect(mx - 3, my - 3, 6, 6);
+        g.strokeRect(mx - 3, my - 3, 6, 6);
+      }
+    }
+
+    // The Sneaky One
+    if (opts.sneaky && (opts.sneaky.attacking || (opts.sneaky.root && opts.sneaky.root.visible))) {
+      const sp = (opts.sneaky.root && opts.sneaky.root.position) || opts.sneaky.headPos;
+      if (sp) {
+        const sx = toX(sp.x), sy = toY(sp.z);
+        g.fillStyle = '#ff44cc';
+        g.strokeStyle = '#24051c';
+        g.lineWidth = 1.8;
+        g.beginPath(); g.arc(sx, sy, 5.5, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.textAlign = 'center'; g.font = 'bold 8px monospace';
+        drawOutlinedText(g, 'SNEAKY', sx, sy - 8, '#ffb3eb', '#21031a', 2.6);
+      }
+    }
+
+    // The Fast One
+    if (opts.fastone && opts.fastone.state !== 'idle' && opts.fastone.pos) {
+      const fx = toX(opts.fastone.pos.x), fy = toY(opts.fastone.pos.z);
+      g.fillStyle = '#ff1744';
+      g.strokeStyle = '#fff0f3';
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.moveTo(fx, fy - 7); g.lineTo(fx + 7, fy); g.lineTo(fx, fy + 7); g.lineTo(fx - 7, fy);
+      g.closePath();
+      g.fill(); g.stroke();
+      g.textAlign = 'center'; g.font = 'bold 8.5px monospace';
+      drawOutlinedText(g, 'FAST ONE', fx, fy - 10, '#ff8aa1', '#210006', 2.8);
+    }
+
+    // Siren Head
+    if (opts.siren && opts.siren.pos) {
+      const shx = toX(opts.siren.pos.x), shy = toY(opts.siren.pos.z);
+      g.save();
+      g.strokeStyle = opts.siren.berserk ? 'rgba(255, 36, 36, 0.95)' : 'rgba(255, 72, 64, 0.72)';
+      g.lineWidth = opts.siren.berserk ? 2.4 : 1.8;
+      g.beginPath(); g.arc(shx, shy, 13, 0, Math.PI * 2); g.stroke();
+      g.translate(shx, shy);
+      g.rotate(-(opts.siren.yaw || 0));
+      g.fillStyle = opts.siren.berserk ? '#ff1e1e' : '#ff4034';
+      g.strokeStyle = '#fff5f5';
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.moveTo(0, -10); g.lineTo(7, 7); g.lineTo(0, 3.5); g.lineTo(-7, 7);
+      g.closePath();
+      g.fill(); g.stroke();
+      g.restore();
+
+      const tag = opts.siren.berserk
+        ? 'SIREN [BERSERK]'
+        : `SIREN [${String(opts.siren.state || 'calm').toUpperCase()}]`;
+      g.textAlign = 'center';
+      g.font = 'bold 8.5px monospace';
+      drawOutlinedText(g, tag, Math.max(46, Math.min(shx, MAP_SIZE - 46)), Math.max(24, shy - 14), '#ff8f85', '#1a0202', 3.0);
+    }
+  }
+
+  function buildAdminDrawKey(opts, w) {
+    let evMask = 0;
+    const evs = w.evidence || [];
+    for (let i = 0; i < evs.length; i++) if (evs[i] && evs[i].found) evMask |= (1 << i);
+    let fuelMask = 0;
+    const fcs = w.fuelCans || [];
+    for (let i = 0; i < fcs.length; i++) if (fcs[i] && !fcs[i].taken) fuelMask |= (1 << i);
+    const wm = (w.wallMap && !w.wallMap.taken) ? 1 : 0;
+    const sh = opts.siren && opts.siren.pos ? `${opts.siren.pos.x.toFixed(1)},${opts.siren.pos.z.toFixed(1)},${opts.siren.state},${opts.siren.berserk ? 1 : 0}` : '-';
+    const fo = opts.fastone && opts.fastone.state !== 'idle' && opts.fastone.pos ? `${opts.fastone.state}:${opts.fastone.pos.x.toFixed(1)},${opts.fastone.pos.z.toFixed(1)}` : '-';
+    const sk = opts.sneaky && (opts.sneaky.attacking || (opts.sneaky.root && opts.sneaky.root.visible)) && opts.sneaky.root ? `${opts.sneaky.root.position.x.toFixed(1)},${opts.sneaky.root.position.z.toFixed(1)}` : '-';
+    const ev = opts.entitiesV285;
+    const hd = ev && ev.hound && ev.hound.state !== 'cooldown' ? `${ev.hound.state}:${ev.hound.pos.x.toFixed(1)},${ev.hound.pos.z.toFixed(1)}` : '-';
+    const mm = ev && ev.mimic && ev.mimic.state !== 'cooldown' ? `${ev.mimic.state}:${ev.mimic.pos.x.toFixed(1)},${ev.mimic.pos.z.toFixed(1)}` : '-';
+    let tm = '';
+    if (ev && ev.timbers) {
+      for (let i = 0; i < ev.timbers.length; i++) {
+        const t = ev.timbers[i];
+        tm += `${t.state === 'stalk' ? 1 : 0}${t.pos.x.toFixed(0)},${t.pos.z.toFixed(0)};`;
+      }
+    }
+    let mCount = 0;
+    if (opts.moths && opts.moths.moths) {
+      for (let i = 0; i < opts.moths.moths.length; i++) if (opts.moths.moths[i].active) mCount++;
+    }
+    return `ADM|ev${evMask}|f${fuelMask}|wm${wm}|sh(${sh})|fo(${fo})|sk(${sk})|hd(${hd})|mm(${mm})|tm(${tm})|m${mCount}`;
+  }
+
   function drawTownMap(opts) {
     opts = opts || {};
     const canvas = document.getElementById('map-canvas');
@@ -514,6 +766,7 @@ window.LO = window.LO || {};
     const player = opts.player;
     if (!canvas || !w || !player) return;
     const forestRing = !!opts.forestRing;
+    const isAdmin = !!opts.adminMap;
     if (!staticCache || staticCache.world !== w || staticCache.forestRing !== forestRing) {
       staticCache = buildStaticMapLayer(w, forestRing);
       midCache = null;
@@ -540,7 +793,8 @@ window.LO = window.LO || {};
       if (!rp || !rp.pos) continue;
       remoteKey += `|${rp.id}:${rp.alive ? 1 : 0}:${rp.pos.x.toFixed(1)},${rp.pos.z.toFixed(1)},${(rp.yaw || 0).toFixed(2)},${rp.flashOn ? 1 : 0}`;
     }
-    const drawKey = `${midKey}|${player.pos.x.toFixed(1)},${player.pos.z.toFixed(1)},${player.yaw.toFixed(2)},${player.flashOn ? 1 : 0}|${hintTarget && !hintTarget.found ? hintTarget.id : ''}${remoteKey}`;
+    const adminKey = isAdmin ? ('|' + buildAdminDrawKey(opts, w)) : '';
+    const drawKey = `${midKey}|${isAdmin ? 1 : 0}|${player.pos.x.toFixed(1)},${player.pos.z.toFixed(1)},${player.yaw.toFixed(2)},${player.flashOn ? 1 : 0}|${hintTarget && !hintTarget.found ? hintTarget.id : ''}${remoteKey}${adminKey}`;
     if (drawKey !== lastDrawKey) {
       lastDrawKey = drawKey;
       const cones = ensureConeSprites();
@@ -548,6 +802,10 @@ window.LO = window.LO || {};
       const g = canvas.getContext('2d');
       g.clearRect(0, 0, MAP_SIZE, MAP_SIZE);
       g.drawImage(midCache.canvas, 0, 0);
+
+      if (isAdmin) {
+        drawAdminOverlay(g, opts, w, toX, toY);
+      }
 
       // Active Hint target marker (amber ring)
       if (hintTarget && !hintTarget.found && hintTarget.pos) {
@@ -640,7 +898,12 @@ window.LO = window.LO || {};
       } else if (w.lookout && Math.hypot(player.pos.x - w.lookout.x, player.pos.z - w.lookout.z) < 6) zone = 'FIRE LOOKOUT TOWER';
       else if (w.cellTower && Math.hypot(player.pos.x - w.cellTower.pos.x, player.pos.z - w.cellTower.pos.z) < 6.5) zone = player.pos.y > 10 ? 'CELL TOWER DECK' : `${(w.cellTower.siteLabel || 'WOODLAND').toUpperCase()} CELL TOWER`;
       else if (w.isForest && w.isForest(player.pos)) zone = 'WOODLAND PERIMETER';
-      const nextZoneText = `${zone}  ·  ${opts.evidenceCount || 0}/${opts.evidenceNeeded || 5} EVIDENCE`;
+      let extra = '';
+      if (isAdmin && opts.siren && opts.siren.pos) {
+        const shD = Math.round(Math.hypot(opts.siren.pos.x - player.pos.x, opts.siren.pos.z - player.pos.z));
+        extra = `  ·  ADMIN INTEL  ·  SH:${shD}m`;
+      }
+      const nextZoneText = `${zone}  ·  ${opts.evidenceCount || 0}/${opts.evidenceNeeded || 5} EVIDENCE${extra}`;
       if (nextZoneText !== lastZoneText) {
         lastZoneText = nextZoneText;
         zEl.textContent = nextZoneText;

@@ -439,9 +439,11 @@
       pencil(g, [[cx - 26, h * 0.38], [cx - 66, h * 0.68], [cx - 72, h * 0.86]], 3);
       pencil(g, [[cx + 28, h * 0.38], [cx + 68, h * 0.68], [cx + 76, h * 0.88]], 3);
       hatch(g, cx - 26, h * 0.42, cx + 26, h * 0.82, 42, 1.3);
-      // radio wave arcs beside head
+      // blackhole pull vortex rings around chest/head
+      ellipse(g, cx + 2, h * 0.48, 64, 24, 2);
+      ellipse(g, cx + 2, h * 0.48, 86, 36, 2);
       for (let i = 0; i < 3; i++) {
-        pencil(g, [[cx - 48 - i * 14, h * 0.20], [cx - 56 - i * 14, h * 0.25], [cx - 48 - i * 14, h * 0.30]], 2, 1.5);
+        pencil(g, [[cx - 52 - i * 14, h * 0.20], [cx - 60 - i * 14, h * 0.25], [cx - 52 - i * 14, h * 0.30]], 2, 1.5);
       }
     },
     timber(g, w, h) {
@@ -860,36 +862,38 @@
     },
     trailhound(g, W, H, T) {
       g.fillStyle = '#141715'; g.fillRect(0, H * 0.74, W, H);
-      // glowing bootprints to the left, runner sprinting forward right
-      for (let i = 0; i < 4; i++) {
-        g.fillStyle = 'rgba(255,140,60,0.4)';
-        g.fillRect(W * 0.16 + i * 26, H * 0.76, 10, 4);
+      const goForward = T >= 1.8;
+      const px = goForward ? Math.min(W * 0.84, W * 0.48 + (T - 1.8) * 32) : W * 0.48;
+      // sniffing sound waves trailing right behind runner
+      const hx = W * 0.20;
+      g.strokeStyle = '#ffaa44'; g.lineWidth = 2;
+      for (let i = 0; i < 2; i++) {
+        const r = 10 + ((T * 24 + i * 10) % 20);
+        g.beginPath(); g.arc(hx + 8, H * 0.62, r, -0.5, 0.5); g.stroke();
       }
-      const goForward = T >= 2.0;
-      const px = goForward ? Math.min(W * 0.85, W * 0.5 + (T - 2) * 28) : W * 0.45 - Math.sin(T * 4) * 14;
       fig(g, px, H * 0.74, 1);
-      if (!goForward) {
-        g.strokeStyle = '#d4aa6a'; g.lineWidth = 3;
-        g.beginPath(); g.ellipse(W * 0.20, H * 0.65, 22, 10, 0, 0, Math.PI * 2); g.stroke();
-      }
-      caption(g, W, H, goForward ? 'KEEP MOVING FORWARD' : 'DO NOT BACKTRACK');
+      g.fillStyle = '#c2b8a3';
+      g.beginPath(); g.arc(hx, H * 0.65, 8, 0, Math.PI * 2); g.fill();
+      caption(g, W, H, goForward ? 'KEEP MOVING — AVOID CONTACT' : 'LISTEN FOR SNIFFING BEHIND YOU');
     },
     mimic(g, W, H, T) {
-      const revealed = T >= 3.2;
+      const flickerOn = T >= 1.4 && ((T * 8) | 0) % 2 === 0;
+      const dispelled = T >= 4.2;
       g.fillStyle = '#111417'; g.fillRect(0, 0, W, H);
-      // flashlight beam cone
-      if (revealed) {
-        g.fillStyle = 'rgba(255,245,195,0.22)';
+      if (flickerOn && !dispelled) {
+        g.fillStyle = 'rgba(255,245,195,0.28)';
         g.beginPath(); g.moveTo(W * 0.18, H * 0.62); g.lineTo(W * 0.82, H * 0.30); g.lineTo(W * 0.82, H * 0.82); g.fill();
       }
       fig(g, W * 0.18, H * 0.72, 1);
-      if (!revealed || ((T * 10) | 0) % 2 === 0) {
+      if (!dispelled) {
+        g.strokeStyle = 'rgba(130,70,180,0.65)'; g.lineWidth = 2;
+        g.beginPath(); g.ellipse(W * 0.74, H * 0.54, 24, 10, 0.2, 0, Math.PI * 2); g.stroke();
         g.fillStyle = '#9aa0a6';
-        g.beginPath(); g.ellipse(W * 0.74, H * 0.50, 9, 13, 0.2, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(W * 0.74, H * 0.48, 9, 13, 0.2, 0, Math.PI * 2); g.fill();
         g.fillStyle = '#181a1e';
-        g.fillRect(W * 0.70, H * 0.56, 16, 40);
+        g.fillRect(W * 0.70, H * 0.54, 16, 40);
       }
-      caption(g, W, H, revealed ? 'FLASH BEAM TO DISPEL DECOY' : '...FALSE FOOTSTEPS AHEAD...');
+      caption(g, W, H, dispelled ? 'DISPELLED!' : T >= 1.4 ? 'FLICKER FLASHLIGHT [F] ON/OFF' : 'GRAVITY PULL — DO NOT STARE');
     },
     timber(g, W, H, T) {
       g.fillStyle = '#0e130f'; g.fillRect(0, H * 0.74, W, H);

@@ -6,7 +6,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.9.0">
+<link rel="stylesheet" href="css/style.css?v=2.9.1">
 </head>
 <body>
 
@@ -45,7 +45,7 @@
     </nav>
   </div>
   <div class="title-footer">
-    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.9.0</button>
+    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.9.1</button>
     <span class="ver-sep" aria-hidden="true">&nbsp;·&nbsp;</span>
     <button type="button" id="footer-settings-btn" class="footer-settings-btn" data-action="settings" title="Open Settings" aria-label="Settings">
       <svg class="footer-cog" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
@@ -132,7 +132,7 @@
               <div class="coop-label">BUILD VERSION</div>
               <div class="mp-field-hint">All joining teammates sync to this build.</div>
             </div>
-            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.0</button>
+            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.1</button>
           </div>
         </div>
         <div id="coop-host-status" class="coop-status"></div>
@@ -171,7 +171,7 @@
         </div>
         <div class="coop-ver-wrap">
           <div class="coop-label">BUILD VERSION</div>
-          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.9.0</button>
+          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.9.1</button>
         </div>
         <div class="coop-ping-wrap">
           <div class="coop-label">PING</div>
@@ -271,7 +271,11 @@
       <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
     </div>
     <div class="panel-body">
-      <div class="upd" data-ver="2.9.0"><h3>v2.9.0 <span>current</span></h3><ul>
+      <div class="upd" data-ver="2.9.1"><h3>v2.9.1 <span>current</span></h3><ul>
+          <li>Reworked The Mimic encounter mechanics and audio/visual behavior</li>
+          <li>Reworked The Trailhound tracking cues and pursuit threat</li>
+        </ul></div>
+      <div class="upd" data-ver="2.9.0"><h3>v2.9.0</h3><ul>
           <li>Expanded the late-game objective loop with town power restoration and a signal uplink after collecting evidence</li>
           <li>Added an intense final evacuation phase as town lights go out and Siren Head goes berserk</li>
           <li>Added chromatic distortion, camera shockwaves, and a new timeout jumpscare</li>
@@ -660,6 +664,9 @@
       <span class="map-leg-item"><i class="ml-dot ml-gen"></i>GENERATOR</span>
       <span class="map-leg-item"><i class="ml-dot ml-tower"></i>CELL TOWER</span>
       <span class="map-leg-item"><i class="ml-dot ml-evac"></i>EVAC CAR</span>
+      <span class="map-leg-item map-leg-admin"><i class="ml-dot ml-ev-unfound"></i>EVIDENCE</span>
+      <span class="map-leg-item map-leg-admin"><i class="ml-dot ml-fuel"></i>FUEL CAN</span>
+      <span class="map-leg-item map-leg-admin"><i class="ml-dot ml-ent"></i>ENTITIES</span>
     </div>
     <div class="map-foot-hint">Press M, Tab, E, or Left Click to put away</div>
   </div>
@@ -768,27 +775,27 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.9.0"></script>
-<script src="js/net.js?v=2.9.0"></script>
-<script src="js/remoteplayer.js?v=2.9.0"></script>
-<script src="audio/sounds.js?v=2.9.0"></script>
-<script src="audio/voice.js?v=2.9.0"></script>
-<script src="js/audio.js?v=2.9.0"></script>
-<script src="js/textures.js?v=2.9.0"></script>
-<script src="js/world.js?v=2.9.0"></script>
-<script src="js/sirenhead.js?v=2.9.0"></script>
-<script src="js/player.js?v=2.9.0"></script>
-<script src="js/moths.js?v=2.9.0"></script>
-<script src="js/deathroom.js?v=2.9.0"></script>
-<script src="js/sneaky.js?v=2.9.0"></script>
-<script src="js/fastone.js?v=2.9.0"></script>
-<script src="js/cutscenes.js?v=2.9.0"></script>
-<script src="js/tvfx.js?v=2.9.0"></script>
-<script src="js/admin.js?v=2.9.0"></script>
-<script src="js/map.js?v=2.9.0"></script>
-<script src="js/hazards.js?v=2.9.0"></script>
-<script src="js/entities_v285.js?v=2.9.0"></script>
-<script src="js/main.js?v=2.9.0"></script>
-<script src="js/touch.js?v=2.9.0"></script>
+<script src="js/settings.js?v=2.9.1"></script>
+<script src="js/net.js?v=2.9.1"></script>
+<script src="js/remoteplayer.js?v=2.9.1"></script>
+<script src="audio/sounds.js?v=2.9.1"></script>
+<script src="audio/voice.js?v=2.9.1"></script>
+<script src="js/audio.js?v=2.9.1"></script>
+<script src="js/textures.js?v=2.9.1"></script>
+<script src="js/world.js?v=2.9.1"></script>
+<script src="js/sirenhead.js?v=2.9.1"></script>
+<script src="js/player.js?v=2.9.1"></script>
+<script src="js/moths.js?v=2.9.1"></script>
+<script src="js/deathroom.js?v=2.9.1"></script>
+<script src="js/sneaky.js?v=2.9.1"></script>
+<script src="js/fastone.js?v=2.9.1"></script>
+<script src="js/cutscenes.js?v=2.9.1"></script>
+<script src="js/tvfx.js?v=2.9.1"></script>
+<script src="js/admin.js?v=2.9.1"></script>
+<script src="js/map.js?v=2.9.1"></script>
+<script src="js/hazards.js?v=2.9.1"></script>
+<script src="js/entities_v285.js?v=2.9.1"></script>
+<script src="js/main.js?v=2.9.1"></script>
+<script src="js/touch.js?v=2.9.1"></script>
 </body>
 </html>

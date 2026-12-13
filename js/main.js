@@ -2154,6 +2154,12 @@
     };
     player.hint = showHint;
     player.onPhoto = onPhoto;
+    player.onFlashToggle = () => {
+      if (entitiesV285 && entitiesV285.onPlayerFlashToggle) entitiesV285.onPlayerFlashToggle(player);
+    };
+    player.onFlashDeadClick = () => {
+      if (entitiesV285 && entitiesV285.onPlayerFlashToggle) entitiesV285.onPlayerFlashToggle(player);
+    };
     player.onFuelPickup = can => {
       if (!V().extendedMission || !can || can.taken) return;
       can.taken = true;
@@ -3592,6 +3598,8 @@
     A.setReverbZone && A.setReverbZone(false, false);
     A.setFlashlightBuzz(false); A.setHeartbeat(0); A.setTenant(0); A.setSilentOne(0);
     A.setBreathing && A.setBreathing(0);
+    A.setTrailhoundSniff && A.setTrailhoundSniff(false);
+    A.setMimicBlackhole && A.setMimicBlackhole(false);
     A.setStillness(false); document.body.classList.remove('still'); A.setMothFlutter(0);
     A.setProximityAmbient && A.setProximityAmbient(0);
     A.updateBirdsong && A.updateBirdsong(0, null, true, 110, false);
@@ -3834,6 +3842,8 @@
     A.setSirenGrowl && A.setSirenGrowl(0); A.setFastGrowl && A.setFastGrowl(0);
     A.setGeneratorHum && A.setGeneratorHum(null);
     A.setBreathing && A.setBreathing(0);
+    A.setTrailhoundSniff && A.setTrailhoundSniff(false);
+    A.setMimicBlackhole && A.setMimicBlackhole(false);
     A.setProximityAmbient && A.setProximityAmbient(0);
     A.updateBirdsong && A.updateBirdsong(0, null, true, 110, false);
     A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.15);
@@ -4058,6 +4068,8 @@
     if (gateRadioActive) { gateRadioActive = false; A.stopGateRadio && A.stopGateRadio(true); }
     A.setFlashlightBuzz(false); A.setHeartbeat(0);
     A.setBreathing && A.setBreathing(0);
+    A.setTrailhoundSniff && A.setTrailhoundSniff(false);
+    A.setMimicBlackhole && A.setMimicBlackhole(false);
     A.setProximityAmbient && A.setProximityAmbient(0);
     A.updateBirdsong && A.updateBirdsong(0, null, true, 110, false);
     A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.15);
@@ -4145,12 +4157,12 @@
       'Use interior stairwells to climb down safely instead of leaping off high rooftops.',
     ] },
     trailhound: { title: 'CAUGHT ON YOUR OWN TRAIL', tips: [
-      'When wet sniffing and DO NOT BACKTRACK appear, keep moving forward for 12 seconds.',
-      'Retracing your recent path provokes an immediate Trailhound lunge. Hide indoors or press toward Siren Head to drive it off.',
+      'Listen for wet sniffing directly behind you — there is no HUD warning.',
+      'Keep moving forward and avoid touching or backing into the Trailhound; Siren Head’s approach drives it off.',
     ] },
     mimic: { title: 'WRONG VOICE IN THE FOG', tips: [
-      'The Mimic imitates footsteps, flashlight clicks, and even squadmates just past your light.',
-      'Turn around and hold your beam directly onto it to shatter the decoy.',
+      'When The Mimic’s blackhole pull locks onto your vision, repeatedly flicker your flashlight ([F]) on and off to dispel it.',
+      'Do not let your gaze rest on it for too long (whether your light is on or off) or it will enrage and snap your neck.',
     ] },
     timber: { title: 'FALSE PINE IN THE TREES', tips: [
       'Avoid sprinting noisily through off-trail pines. If wood cracks behind you, turn and watch it directly to lock it still.',
@@ -4418,6 +4430,8 @@
     markLocalDeadInCoop(cause);
     A.stopVoices();
     A.setBreathing && A.setBreathing(0);
+    A.setTrailhoundSniff && A.setTrailhoundSniff(false);
+    A.setMimicBlackhole && A.setMimicBlackhole(false);
     A.setTenant(0);
     if (document.pointerLockElement) document.exitPointerLock();
     A.playMusic(null, 0.5);
@@ -4461,6 +4475,8 @@
     markLocalDeadInCoop('siren');
     A.stopVoices();
     A.setBreathing && A.setBreathing(0);
+    A.setTrailhoundSniff && A.setTrailhoundSniff(false);
+    A.setMimicBlackhole && A.setMimicBlackhole(false);
     if (document.pointerLockElement) document.exitPointerLock();
     if (!Net || !Net.isCoop()) {
       siren.scripted = true;
@@ -4768,7 +4784,7 @@
   let lastStatus = '', lastRootFilter = '', lastHideType = '';
   const _hud = {};
   const _hc = {
-    hasMap: null, mapOpen: null, noiseW: '', markLeft: '', stamW: '',
+    hasMap: null, adminMap: null, mapOpen: null, noiseW: '', markLeft: '', stamW: '',
     stamTired: null, stamCrit: null, stamLow: null, batW: '', batLow: null,
     prompt: null, crossDisp: '', hpW: '', hpNum: '', hpLow: null, hpBeat: null,
     vfOpen: null, vfLocked: null, vfInfo: '', vfFilm: '', vfFlareVis: null, subMode: '', fallOp: '', fallScale: ''
@@ -5044,8 +5060,23 @@
   let _tenantStepCd = 0.35, _expoStepCd = 0.25, _silentStepCd = 0.3, _silentSide = 1;
   function updateHUD(dt) {
     const verNow = V();
-    const hasMap = !!(player.hasMap && verNow.townMap);
+    const adminMap = !!(verNow.townMap && LO.isLocalAdmin && LO.isLocalAdmin());
+    const hasMap = !!(verNow.townMap && (player.hasMap || adminMap));
     const mapOpen = !!(player.mapOpen && hasMap);
+    if (_hc.adminMap !== adminMap) {
+      _hc.adminMap = adminMap;
+      const badge = hudEl('badge', () => $('map-hud-badge'));
+      if (badge) {
+        badge.classList.toggle('admin-map', adminMap);
+        badge.textContent = adminMap ? '[TAB] ADMIN INTEL MAP' : '[M] TOWN MAP';
+      }
+      const ov = $('map-overlay');
+      if (ov) {
+        ov.classList.toggle('admin-map', adminMap);
+        const mt = ov.querySelector('.map-title');
+        if (mt) mt.textContent = adminMap ? 'HOLLOW CREEK — ADMIN INTEL MAP' : 'HOLLOW CREEK — SURVEY MAP';
+      }
+    }
     if (_hc.hasMap !== hasMap) {
       _hc.hasMap = hasMap;
       document.body.classList.toggle('has-map', hasMap);
@@ -5075,6 +5106,12 @@
         evidenceNeeded: EVIDENCE_NEEDED,
         forestRing: !!verNow.forestRing,
         hazards: (hazards && verNow.hazards && !(LO.admin && LO.admin.noHazards)) ? hazards.list : null,
+        adminMap,
+        siren: adminMap ? siren : null,
+        fastone: adminMap ? fastone : null,
+        sneaky: adminMap ? sneaky : null,
+        moths: adminMap ? moths : null,
+        entitiesV285: adminMap ? entitiesV285 : null,
       });
     }
 
@@ -5302,7 +5339,7 @@
       const trimmed = mode.trim();
       if (trimmed !== _hc.subMode) { _hc.subMode = trimmed; A.setSubMode(trimmed); }
     }
-    const hound = (verNow.v285 && entitiesV285) ? entitiesV285.hound : null;
+    const hound = (verNow.v285 && !verNow.v291 && entitiesV285) ? entitiesV285.hound : null;
     const houndWarn = !!(hound && (hound.state === 'scent_lock' || hound.state === 'lunge'));
     const scentEl = hudEl('scentWarn', () => $('scent-lock-warn'));
     if (scentEl) {

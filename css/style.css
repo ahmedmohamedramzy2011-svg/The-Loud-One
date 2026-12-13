@@ -1979,6 +1979,14 @@ body.still #map-hud-badge { opacity: 0 !important; pointer-events: none; }
 .ml-ev { background: #247539; border-radius: 50%; }
 .ml-breach { background: #c42b23; border-radius: 2px; }
 .ml-haz { background: #f0a830; border-radius: 50%; }
+.map-leg-admin { display: none; }
+#map-overlay.admin-map .map-leg-admin { display: inline-flex; }
+#map-overlay.admin-map .map-card { border-color: rgba(255, 86, 68, 0.7); box-shadow: 0 22px 70px rgba(0, 0, 0, 0.94), 0 0 22px rgba(255, 58, 44, 0.18); }
+#map-overlay.admin-map .map-title { color: #ffb4a6; }
+#map-hud-badge.admin-map { border-color: rgba(255, 110, 88, 0.68); color: #ffd4c8; }
+.ml-ev-unfound { background: #2fe0ff; transform: rotate(45deg); width: 9px; height: 9px; }
+.ml-fuel { background: #ff5722; width: 8px; height: 10px; }
+.ml-ent { background: #ff3030; border-radius: 50%; }
 .map-foot-hint {
   margin-top: 5px; text-align: center; font-size: 10px; letter-spacing: 1.5px; color: #9c8f70;
 }

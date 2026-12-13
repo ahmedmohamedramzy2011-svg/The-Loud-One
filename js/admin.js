@@ -967,7 +967,7 @@
         if (!ensurePlayContext() || !H.forceMimic) return;
         admin.noMimic = false;
         H.forceMimic();
-        setStatus('The Mimic is lurking just beyond your beam!');
+        setStatus('The Mimic manifested — flicker your flashlight to dispel!');
         break;
       case 'v285-mimic-decoy': {
         if (!ensurePlayContext()) return;
@@ -986,7 +986,7 @@
         admin.noMimic = false;
         const names = (LO.Net && LO.Net.players) ? LO.Net.players.map(p => p.name) : [];
         ev.forceMimicSurge(player, { coopNames: names });
-        setStatus('The Mimic began surging toward you!');
+        setStatus('The Mimic blackhole pull escalated!');
         break;
       }
       case 'v285-mimic-clear': {
@@ -1753,9 +1753,9 @@
       ]));
 
       body.appendChild(group('THE MIMIC (PHENOMENON-255)', [
-        btn('Spawn Near Beam', 'v285-mimic', null, 'danger'),
+        btn('Spawn Blackhole Pull', 'v285-mimic', null, 'danger'),
         btn('Emit Voice / Click Decoy', 'v285-mimic-decoy'),
-        btn('Force Stalk Surge', 'v285-mimic-surge', null, 'danger'),
+        btn('Force Enrage Surge', 'v285-mimic-surge', null, 'danger'),
         btn('TP Facing Mimic', 'v285-mimic-tp'),
         btn('Dismiss / Cooldown', 'v285-mimic-clear'),
         toggleBtn('Disable The Mimic', 'noMimic', 'Blocks co-op voice/flashlight decoys'),
