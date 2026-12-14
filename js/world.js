@@ -532,7 +532,7 @@
     groundGeo.attributes.uv.array.forEach((v, i, a) => { a[i] = v * 140; });
     const ground = new THREE.Mesh(groundGeo, M.grass);
     ground.rotation.x = -Math.PI / 2;
-    ground.userData.noBatch = true;
+    ground.userData.noBatch = true; ground.userData.alwaysShowOnTitle = true;
     add(ground, { cast: false });
 
     const streetLen = HALF * 2;
@@ -578,10 +578,10 @@
       ni.translate(bx, 0.06, bz);
       swGeos.push(ni);
     }));
-    const mNS = add(new THREE.Mesh(batchGeos(nsGeos), M.road), { cast: false }); mNS.userData.noBatch = true;
-    const mEW = add(new THREE.Mesh(batchGeos(ewGeos), roadEWMat), { cast: false }); mEW.userData.noBatch = true;
-    const mInt = add(new THREE.Mesh(batchGeos(interGeos), M.asphalt), { cast: false }); mInt.userData.noBatch = true;
-    const mSW = add(new THREE.Mesh(batchGeos(swGeos), M.sidewalk), { cast: false }); mSW.userData.noBatch = true;
+    const mNS = add(new THREE.Mesh(batchGeos(nsGeos), M.road), { cast: false }); mNS.userData.noBatch = true; mNS.userData.alwaysShowOnTitle = true;
+    const mEW = add(new THREE.Mesh(batchGeos(ewGeos), roadEWMat), { cast: false }); mEW.userData.noBatch = true; mEW.userData.alwaysShowOnTitle = true;
+    const mInt = add(new THREE.Mesh(batchGeos(interGeos), M.asphalt), { cast: false }); mInt.userData.noBatch = true; mInt.userData.alwaysShowOnTitle = true;
+    const mSW = add(new THREE.Mesh(batchGeos(swGeos), M.sidewalk), { cast: false }); mSW.userData.noBatch = true; mSW.userData.alwaysShowOnTitle = true;
 
     // sky dome
     {
@@ -618,9 +618,10 @@
     scene.add(W.hemi);
     W.moonLight = new THREE.DirectionalLight(0x8fa0c8, W.baseLight.moon);
     W.moonLight.position.set(-60, 120, 110);
-    if (S.shadows === 'high') {
+    W._moonLightCastShadow = (S.shadows === 'high');
+    if (W._moonLightCastShadow) {
       W.moonLight.castShadow = true;
-      const sm = S.quality === 'ultra' ? 2048 : 1024;
+      const sm = S.quality === 'ultra' ? 1024 : 1024;
       W.moonLight.shadow.mapSize.set(sm, sm);
       const cam = W.moonLight.shadow.camera;
       cam.left = -130; cam.right = 130; cam.top = 130; cam.bottom = -130; cam.near = 1; cam.far = 400;
@@ -4123,6 +4124,7 @@
       const n = S.quality === 'low' ? 540 : S.viewDistance === 'near' ? 820 : 1320;
       const trunk = new THREE.InstancedMesh(pineTrunkGeo, M.pineBark, n);
       const top = new THREE.InstancedMesh(pineCrownGeo, M.pineLeaves, n);
+      const pineCoords = new Float32Array(n * 2);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
       const yAxis = new THREE.Vector3(0, 1, 0);
       // deterministic hero pine cluster just outside the south road for atmospheric treeline views
@@ -4141,6 +4143,8 @@
         m4.compose(p.set(hx, 0, hz), q, sc.set(hs, hs * 1.05, hs));
         trunk.setMatrixAt(i, m4);
         top.setMatrixAt(i, m4);
+        pineCoords[i * 2] = hx;
+        pineCoords[i * 2 + 1] = hz;
         recordTreeTrunk(hx, hz, 0.42 * hs);
         treelinePerches.push({ x: hx, y: 9.65 * hs * 1.05, z: hz });
       }
@@ -4159,6 +4163,8 @@
         m4.compose(p.set(x, 0, z), q, sc.set(s, hs, s));
         trunk.setMatrixAt(i, m4);
         top.setMatrixAt(i, m4);
+        pineCoords[i * 2] = x;
+        pineCoords[i * 2 + 1] = z;
         collider(x - 0.36 * s, x + 0.36 * s, z - 0.36 * s, z + 0.36 * s, 7);
         recordTreeTrunk(x, z, 0.42 * s);
         reserveBox(x - 1.1, x + 1.1, z - 1.1, z + 1.1, 'tree');
@@ -4182,15 +4188,24 @@
         m4.compose(p.set(x, 0, z), q, sc.set(s, hs, s));
         trunk.setMatrixAt(i, m4);
         top.setMatrixAt(i, m4);
+        pineCoords[i * 2] = x;
+        pineCoords[i * 2 + 1] = z;
         if (nearBelt) recordTreeTrunk(x, z, 0.42 * s);
         if (treelinePerches.length < 28 && Math.abs(x) < OUTER_E + 42 && Math.abs(z) < OUTER_E + 42) {
           treelinePerches.push({ x, y: 9.65 * hs, z });
         }
         i++;
       }
+      if (trunk.instanceMatrix.setUsage) trunk.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      if (top.instanceMatrix.setUsage) top.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       trunk.instanceMatrix.needsUpdate = true;
       top.instanceMatrix.needsUpdate = true;
       W.root.add(trunk, top);
+      W.pineTrunk = trunk;
+      W.pineTop = top;
+      W.pineCount = i;
+      W.pineCoords = pineCoords;
+      W.pineOrigMatrices = new Float32Array(trunk.instanceMatrix.array);
     }
     // distant hills silhouette (low-poly 4-sided cones batched into 1 mesh)
     {
@@ -4204,6 +4219,7 @@
       const hillsMesh = new THREE.Mesh(batchGeos(hillGeos), M.leaves);
       hillsMesh.userData.noBatch = true;
       W.root.add(hillsMesh);
+      W.hillsMesh = hillsMesh;
     }
 
     // subtle 3D forest birds (flock clusters perching on perimeter fences / pine crowns & circling treeline sky)
@@ -5101,7 +5117,7 @@
       const pPos = birdCtx && birdCtx.pos ? birdCtx.pos : null;
       const stillAudio = !!(birdCtx && birdCtx.still);
       const noFog = !!(LO.admin && LO.admin.noFog);
-      if (W.fences) {
+      if (W.fences && !(birdCtx && birdCtx.skipFenceCull)) {
         const fenceCullR = (!pPos || noFog) ? 9999 : (S.viewDistance === 'near' ? 88 : S.viewDistance === 'far' ? 175 : 118);
         const fenceCullR2 = fenceCullR * fenceCullR;
         for (let i = 0; i < W.fences.length; i++) {

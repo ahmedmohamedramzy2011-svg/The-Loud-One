@@ -727,11 +727,12 @@
   // Match replay logging & Ghost playback state
   const REPLAY_KEY = 'theLoudOne.replay.v1';
   const REPLAY_SAMPLE_SEC = 0.12;
-  const REPLAY_SAVE_SEC = 2.0;
+  const REPLAY_SAVE_SEC = 10.0;
   const REPLAY_MAX_FRAMES = 4500;
   let replayFrames = [];
   let replaySampleAccum = 0;
   let replaySaveAccum = 0;
+  let _lastSavedReplayLen = 0;
   let replayCause = '';
   const _replayViewDir = new THREE.Vector3();
   const _replayLookPt = new THREE.Vector3();
@@ -827,6 +828,7 @@
     replayFrames = [];
     replaySampleAccum = 0;
     replaySaveAccum = 0;
+    _lastSavedReplayLen = 0;
     replayCause = '';
   }
 
@@ -866,6 +868,7 @@
   function saveReplayToStorage(causeOverride) {
     if (causeOverride) replayCause = causeOverride;
     if (!replayFrames || replayFrames.length < 2) return;
+    if (!causeOverride && replayFrames.length === _lastSavedReplayLen) return;
     const duration = replayFrames[replayFrames.length - 1].t || gameTime;
     const payload = {
       version: 1,
@@ -880,10 +883,12 @@
     };
     try {
       localStorage.setItem(REPLAY_KEY, JSON.stringify(payload));
+      _lastSavedReplayLen = replayFrames.length;
     } catch (e) {
       try {
         payload.frames = replayFrames.slice(-1800);
         localStorage.setItem(REPLAY_KEY, JSON.stringify(payload));
+        _lastSavedReplayLen = replayFrames.length;
       } catch (e2) { /* storage unavailable or full */ }
     }
   }
@@ -1104,6 +1109,8 @@
       );
       currentRunSeed = replayData.seed;
       currentEvSeed = replayData.evSeed;
+    } else {
+      restoreTitleSceneVisibility();
     }
 
     replayEnemyVis = {
@@ -1863,64 +1870,150 @@
   //  RENDERER / SCENE
   // ============================================================
   let _isSoftwareGl = false;
-  function createRenderer() {
-    if (renderer) {
-      renderer.dispose();
-      renderer.domElement.remove();
+  let _builtWorldQuality = null;
+  let _builtWorldSeed = null;
+  let _builtWorldEvSeed = null;
+  let _builtWorldVer = null;
+  let _worldPristine = false;
+  let pendingRunSeed = null;
+  let pendingEvSeed = null;
+  let _titleCulledActive = false;
+  let _lastTitleShotId = null;
+
+  function ensurePendingRunSeeds(forceNew) {
+    if (forceNew || pendingRunSeed === null || pendingRunSeed === undefined) {
+      pendingRunSeed = (Math.random() * 0x7fffffff) | 0;
+      pendingEvSeed = (Math.random() * 0x7fffffff) | 0;
+    } else if (pendingEvSeed === null || pendingEvSeed === undefined) {
+      pendingEvSeed = (Math.random() * 0x7fffffff) | 0;
     }
-    renderer = new THREE.WebGLRenderer({
-      antialias: !!S.antialias,
-      powerPreference: 'high-performance',
-      precision: S.quality === 'low' ? 'mediump' : 'highp',
-    });
+  }
+
+  let _builtRendererAntialias = null;
+  let _builtRendererShadows = null;
+  const ULTRA_OVERRIDES = {
+    quality: 'ultra',
+    renderScale: 1.0,
+    shadows: 'high',
+    antialias: true,
+    textures: 'high',
+    viewDistance: 'far',
+    lighting: 'full',
+  };
+  function worldBuildTier() {
+    if (S.quality === 'low' || S.textures === 'low' || S.lighting === 'simple' || S.viewDistance === 'near') {
+      return `low|${S.textures}|${S.lighting}|${S.viewDistance}`;
+    }
+    return 'full';
+  }
+  function currentQualitySig() {
+    return worldBuildTier();
+  }
+  function ultraQualitySig() {
+    return withEffectiveSettings(true, worldBuildTier);
+  }
+  function withEffectiveSettings(useUltra, fn) {
+    if (!useUltra) return fn();
+    const saved = {};
+    const keys = Object.keys(ULTRA_OVERRIDES);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      saved[k] = S[k];
+      S[k] = ULTRA_OVERRIDES[k];
+    }
     try {
-      const gl = renderer.getContext();
-      const dbg = gl && gl.getExtension && gl.getExtension('WEBGL_debug_renderer_info');
-      const rName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
-      _isSoftwareGl = /swiftshader|llvmpipe|softpipe|software|mesa offscreen|microsoft basic render/i.test(rName);
-    } catch (e) { _isSoftwareGl = false; }
-    renderer.outputEncoding = THREE.sRGBEncoding;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.shadowMap.enabled = S.shadows !== 'off';
-    renderer.shadowMap.type = S.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    $('game-root').appendChild(renderer.domElement);
-    renderer.domElement.addEventListener('click', () => {
-      if (chatOpen) { closeChat(state === 'play'); return; }
-      if (state === 'play' && !document.pointerLockElement && !coopMenuOpen) lockPointer();
-    });
-    renderer.domElement.addEventListener('webglcontextlost', e => {
-      e.preventDefault();
-    });
-    renderer.domElement.addEventListener('webglcontextrestored', () => {
-      applyDisplay();
-      if ((state === 'title' || state === 'gate') && renderer && scene && camera) {
-        try { renderer.render(scene, camera); } catch (err) {}
+      return fn();
+    } finally {
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        S[k] = saved[k];
       }
+    }
+  }
+  function createRenderer(forceUltra) {
+    const useUltra = forceUltra !== undefined ? !!forceUltra : (state === 'title' || state === 'gate');
+    withEffectiveSettings(useUltra, () => {
+      if (renderer) {
+        renderer.dispose();
+        renderer.domElement.remove();
+      }
+      renderer = new THREE.WebGLRenderer({
+        antialias: !!S.antialias,
+        powerPreference: 'high-performance',
+        precision: S.quality === 'low' ? 'mediump' : 'highp',
+      });
+      try {
+        const gl = renderer.getContext();
+        const dbg = gl && gl.getExtension && gl.getExtension('WEBGL_debug_renderer_info');
+        const rName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+        _isSoftwareGl = /swiftshader|llvmpipe|softpipe|software|mesa offscreen|microsoft basic render/i.test(rName);
+      } catch (e) { _isSoftwareGl = false; }
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.shadowMap.enabled = S.shadows !== 'off';
+      renderer.shadowMap.type = S.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      _builtRendererAntialias = !!S.antialias;
+      _builtRendererShadows = S.shadows;
+      $('game-root').appendChild(renderer.domElement);
+      renderer.domElement.addEventListener('click', () => {
+        if (chatOpen) { closeChat(state === 'play'); return; }
+        if (state === 'play' && !document.pointerLockElement && !coopMenuOpen) lockPointer();
+      });
+      renderer.domElement.addEventListener('webglcontextlost', e => {
+        e.preventDefault();
+      });
+      renderer.domElement.addEventListener('webglcontextrestored', () => {
+        applyDisplay();
+        if ((state === 'title' || state === 'gate') && renderer && scene && camera) {
+          try { renderer.render(scene, camera); } catch (err) {}
+        }
+      });
     });
     applyDisplay();
   }
 
   function applyDisplay() {
     if (!renderer) return;
-    const rawDpr = window.devicePixelRatio || 1;
-    const capPr = (S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, 1.5);
-    const pr = Math.min(1.6, capPr * S.renderScale);
-    renderer.setPixelRatio(pr);
-    renderer.setSize(window.innerWidth, window.innerHeight, false);
-    document.body.classList.toggle('pixelated', S.renderScale < 0.75);
-    document.body.classList.toggle('low-perf', S.quality === 'low' || S.lighting === 'simple');
-    renderer.toneMappingExposure = 1.15 * S.brightness;
-    if (camera) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); }
-    if (scene && scene.fog && state !== 'ending') {
-      scene.fog.density = (LO.admin && LO.admin.noFog)
-        ? 0.0001
-        : (LO.admin && LO.admin.fullbright)
-          ? 0.0035
-          : ({ near: 0.034, medium: 0.022, far: 0.014 }[S.viewDistance] || 0.022);
-    }
-    $('grain').style.display = S.filmGrain ? 'block' : 'none';
-    $('vignette').style.display = S.vignette ? 'block' : 'none';
-    $('fps').style.display = S.showFps ? 'block' : 'none';
+    const isTitleUltra = state === 'title' || state === 'gate';
+    withEffectiveSettings(isTitleUltra, () => {
+      const shEnabled = S.shadows !== 'off';
+      const shType = S.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      if (renderer.shadowMap.enabled !== shEnabled || renderer.shadowMap.type !== shType) {
+        renderer.shadowMap.enabled = shEnabled;
+        renderer.shadowMap.type = shType;
+        renderer.shadowMap.needsUpdate = true;
+      }
+      _builtRendererShadows = S.shadows;
+      if (world && world.moonLight) {
+        const wantMoonShadow = !!(world._moonLightCastShadow && S.shadows === 'high');
+        if (world.moonLight.castShadow !== wantMoonShadow) {
+          world.moonLight.castShadow = wantMoonShadow;
+          renderer.shadowMap.needsUpdate = true;
+        }
+      }
+      if (player && player.setShadowMode) {
+        player.setShadowMode(S.shadows);
+      }
+      const rawDpr = window.devicePixelRatio || 1;
+      const capPr = (S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, 1.5);
+      const pr = _isSoftwareGl ? 1.0 : Math.min(1.5, capPr * S.renderScale);
+      renderer.setPixelRatio(pr);
+      renderer.setSize(window.innerWidth, window.innerHeight, false);
+      document.body.classList.toggle('pixelated', !isTitleUltra && S.renderScale < 0.75);
+      document.body.classList.toggle('low-perf', !isTitleUltra && (S.quality === 'low' || S.lighting === 'simple'));
+      renderer.toneMappingExposure = 1.15 * S.brightness;
+      if (camera) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); }
+      if (scene && scene.fog && state !== 'ending') {
+        scene.fog.density = (LO.admin && LO.admin.noFog)
+          ? 0.0001
+          : (LO.admin && LO.admin.fullbright)
+            ? 0.0035
+            : ({ near: 0.034, medium: 0.022, far: 0.014 }[S.viewDistance] || 0.022);
+      }
+      $('grain').style.display = S.filmGrain ? 'block' : 'none';
+      $('vignette').style.display = S.vignette ? 'block' : 'none';
+      $('fps').style.display = S.showFps ? 'block' : 'none';
+    });
   }
 
   function applyAdminLighting() {
@@ -2039,7 +2132,8 @@
     fastoneActive: false,
   };
 
-  function buildWorld(seed, evSeed) {
+  function buildWorld(seed, evSeed, forceUltra) {
+    const useUltra = forceUltra !== undefined ? !!forceUltra : (state === 'title' || state === 'gate');
     _invState = {
       sirenHunted: false,
       tenantThreat: false,
@@ -2051,54 +2145,62 @@
     if (LO.Map && LO.Map.resetCache) LO.Map.resetCache();
     disposeRemotePlayers();
     if (siren) siren.dispose();
-    scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x05070a);
-    scene.fog = new THREE.FogExp2(0x010102, 0.022);
-    if (!camera) camera = new THREE.PerspectiveCamera(S.fov, window.innerWidth / window.innerHeight, 0.1, 1100);
-    camera.children.slice().forEach(c => camera.remove(c));
-    world = LO.World.build(scene, seed !== undefined ? { seed, evSeed } : undefined);
-    siren = new LO.SirenHead(scene, world);
-    if (moths) moths.dispose();
-    if (sneaky) scene && sneaky.root.parent && sneaky.root.parent.remove(sneaky.root);
-    if (fastone) fastone.dispose();
-    if (hazards && hazards.dispose) hazards.dispose();
-    if (entitiesV285 && entitiesV285.dispose) entitiesV285.dispose();
-    entitiesV285 = null;
-    LO.ambush = { active: null, gapUntil: 0, now: 0 };
-    moths = new LO.Moths(scene, world);
-    sneaky = new LO.Sneaky(scene, world);
-    sneaky.onAttack = lightOff => {
-      unlockEntityDossier('sneaky');
-      if (lightOff) showHint('Your equipment is flickering...', 3000);
-    };
-    sneaky.onResult = seen => {
-      if (seen && state === 'play' && player && player.alive !== false) {
-        completeEntityInvestigation('sneaky');
-      }
-      if (Net && Net.isClient()) Net.sendToHost({ type: 'sneaky_result', seen: !!seen });
-      else if (Net && Net.isHost()) sneaky.finishHostAmbush();
-    };
-    fastone = new LO.FastOne(scene, world);
-    fastone.onBreach = pos => {
-      if ((state !== 'play' && state !== 'spectate') || !V().fastoneV2) return;
-      if (state === 'play') {
-        unlockEntityDossier('fastone');
-        _invState.fastoneActive = true;
-      }
-      if (Net && Net.isClient()) {
-        Net.sendToHost({ type: 'fastone_breach', x: pos.x, z: pos.z });
-      } else {
-        siren.investigateFence && siren.investigateFence(pos);
-      }
-    };
-    fastone.onKillPlayer = target => {
-      if (!target || target.id === 'host') {
-        _invState.fastoneActive = false;
-        unlockEntityDossier('fastone');
-        dieBy('fastone');
-      } else if (Net && Net.isHost()) Net.sendTo(target.id, { type: 'player_kill', cause: 'fastone' });
-    };
-    hazards = LO.Hazards ? new LO.Hazards(scene, world, seed) : null;
+    withEffectiveSettings(useUltra, () => {
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x05070a);
+      scene.fog = new THREE.FogExp2(0x010102, S.viewDistance === 'far' ? 0.014 : 0.022);
+      if (!camera) camera = new THREE.PerspectiveCamera(S.fov, window.innerWidth / window.innerHeight, 0.1, 1100);
+      camera.children.slice().forEach(c => camera.remove(c));
+      world = LO.World.build(scene, seed !== undefined ? { seed, evSeed } : undefined);
+      siren = new LO.SirenHead(scene, world);
+      if (moths) moths.dispose();
+      if (sneaky) scene && sneaky.root.parent && sneaky.root.parent.remove(sneaky.root);
+      if (fastone) fastone.dispose();
+      if (hazards && hazards.dispose) hazards.dispose();
+      if (entitiesV285 && entitiesV285.dispose) entitiesV285.dispose();
+      entitiesV285 = null;
+      LO.ambush = { active: null, gapUntil: 0, now: 0 };
+      moths = new LO.Moths(scene, world);
+      sneaky = new LO.Sneaky(scene, world);
+      sneaky.onAttack = lightOff => {
+        unlockEntityDossier('sneaky');
+        if (lightOff) showHint('Your equipment is flickering...', 3000);
+      };
+      sneaky.onResult = seen => {
+        if (seen && state === 'play' && player && player.alive !== false) {
+          completeEntityInvestigation('sneaky');
+        }
+        if (Net && Net.isClient()) Net.sendToHost({ type: 'sneaky_result', seen: !!seen });
+        else if (Net && Net.isHost()) sneaky.finishHostAmbush();
+      };
+      fastone = new LO.FastOne(scene, world);
+      fastone.onBreach = pos => {
+        if ((state !== 'play' && state !== 'spectate') || !V().fastoneV2) return;
+        if (state === 'play') {
+          unlockEntityDossier('fastone');
+          _invState.fastoneActive = true;
+        }
+        if (Net && Net.isClient()) {
+          Net.sendToHost({ type: 'fastone_breach', x: pos.x, z: pos.z });
+        } else {
+          siren.investigateFence && siren.investigateFence(pos);
+        }
+      };
+      fastone.onKillPlayer = target => {
+        if (!target || target.id === 'host') {
+          _invState.fastoneActive = false;
+          unlockEntityDossier('fastone');
+          dieBy('fastone');
+        } else if (Net && Net.isHost()) Net.sendTo(target.id, { type: 'player_kill', cause: 'fastone' });
+      };
+      hazards = LO.Hazards ? new LO.Hazards(scene, world, seed) : null;
+      _builtWorldQuality = useUltra ? ultraQualitySig() : currentQualitySig();
+      _builtWorldSeed = seed !== undefined ? seed : null;
+      _builtWorldEvSeed = evSeed !== undefined ? evSeed : null;
+      _builtWorldVer = S.gameVersion;
+      _titleCulledActive = false;
+      _lastTitleShotId = null;
+    });
     if (hazards) {
       hazards.onNoise = (pos, radius, kind) => {
         if (Net && Net.isClient()) {
@@ -2444,7 +2546,7 @@
     parkedCar = null;
     worldDirty = false;
     applyDisplay();
-    let _prevMothRootVis = false, _prevMoth0Vis = false, _prevSneakyVis = false;
+    let _prevMothRootVis = false, _prevMoth0Vis = false, _prevSneakyVis = false, _prevEvacVis = false;
     if (moths) {
       _prevMothRootVis = moths.root.visible;
       moths.root.visible = true;
@@ -2456,6 +2558,10 @@
     if (sneaky && sneaky.root) {
       _prevSneakyVis = sneaky.root.visible;
       sneaky.root.visible = true;
+    }
+    if (world && world.evacCar && world.evacCar.group) {
+      _prevEvacVis = world.evacCar.group.visible;
+      world.evacCar.group.visible = true;
     }
     if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(true);
     if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(true);
@@ -2481,11 +2587,13 @@
     }
     if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(false);
     if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(false);
+    if (world && world.evacCar && world.evacCar.group) world.evacCar.group.visible = _prevEvacVis;
     if (sneaky && sneaky.root) sneaky.root.visible = _prevSneakyVis;
     if (moths) {
       moths.root.visible = _prevMothRootVis;
       if (moths.moths && moths.moths[0]) moths.moths[0].g.visible = _prevMoth0Vis;
     }
+    prepareTitleWorldCache(world);
     if (LO.Map && LO.Map.prebuild && world && (!LO.ver || V().townMap)) {
       LO.Map.prebuild({
         world,
@@ -2493,6 +2601,7 @@
         hazards: (hazards && V().hazards && !(LO.admin && LO.admin.noHazards)) ? hazards.list : null,
       });
     }
+    _worldPristine = true;
   }
 
   // ============================================================
@@ -3149,15 +3258,16 @@
     updateMicCalibratorUI(0);
   }
 
-  const REBUILD_KEYS = ['textures', 'lighting', 'shadows', 'quality'];
+  const REBUILD_KEYS = ['textures', 'lighting', 'quality', 'viewDistance'];
   function changeSetting(key, value) {
-    const before = { antialias: S.antialias, shadows: S.shadows, textures: S.textures, lighting: S.lighting };
+    const before = { antialias: S.antialias, textures: S.textures, lighting: S.lighting, quality: S.quality, viewDistance: S.viewDistance };
     LO.Settings.set(key, value);
-    const needRebuild = before.shadows !== S.shadows || before.textures !== S.textures || before.lighting !== S.lighting;
-    if (before.antialias !== S.antialias || before.shadows !== S.shadows) createRenderer();
-    if (needRebuild || REBUILD_KEYS.includes(key) && needRebuild) {
-      if (state === 'title') { buildWorld(); setupTitleScene(); }
-      else worldDirty = true;
+    const needRebuild = before.textures !== S.textures || before.lighting !== S.lighting ||
+      (before.quality === 'low') !== (S.quality === 'low') ||
+      (before.viewDistance === 'near') !== (S.viewDistance === 'near');
+    if (state !== 'title') {
+      if (before.antialias !== S.antialias) createRenderer();
+      if (needRebuild && REBUILD_KEYS.includes(key)) worldDirty = true;
     }
     applyDisplay();
   }
@@ -3207,8 +3317,13 @@
         syncCoopVersionBadge();
         renderVersions();
         if (Net && Net.isHost && Net.isHost() && Net.setHostVersion) Net.setHostVersion(v.id);
-        if (state === 'title') { buildWorld(); setupTitleScene(); }
-        else worldDirty = true;
+        if (state === 'title') {
+          ensurePendingRunSeeds(true);
+          buildWorld(pendingRunSeed, pendingEvSeed, true);
+          setupTitleScene();
+        } else {
+          worldDirty = true;
+        }
         closePanel();
       };
       list.appendChild(b);
@@ -3419,8 +3534,441 @@
   //  TITLE SCREEN
   // ============================================================
   let titleT = 0;
+  const _titleCullCam = new THREE.PerspectiveCamera(75, 1, 0.1, 100);
+  const _titleFrustum = new THREE.Frustum();
+  const _titleProjView = new THREE.Matrix4();
+  const _titleSphere = new THREE.Sphere();
+  const _titleLook = new THREE.Vector3();
+  const _titleFwd = new THREE.Vector3();
+  const TITLE_SHOT_CULL_CFG = {
+    siren_street:   { far: 120, trees: true,  hills: false, birds: true,  hazards: true,  snare: -1, flock: -1 },
+    highway_sign:   { far: 92,  trees: true,  hills: false, birds: true,  hazards: false, snare: -1, flock: -1 },
+    siren_horns:    { far: 72,  trees: false, hills: false, birds: false, hazards: false, snare: -1, flock: -1 },
+    moth_alley:     { far: 48,  trees: false, hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
+    cell_tower:     { far: 98,  trees: true,  hills: false, birds: true,  hazards: true,  snare: -1, flock: -1 },
+    siren_stalk:    { far: 120, trees: true,  hills: false, birds: true,  hazards: true,  snare: -1, flock: -1 },
+    fastone_blur:   { far: 96,  trees: true,  hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
+    moth_doorway:   { far: 40,  trees: false, hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
+    carrion_snares: { far: 68,  trees: true,  hills: false, birds: false, hazards: false, snare: 0,  flock: 0  },
+    road_closed:    { far: 90,  trees: true,  hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
+  };
+  function prepareTitleWorldCache(w) {
+    if (!w || w._titleSpecialRoots) return w && w._titleSpecialRoots;
+    const s = new Set();
+    if (w.debrisGroup) s.add(w.debrisGroup);
+    if (w.fenceDebrisGroup) s.add(w.fenceDebrisGroup);
+    if (w.evGroup) s.add(w.evGroup);
+    if (w.birdsGroup) s.add(w.birdsGroup);
+    if (w.hillsMesh) s.add(w.hillsMesh);
+    if (w.pineTrunk) s.add(w.pineTrunk);
+    if (w.pineTop) s.add(w.pineTop);
+    if (w.generatorLight) s.add(w.generatorLight);
+    if (w.evacCar && w.evacCar.group) s.add(w.evacCar.group);
+    if (w.buildings) {
+      for (let i = 0; i < w.buildings.length; i++) {
+        const b = w.buildings[i];
+        if (!b || !b.group) continue;
+        s.add(b.group);
+        if (!b._titleBox) b._titleBox = new THREE.Box3().setFromObject(b.group).expandByScalar(2.0);
+      }
+    }
+    if (w.fences) {
+      for (let i = 0; i < w.fences.length; i++) {
+        const f = w.fences[i];
+        if (f && f.mesh) s.add(f.mesh);
+      }
+    }
+    if (w.pickups) {
+      for (let i = 0; i < w.pickups.length; i++) {
+        const p = w.pickups[i];
+        if (p && p.mesh) s.add(p.mesh);
+      }
+    }
+    if (w.fuelCans) {
+      for (let i = 0; i < w.fuelCans.length; i++) {
+        const c = w.fuelCans[i];
+        if (c && c.mesh) s.add(c.mesh);
+      }
+    }
+    if (w.generators) {
+      for (let i = 0; i < w.generators.length; i++) {
+        const g = w.generators[i];
+        if (g && g.group) s.add(g.group);
+      }
+    }
+    if (w.flickers) {
+      for (let i = 0; i < w.flickers.length; i++) {
+        const fl = w.flickers[i];
+        if (fl && fl.glow) s.add(fl.glow);
+      }
+    }
+    const wallMesh = w.wallMap && w.wallMap.mesh;
+    if (w.root) {
+      const staticCull = [];
+      const rc = w.root.children;
+      for (let i = 0; i < rc.length; i++) {
+        const ch = rc[i];
+        if (!ch || ch.isLight || (ch.userData && ch.userData.alwaysShowOnTitle)) continue;
+        if (s.has(ch) || ch === wallMesh) continue;
+        if (!ch.userData._titleBox && !ch.userData._titleBoxEmpty) {
+          const bx = new THREE.Box3().setFromObject(ch);
+          if (bx.isEmpty()) ch.userData._titleBoxEmpty = true;
+          else { bx.expandByScalar(1.5); ch.userData._titleBox = bx; }
+        }
+        if (!ch.userData._titleBoxEmpty) staticCull.push(ch);
+      }
+      w._titleStaticCull = staticCull;
+    }
+    if (w.evGroup) {
+      const ec = w.evGroup.children;
+      for (let i = 0; i < ec.length; i++) {
+        const ch = ec[i];
+        if (!ch) continue;
+        if (!ch.userData._titleBox && !ch.userData._titleBoxEmpty) {
+          const bx = new THREE.Box3().setFromObject(ch);
+          if (bx.isEmpty()) ch.userData._titleBoxEmpty = true;
+          else { bx.expandByScalar(1.2); ch.userData._titleBox = bx; }
+        }
+      }
+    }
+    w._titleSpecialRoots = s;
+    return s;
+  }
+  function applyTitleShotCulling(shotId, lookX, lookY, lookZ) {
+    if (!world || !camera) return;
+    _titleCulledActive = true;
+    // Static shot culling, pine packing, and directional shadow framing only run once per shot transition
+    if (shotId === _lastTitleShotId) return;
+
+    prepareTitleWorldCache(world);
+    const cfg = TITLE_SHOT_CULL_CFG[shotId] || { far: 100, trees: true, hills: false, birds: false, hazards: true, snare: -1, flock: -1 };
+    const cullFar = cfg.far;
+    _titleCullCam.fov = Math.min(130, (camera.fov || 75) + 28);
+    _titleCullCam.aspect = camera.aspect || (window.innerWidth / Math.max(1, window.innerHeight));
+    _titleCullCam.near = camera.near;
+    _titleCullCam.far = cullFar + 20;
+    camera.getWorldDirection(_titleFwd);
+    _titleCullCam.position.copy(camera.position).addScaledVector(_titleFwd, -6.0);
+    _titleCullCam.quaternion.copy(camera.quaternion);
+    _titleCullCam.updateMatrixWorld();
+    _titleCullCam.updateProjectionMatrix();
+    _titleProjView.multiplyMatrices(_titleCullCam.projectionMatrix, _titleCullCam.matrixWorldInverse);
+    _titleFrustum.setFromProjectionMatrix(_titleProjView);
+
+    if (world.moonLight) {
+      const fx = (camera.position.x + lookX) * 0.5;
+      const fz = (camera.position.z + lookZ) * 0.5;
+      world.moonLight.target.position.set(fx, 0, fz);
+      world.moonLight.target.updateMatrixWorld();
+      world.moonLight.position.set(fx - 60, 120, fz + 110);
+      world.moonLight.updateMatrixWorld();
+      if (world.moonLight.castShadow && world.moonLight.shadow && world.moonLight.shadow.camera) {
+        const sc = world.moonLight.shadow.camera;
+        const sr = Math.min(44, Math.max(28, cullFar * 0.40));
+        if (sc.left !== -sr || sc.right !== sr) {
+          sc.left = -sr; sc.right = sr; sc.top = sr; sc.bottom = -sr;
+          sc.updateProjectionMatrix();
+        }
+      }
+    }
+
+    if (world.debrisGroup) world.debrisGroup.visible = false;
+    if (world.fenceDebrisGroup) world.fenceDebrisGroup.visible = false;
+    if (world.evacCar && world.evacCar.group) world.evacCar.group.visible = false;
+    if (world.hillsMesh) world.hillsMesh.visible = !!cfg.hills;
+    if (world.birdsGroup) world.birdsGroup.visible = !!(V().forestBirds && cfg.birds);
+
+    if (world.buildings) {
+      for (let i = 0; i < world.buildings.length; i++) {
+        const b = world.buildings[i];
+        if (!b || !b.group) continue;
+        if (b.smashed) { b.group.visible = false; continue; }
+        b.group.visible = _titleFrustum.intersectsBox(b._titleBox);
+      }
+    }
+
+    if (world.wallMap && world.wallMap.mesh) {
+      const wm = world.wallMap.mesh;
+      _titleSphere.set(wm.position, 2.5);
+      wm.visible = !world.wallMap.disabled && _titleFrustum.intersectsSphere(_titleSphere);
+    }
+    if (world._titleStaticCull) {
+      const sc = world._titleStaticCull;
+      for (let i = 0; i < sc.length; i++) {
+        const ch = sc[i];
+        ch.visible = _titleFrustum.intersectsBox(ch.userData._titleBox);
+      }
+    }
+
+    if (world.evGroup) {
+      world.evGroup.visible = true;
+      const ec = world.evGroup.children;
+      for (let i = 0; i < ec.length; i++) {
+        const ch = ec[i];
+        if (ch && ch.userData._titleBox) ch.visible = _titleFrustum.intersectsBox(ch.userData._titleBox);
+      }
+    }
+
+    if (world.fences) {
+      for (let i = 0; i < world.fences.length; i++) {
+        const f = world.fences[i];
+        if (!f || !f.mesh) continue;
+        if (f.broken) { f.mesh.visible = false; continue; }
+        _titleSphere.set(f.pos, 4.0);
+        f.mesh.visible = _titleFrustum.intersectsSphere(_titleSphere);
+      }
+    }
+
+    if (world.pickups) {
+      for (let i = 0; i < world.pickups.length; i++) {
+        const p = world.pickups[i];
+        if (!p || !p.mesh) continue;
+        if (p.taken) { p.mesh.visible = false; continue; }
+        _titleSphere.set(p.pos, 1.5);
+        p.mesh.visible = _titleFrustum.intersectsSphere(_titleSphere);
+      }
+    }
+
+    if (world.fuelCans) {
+      for (let i = 0; i < world.fuelCans.length; i++) {
+        const c = world.fuelCans[i];
+        if (!c || !c.mesh) continue;
+        if (c.taken) { c.mesh.visible = false; continue; }
+        _titleSphere.set(c.pos, 1.5);
+        c.mesh.visible = _titleFrustum.intersectsSphere(_titleSphere);
+      }
+    }
+
+    if (world.generators) {
+      for (let i = 0; i < world.generators.length; i++) {
+        const g = world.generators[i];
+        if (!g || !g.group) continue;
+        _titleSphere.set(g.pos, 2.5);
+        g.group.visible = _titleFrustum.intersectsSphere(_titleSphere);
+      }
+    }
+
+    if (world.flickers) {
+      for (let i = 0; i < world.flickers.length; i++) {
+        const fl = world.flickers[i];
+        if (!fl || !fl.glow) continue;
+        if (!fl.on) { fl.glow.visible = false; continue; }
+        if (fl.wp) {
+          _titleSphere.set(fl.wp, 2.8);
+          fl.glow.visible = _titleFrustum.intersectsSphere(_titleSphere);
+        }
+      }
+    }
+
+    if (world.pineTrunk && world.pineTop && world.pineCoords && world.pineOrigMatrices) {
+      if (!cfg.trees) {
+        world.pineTrunk.visible = false;
+        world.pineTop.visible = false;
+      } else {
+        const n = world.pineCount || 0;
+        const coords = world.pineCoords;
+        const src = world.pineOrigMatrices;
+        const dstT = world.pineTrunk.instanceMatrix.array;
+        const dstC = world.pineTop.instanceMatrix.array;
+        const camX = _titleCullCam.position.x, camZ = _titleCullCam.position.z;
+        const nearR2 = 22 * 22;
+        const maxR2 = (cullFar + 18) * (cullFar + 18);
+        let k = 0;
+        for (let i = 0; i < n; i++) {
+          const tx = coords[i * 2], tz = coords[i * 2 + 1];
+          const dx = tx - camX, dz = tz - camZ;
+          const d2 = dx * dx + dz * dz;
+          if (d2 > maxR2) continue;
+          if (d2 > nearR2) {
+            _titleSphere.center.set(tx, 5.5, tz);
+            _titleSphere.radius = 7.5;
+            if (!_titleFrustum.intersectsSphere(_titleSphere)) continue;
+          }
+          const sOff = i * 16, dOff = k * 16;
+          dstT.set(src.subarray(sOff, sOff + 16), dOff);
+          dstC.set(src.subarray(sOff, sOff + 16), dOff);
+          k++;
+        }
+        world.pineTrunk.count = k;
+        world.pineTop.count = k;
+        world.pineTrunk.visible = k > 0;
+        world.pineTop.visible = k > 0;
+        if (k > 0) {
+          world.pineTrunk.instanceMatrix.updateRange = { offset: 0, count: k * 16 };
+          world.pineTop.instanceMatrix.updateRange = { offset: 0, count: k * 16 };
+          world.pineTrunk.instanceMatrix.needsUpdate = true;
+          world.pineTop.instanceMatrix.needsUpdate = true;
+        }
+      }
+    }
+
+    if (hazards && hazards.root) {
+      hazards.root.visible = !!cfg.hazards;
+      if (cfg.hazards && hazards.list) {
+        for (let i = 0; i < hazards.list.length; i++) {
+          const h = hazards.list[i];
+          if (!h || !h.group) continue;
+          _titleSphere.set(h.pos, 3.0);
+          h.group.visible = _titleFrustum.intersectsSphere(_titleSphere);
+        }
+      }
+    }
+
+    if (moths && moths.root) {
+      moths.root.visible = (shotId === 'moth_alley' || shotId === 'moth_doorway');
+    }
+    if (fastone && fastone.fxGroup) {
+      fastone.fxGroup.visible = (shotId === 'fastone_blur');
+    }
+    if (sneaky && sneaky.root) sneaky.root.visible = false;
+
+    if (entitiesV285) {
+      if (entitiesV285.hound && entitiesV285.hound.group) entitiesV285.hound.group.visible = false;
+      if (entitiesV285.mimic && entitiesV285.mimic.group) {
+        entitiesV285.mimic.group.visible = false;
+        if (entitiesV285.mimic.voidGroup) entitiesV285.mimic.voidGroup.visible = false;
+      }
+      if (entitiesV285.timbers) {
+        for (let i = 0; i < entitiesV285.timbers.length; i++) {
+          const tb = entitiesV285.timbers[i];
+          if (tb && tb.group) tb.group.visible = false;
+        }
+      }
+      if (entitiesV285.snares) {
+        for (let i = 0; i < entitiesV285.snares.length; i++) {
+          const sn = entitiesV285.snares[i];
+          if (sn && sn.group) sn.group.visible = (i === cfg.snare);
+        }
+      }
+      if (entitiesV285.flocks) {
+        for (let i = 0; i < entitiesV285.flocks.length; i++) {
+          const fl = entitiesV285.flocks[i];
+          if (fl && fl.group) fl.group.visible = (i === cfg.flock);
+        }
+      }
+    }
+
+    _lastTitleShotId = shotId;
+  }
+  function restoreTitleSceneVisibility() {
+    _lastTitleShotId = null;
+    if (!world || !_titleCulledActive) { _titleCulledActive = false; return; }
+    const showRocks = V().rocks;
+    if (world.debrisGroup) world.debrisGroup.visible = true;
+    if (world.fenceDebrisGroup) world.fenceDebrisGroup.visible = true;
+    if (world.hillsMesh) world.hillsMesh.visible = true;
+    if (world.birdsGroup) world.birdsGroup.visible = !!V().forestBirds;
+    if (world.evacCar && world.evacCar.group) world.evacCar.group.visible = !!world.evacCar.active;
+    if (world.buildings) {
+      for (let i = 0; i < world.buildings.length; i++) {
+        const b = world.buildings[i];
+        if (b && b.group) b.group.visible = !b.smashed;
+      }
+    }
+    if (world.wallMap && world.wallMap.mesh) {
+      world.wallMap.mesh.visible = !world.wallMap.disabled && !world.wallMap.taken;
+    }
+    if (world._titleStaticCull) {
+      const sc = world._titleStaticCull;
+      for (let i = 0; i < sc.length; i++) sc[i].visible = true;
+    }
+    if (world.evGroup) {
+      world.evGroup.visible = true;
+      const ec = world.evGroup.children;
+      for (let i = 0; i < ec.length; i++) {
+        if (ec[i]) ec[i].visible = true;
+      }
+    }
+    if (world.fences) {
+      for (let i = 0; i < world.fences.length; i++) {
+        const f = world.fences[i];
+        if (f && f.mesh) f.mesh.visible = !f.broken;
+      }
+    }
+    if (world.pickups) {
+      for (let i = 0; i < world.pickups.length; i++) {
+        const p = world.pickups[i];
+        if (!p) continue;
+        const taken = !!p.taken || (p.type === 'rock' && !showRocks);
+        if (p.mesh) p.mesh.visible = !taken;
+      }
+    }
+    if (world.fuelCans) {
+      for (let i = 0; i < world.fuelCans.length; i++) {
+        const c = world.fuelCans[i];
+        if (c && c.mesh) c.mesh.visible = !c.taken;
+      }
+    }
+    if (world.generators) {
+      for (let i = 0; i < world.generators.length; i++) {
+        const g = world.generators[i];
+        if (g && g.group) g.group.visible = true;
+      }
+    }
+    if (world.flickers) {
+      for (let i = 0; i < world.flickers.length; i++) {
+        const fl = world.flickers[i];
+        if (fl && fl.glow) fl.glow.visible = !!fl.on;
+      }
+    }
+    if (world.pineTrunk && world.pineTop && world.pineOrigMatrices) {
+      const n = world.pineCount || 0;
+      world.pineTrunk.instanceMatrix.array.set(world.pineOrigMatrices);
+      world.pineTop.instanceMatrix.array.set(world.pineOrigMatrices);
+      world.pineTrunk.count = n;
+      world.pineTop.count = n;
+      world.pineTrunk.visible = true;
+      world.pineTop.visible = true;
+      world.pineTrunk.instanceMatrix.updateRange = { offset: 0, count: n * 16 };
+      world.pineTop.instanceMatrix.updateRange = { offset: 0, count: n * 16 };
+      world.pineTrunk.instanceMatrix.needsUpdate = true;
+      world.pineTop.instanceMatrix.needsUpdate = true;
+    }
+    if (world.moonLight) {
+      world.moonLight.position.set(-60, 120, 110);
+      world.moonLight.target.position.set(0, 0, 0);
+      world.moonLight.target.updateMatrixWorld();
+      world.moonLight.updateMatrixWorld();
+      if (world.moonLight.shadow && world.moonLight.shadow.camera) {
+        const sc = world.moonLight.shadow.camera;
+        sc.left = -130; sc.right = 130; sc.top = 130; sc.bottom = -130;
+        sc.updateProjectionMatrix();
+      }
+    }
+    if (hazards && hazards.root) {
+      hazards.root.visible = true;
+      if (hazards.list) {
+        for (let i = 0; i < hazards.list.length; i++) {
+          const h = hazards.list[i];
+          if (h && h.group) h.group.visible = true;
+        }
+      }
+    }
+    if (moths && moths.root) moths.root.visible = !!V().moths;
+    if (fastone && fastone.fxGroup) fastone.fxGroup.visible = true;
+    if (entitiesV285) {
+      if (entitiesV285.timbers) {
+        for (let i = 0; i < entitiesV285.timbers.length; i++) {
+          if (entitiesV285.timbers[i] && entitiesV285.timbers[i].group) entitiesV285.timbers[i].group.visible = true;
+        }
+      }
+      if (entitiesV285.snares) {
+        for (let i = 0; i < entitiesV285.snares.length; i++) {
+          if (entitiesV285.snares[i] && entitiesV285.snares[i].group) entitiesV285.snares[i].group.visible = true;
+        }
+      }
+      if (entitiesV285.flocks) {
+        for (let i = 0; i < entitiesV285.flocks.length; i++) {
+          if (entitiesV285.flocks[i] && entitiesV285.flocks[i].group) entitiesV285.flocks[i].group.visible = true;
+        }
+      }
+    }
+    _titleCulledActive = false;
+  }
+
   function setupTitleScene() {
     if (!world || !siren) return;
+    _lastTitleShotId = null;
     siren.scripted = true;
     siren.pos.set(world.STREETS[3], 0, world.STREETS[3] + 8);
     siren.yaw = Math.PI * 1.15;
@@ -3434,6 +3982,11 @@
       if (fastone.jaw) fastone.jaw.rotation.x = 0;
     }
     if (sneaky && sneaky.root) sneaky.root.visible = false;
+    if (entitiesV285 && entitiesV285.reset) entitiesV285.reset();
+    // Precompute shot anchor spots upfront so mid-loop shot transitions never hitch
+    titleMothSpot();
+    titleFastOneSpot();
+    if (entitiesV285 && entitiesV285.flocks && entitiesV285.flocks[0]) titleCarrionSpot(entitiesV285.flocks[0]);
     if (world.hemi) world.hemi.intensity = 0.3;
     if (world.moonLight) world.moonLight.intensity = 0.35;
     titleT = 0;
@@ -3466,10 +4019,128 @@
     mothSpotCache = Object.assign(found, { world });
     return mothSpotCache;
   }
+  let fastOneSpotCache = null;
+  let carrionSpotCache = null;
+  function titleForestClear(x, z, bPad, tPad) {
+    if (!world) return false;
+    if (Math.hypot(x - 140, z - 27) < 16) return false;
+    if (world.cellTower && world.cellTower.pos && Math.hypot(x - world.cellTower.pos.x, z - world.cellTower.pos.z) < 12) return false;
+    const cols = world.colliders || [];
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.disabled || c.maxY < 0.4) continue;
+      if (x > c.minX - bPad && x < c.maxX + bPad && z > c.minZ - bPad && z < c.maxZ + bPad) return false;
+    }
+    const trees = world.treeColliders || [];
+    for (let i = 0; i < trees.length; i++) {
+      const tr = trees[i];
+      const rr = (tr.r || 0.5) + tPad;
+      const dx = x - tr.x, dz = z - tr.z;
+      if (dx * dx + dz * dz < rr * rr) return false;
+    }
+    return true;
+  }
+  function findClearForestCorridor(seedCandidates, distMin, distMax) {
+    const cands = seedCandidates.slice();
+    if (world && Array.isArray(world.trails)) {
+      for (let ti = 0; ti < world.trails.length && cands.length < 18; ti++) {
+        const pts = world.trails[ti].pts || [];
+        for (let pi = 0; pi < pts.length && cands.length < 18; pi += 3) {
+          const [px, pz] = pts[pi];
+          if (Math.max(Math.abs(px), Math.abs(pz)) >= 117 && Math.max(Math.abs(px), Math.abs(pz)) <= 145) {
+            cands.push([px, pz]);
+          }
+        }
+      }
+    }
+    cands.push([136, 62], [124, 98], [-132, 68], [76, 134], [-82, -134], [134, -76]);
+    for (let ci = 0; ci < cands.length; ci++) {
+      const [tx, tz] = cands[ci];
+      if (Math.max(Math.abs(tx), Math.abs(tz)) < 116 || Math.max(Math.abs(tx), Math.abs(tz)) > 147) continue;
+      if (!titleForestClear(tx, tz, 1.8, 2.2)) continue;
+      for (let ai = 0; ai < 16; ai++) {
+        const ang = (ai / 16) * Math.PI * 2;
+        const ux = Math.cos(ang), uz = Math.sin(ang);
+        const cx = tx + ux * distMax, cz = tz + uz * distMax;
+        if (Math.max(Math.abs(cx), Math.abs(cz)) < 115 || Math.max(Math.abs(cx), Math.abs(cz)) > 148) continue;
+        let ok = true;
+        for (let d = distMin; d <= distMax; d += 0.75) {
+          const sx = tx + ux * d, sz = tz + uz * d;
+          if (!titleForestClear(sx, sz, 1.5, 2.15)) { ok = false; break; }
+          if (d >= distMax - 1.5) {
+            const px = -uz * 0.85, pz = ux * 0.85;
+            if (!titleForestClear(sx + px, sz + pz, 1.0, 1.9) || !titleForestClear(sx - px, sz - pz, 1.0, 1.9)) {
+              ok = false; break;
+            }
+          }
+        }
+        if (ok) return { tx, tz, cx, cz, ux, uz };
+      }
+    }
+    return null;
+  }
+  function titleFastOneSpot() {
+    if (fastOneSpotCache && fastOneSpotCache.world === world) return fastOneSpotCache;
+    const S0 = world.STREETS;
+    const pairs = [
+      [S0[2], S0[1]],
+      [S0[2], S0[2]],
+      [S0[1], S0[2]],
+      [S0[3], S0[1]],
+      [S0[2], S0[3]],
+    ];
+    const blocked = (x, z) => world.colliders.some(c =>
+      !c.disabled && c.maxY > 0.4 && x > c.minX - 0.8 && x < c.maxX + 0.8 && z > c.minZ - 0.8 && z < c.maxZ + 0.8
+    );
+    let best = { ix: S0[2], iz: S0[1] };
+    for (let i = 0; i < pairs.length; i++) {
+      const [ix, iz] = pairs[i];
+      let clear = true;
+      for (let z = iz - 26; z <= iz + 8; z += 1.5) {
+        if (blocked(ix, z) || blocked(ix - 1.5, z)) { clear = false; break; }
+      }
+      if (clear) {
+        for (let x = ix - 16; x <= ix + 16; x += 1.5) {
+          if (blocked(x, iz + 1.5)) { clear = false; break; }
+        }
+      }
+      if (clear) { best = { ix, iz }; break; }
+    }
+    fastOneSpotCache = Object.assign(best, { world });
+    return fastOneSpotCache;
+  }
+  function titleCarrionSpot(fl) {
+    if (carrionSpotCache && carrionSpotCache.world === world) return carrionSpotCache;
+    const seeds = fl ? [[fl.homeX !== undefined ? fl.homeX : fl.pos.x, fl.homeZ !== undefined ? fl.homeZ : fl.pos.z]] : [];
+    const found = findClearForestCorridor(seeds, 1.6, 8.6) || {
+      tx: 136, tz: 62, cx: 136, cz: 53.5, ux: 0, uz: -1,
+    };
+    const px = -found.uz, pz = found.ux;
+    // Place Root-Snare in low foreground slightly left of center (~3.3m ahead of camera)
+    const sx = found.cx - found.ux * 3.3 + px * 0.72;
+    const sz = found.cz - found.uz * 3.3 + pz * 0.72;
+    carrionSpotCache = Object.assign({}, found, { sx, sz, world });
+    return carrionSpotCache;
+  }
+  const _titleShots = [];
+  const _titleWorldOpts = { pos: null, still: false, enabled: false, skipFenceCull: true };
   function updateTitle(dt) {
     if (!world || !siren || !camera) return;
     titleT += dt;
-    const shot = Math.floor(titleT / SHOT_LEN) % 7, k = (titleT % SHOT_LEN) / SHOT_LEN, lt = titleT % SHOT_LEN;
+    const ver = V();
+    _titleShots.length = 0;
+    _titleShots.push('siren_street', 'highway_sign', 'siren_horns');
+    if (ver.moths && moths && moths.moths) _titleShots.push('moth_alley');
+    if (ver.extendedMission && world.cellTower && world.cellTower.pos) _titleShots.push('cell_tower');
+    _titleShots.push('siren_stalk');
+    if (ver.fastone && fastone && fastone.root) _titleShots.push('fastone_blur');
+    if (ver.moths && world.enterables && world.enterables.length) _titleShots.push('moth_doorway');
+    if (ver.v285 && entitiesV285 && entitiesV285.flocks && entitiesV285.flocks.length && entitiesV285.snares && entitiesV285.snares.length) _titleShots.push('carrion_snares');
+    _titleShots.push('road_closed');
+
+    const shotIdx = Math.floor(titleT / SHOT_LEN) % _titleShots.length;
+    const shotId = _titleShots[shotIdx];
+    const k = (titleT % SHOT_LEN) / SHOT_LEN, lt = titleT % SHOT_LEN;
     // fade to black at the start and end of every shot
     const f = lt < 1.2 ? 1 - lt / 1.2 : lt > SHOT_LEN - 1.2 ? (lt - (SHOT_LEN - 1.2)) / 1.2 : 0;
     const tf = $('title-fade');
@@ -3478,51 +4149,138 @@
       if (world.updateWind) world.updateWind(dt, 0.8, camera.position, titleT);
       if (moths && moths.moths) moths.moths.forEach(m => { m.g.visible = false; });
       if (fastone && fastone.root) {
-        fastone.root.visible = false;
-        if (fastone.head) fastone.head.rotation.y = 0;
-        if (fastone.jaw) fastone.jaw.rotation.x = 0;
+        if (shotId !== 'fastone_blur') {
+          fastone.root.visible = false;
+          fastone.trail.length = 0;
+          fastone.trailFade = 0;
+          if (fastone.clones) fastone.clones.forEach(c => { c.g.visible = false; });
+          if (fastone.head) fastone.head.rotation.y = 0;
+          if (fastone.jaw) fastone.jaw.rotation.x = 0.25;
+        }
       }
       if (sneaky && sneaky.root) sneaky.root.visible = false;
-      if (titleSpot) titleSpot.intensity = 0;
+      if (entitiesV285) {
+        if (entitiesV285.mimic && entitiesV285.mimic.group) {
+          entitiesV285.mimic.group.visible = false;
+          if (entitiesV285.mimic.voidGroup) entitiesV285.mimic.voidGroup.visible = false;
+        }
+        if (shotId !== 'carrion_snares') {
+          if (entitiesV285.snares && entitiesV285.snares[0]) {
+            const sn = entitiesV285.snares[0];
+            if (sn.homeX !== undefined && sn.homeZ !== undefined) sn.pos.set(sn.homeX, 0, sn.homeZ);
+            sn.thorns.forEach(sp => { sp.rotation.x = 0.16; });
+            (sn.thornPivs || []).forEach(pv => { pv.position.y = -0.52; });
+          }
+          if (entitiesV285.flocks && entitiesV285.flocks[0]) {
+            const fl = entitiesV285.flocks[0];
+            fl.group.visible = false;
+            if (fl.homeX !== undefined && fl.homeZ !== undefined) fl.pos.set(fl.homeX, 0, fl.homeZ);
+            fl.birds.forEach(b => {
+              b.g.position.set(b.baseX, b.baseY !== undefined ? b.baseY : 0.14, b.baseZ);
+              b.g.rotation.set(0, b.baseYaw, 0);
+              if (entitiesV285.poseCrow) {
+                entitiesV285.poseCrow(b, { fold: 1, flap: 0, tailFan: 0.12, legTuck: 0 });
+              }
+            });
+          }
+        }
+      }
+      if (titleSpot) {
+        titleSpot.intensity = 0;
+        titleSpot.color.setHex(0xfff1d6);
+      }
       siren.root.visible = true;
       siren.scripted = true;
       const S0 = world.STREETS;
-      const ver = V();
-      if (shot === 0) {                                        // looking up at Siren Head in the street
+      if (shotId === 'siren_street') {                         // looking up at Siren Head in the street
         siren.pos.set(S0[3], 0, 20); siren.yaw = Math.PI * 1.1; siren.speedNow = 0; siren.glowOverride = 0.35;
         camera.position.set(S0[3] - 3, 1.3 + k * 0.8, -6 + k * 5);
-        camera.lookAt(S0[3] + 7, 9 + k * 3, 20);
+        _titleLook.set(S0[3] + 7, 9 + k * 3, 20);
         if (titleSpot) { titleSpot.position.set(S0[3] - 3, 1, -4); titleSpot.target.position.set(S0[3], 10, 20); titleSpot.intensity = 9; }
-      } else if (shot === 1) {                                 // Hollow Creek highway sign (front face) & dark pine treeline
+      } else if (shotId === 'highway_sign') {                  // Hollow Creek highway sign (front face) & dark pine treeline
         siren.root.visible = false;
         camera.position.set(-4.8 - k * 2.2, 2.25, -140.5 + k * 1.0);
-        camera.lookAt(-8.0, 3.2, -150.0);
+        _titleLook.set(-8.0, 3.2, -150.0);
         if (titleSpot) {
           titleSpot.position.copy(camera.position);
           titleSpot.target.position.set(-8.0, 3.3, -150.0);
           titleSpot.intensity = 6.0;
         }
-      } else if (shot === 2) {                                 // close on the horns
+      } else if (shotId === 'siren_horns') {                   // close on the horns
         siren.pos.set(S0[3], 0, 20); siren.yaw = Math.PI * 1.1; siren.speedNow = 0; siren.glowOverride = 0.55 + Math.sin(titleT * 2) * 0.1;
-        siren.update(0, null, titleT);
+        siren.root.position.copy(siren.pos);
+        siren.root.rotation.y = siren.yaw;
         siren.root.updateMatrixWorld(true);
         siren.headWorldPos(_tv);
         camera.position.set(_tv.x - 6 + k * 2, _tv.y - 1.5, _tv.z - 8 + k);
-        camera.lookAt(_tv.x, _tv.y - 0.3, _tv.z);
-      } else if (shot === 3 && ver.moths && moths && moths.moths) { // a moth at the end of an alley, caught in a torch beam
+        _titleLook.set(_tv.x, _tv.y - 0.3, _tv.z);
+      } else if (shotId === 'moth_alley') {                    // a moth at the end of an alley, caught in a torch beam
         siren.root.visible = false;
         const spot = titleMothSpot();
         const mx = spot.x, mz = spot.z;
         camera.position.set(mx - 8 + k * 2, 1.6, mz);
         titleMoth(0, mx, mz, camera.position.x, camera.position.z, titleT);
-        camera.lookAt(mx, 1.5, mz - 2.8);
+        _titleLook.set(mx, 1.5, mz - 2.8);
         if (titleSpot) { titleSpot.position.copy(camera.position); titleSpot.target.position.set(mx, 1.4, mz); titleSpot.intensity = 7; }
-      } else if (shot === 4 || (!ver.moths && shot === 3)) {   // Siren Head stalking between buildings
+      } else if (shotId === 'cell_tower') {                    // Cell Tower steel lattice, zipline cable & beacon in fog
+        siren.root.visible = false;
+        const ct = world.cellTower;
+        const zipEnd = ct.zipline && ct.zipline.anchorEnd ? ct.zipline.anchorEnd : { x: ct.pos.x - 24, z: ct.pos.z };
+        const zdx = zipEnd.x - ct.pos.x, zdz = zipEnd.z - ct.pos.z;
+        const zLen = Math.hypot(zdx, zdz) || 1;
+        const ux = zdx / zLen, uz = zdz / zLen;
+        const px = -uz, pz = ux;
+        const cx = ct.pos.x + ux * (15.5 - k * 3.2) + px * (-5.8 + k * 2.8);
+        const cz = ct.pos.z + uz * (15.5 - k * 3.2) + pz * (-5.8 + k * 2.8);
+        camera.position.set(cx, 2.0 + k * 2.4, cz);
+        _titleLook.set(ct.pos.x + ux * 1.4, 11.2 + k * 4.8, ct.pos.z + uz * 1.4);
+        if (titleSpot) {
+          titleSpot.position.copy(camera.position);
+          titleSpot.target.position.set(ct.pos.x, 14.0 + k * 3.5, ct.pos.z);
+          titleSpot.intensity = 9.5;
+        }
+      } else if (shotId === 'siren_stalk') {                   // Siren Head stalking between buildings
         siren.pos.set(S0[2], 0, -40 + k * 14); siren.yaw = 0; siren.speedNow = 2.2; siren.glowOverride = 0.3;
         camera.position.set(S0[2] - 3.5, 2.2, -72 + k * 3);
-        camera.lookAt(S0[2] + 5, 8, -34 + k * 14);
+        _titleLook.set(S0[2] + 5, 8, -34 + k * 14);
         if (titleSpot) { titleSpot.position.set(S0[2] - 3.5, 1.5, -70); titleSpot.target.position.set(S0[2], 9, -34 + k * 14); titleSpot.intensity = 10; }
-      } else if (shot === 5 && ver.moths && world.enterables && world.enterables.length) { // two moths waiting just inside a doorway
+      } else if (shotId === 'fastone_blur') {                  // Calm Main Street intersection that flashes red as The Fast One streaks across
+        siren.root.visible = false;
+        const sp = titleFastOneSpot();
+        const ix = sp.ix, iz = sp.iz;
+        camera.position.set(ix - 1.5 + k * 0.9, 1.62, iz - 25.0 + k * 2.2);
+        _titleLook.set(ix, 1.72, iz + 6.0);
+        const streakStart = 3.25, streakEnd = 4.45;
+        if (lt >= streakStart && lt <= streakEnd) {
+          const p = (lt - streakStart) / (streakEnd - streakStart);
+          const fx = ix - 18 + p * 36;
+          fastone.root.visible = true;
+          fastone.pos.set(fx, 0, iz + 1.5);
+          fastone.root.rotation.y = Math.PI * 0.5;
+          fastone.animateRun(dt, 31, titleT, true);
+          fastone.updateAfterimages(dt, true);
+          const pulse = Math.sin(p * Math.PI);
+          if (titleSpot) {
+            titleSpot.color.setHex(0xff1e1e);
+            titleSpot.position.set(ix, 7.2, iz - 4.0);
+            titleSpot.target.position.set(ix + (p - 0.5) * 8, 0.9, iz + 1.5);
+            titleSpot.intensity = 6 + pulse * 22;
+          }
+        } else {
+          fastone.root.visible = false;
+          if (lt < streakStart) {
+            fastone.trail.length = 0;
+            fastone.trailFade = 0;
+          }
+          fastone.updateAfterimages(dt, false);
+          if (titleSpot) {
+            titleSpot.color.setHex(0xffe0b2);
+            titleSpot.position.set(ix - 4.0, 6.8, iz - 3.0);
+            titleSpot.target.position.set(ix, 0.5, iz + 2.0);
+            titleSpot.intensity = 4.5;
+          }
+        }
+      } else if (shotId === 'moth_doorway') {                  // two moths waiting just inside a doorway
         siren.root.visible = false;
         const b = world.enterables.find(e => !e.sheriff) || world.enterables[0];
         const m1 = b.F.point(-0.7, b.hd - 1.6), m2 = b.F.point(0.8, b.hd - 3.2), cp = b.F.point(0.3 * Math.sin(titleT * 0.2), b.hd + 5.5 - k * 1.5);
@@ -3530,20 +4288,121 @@
         titleMoth(1, m1.x, m1.z, cp.x, cp.z, titleT);
         titleMoth(2, m2.x, m2.z, cp.x, cp.z, titleT);
         const in1 = b.F.point(0, b.hd - 2.2);
-        camera.lookAt(in1.x, 1.5, in1.z);
+        _titleLook.set(in1.x, 1.5, in1.z);
         if (titleSpot) { titleSpot.position.copy(camera.position); titleSpot.target.position.set(in1.x, 1.3, in1.z); titleSpot.intensity = 6; }
+      } else if (shotId === 'carrion_snares') {                // Low forest floor drift past Root-Snare briars as Carrion Flock startles and flies away
+        siren.root.visible = false;
+        const fl = entitiesV285.flocks[0];
+        const sn = entitiesV285.snares[0];
+        const sp = titleCarrionSpot(fl);
+        const camX = sp.cx - sp.ux * (k * 2.1);
+        const camZ = sp.cz - sp.uz * (k * 2.1);
+        const liftT = Math.max(0, Math.min(1, (lt - 2.15) / 2.4));
+        const smoothLift = liftT * liftT * (3 - 2 * liftT);
+        camera.position.set(camX, 0.58 + k * 0.24, camZ);
+        _titleLook.set(sp.tx, 0.34 + k * 0.08 + smoothLift * 2.35, sp.tz);
+
+        sn.pos.set(sp.sx, 0, sp.sz);
+        for (let ti = 0; ti < sn.thorns.length; ti++) {
+          sn.thorns[ti].rotation.x = 0.06 + Math.sin(titleT * 3.0 + ti) * 0.03;
+          if (sn.thornPivs && sn.thornPivs[ti]) sn.thornPivs[ti].position.y = -0.46;
+        }
+
+        fl.group.visible = true;
+        fl.pos.set(sp.tx, 0, sp.tz);
+        const camFaceYaw = Math.atan2(camX - sp.tx, camZ - sp.tz);
+        const awayBaseYaw = Math.atan2(-sp.ux, -sp.uz);
+        const takeoffDelays = [0.0, 0.17, 0.08, 0.25];
+        const scatterAngles = [-0.52, -0.14, 0.18, 0.56];
+        const bankCurves = [-0.26, 0.14, -0.12, 0.28];
+        const climbRates = [3.6, 4.1, 3.85, 3.4];
+        const fwdSpeeds = [6.2, 7.1, 6.6, 5.9];
+
+        for (let bi = 0; bi < fl.birds.length; bi++) {
+          const b = fl.birds[bi];
+          const by = b.baseY !== undefined ? b.baseY : 0.14;
+          const takeoffAt = 2.05 + takeoffDelays[bi % takeoffDelays.length];
+          const preWarn = lt >= takeoffAt - 0.42 && lt < takeoffAt;
+
+          if (lt < takeoffAt) {
+            const u = preWarn ? (lt - (takeoffAt - 0.42)) / 0.42 : 0;
+            const jump = preWarn ? Math.sin(u * Math.PI) * 0.09 : 0;
+            b.g.position.set(b.baseX, by + jump, b.baseZ);
+            b.g.rotation.set(0, camFaceYaw + (bi - 1.5) * 0.42, 0);
+            const lookWave = Math.sin(titleT * 2.4 + bi * 1.9);
+            const headYaw = preWarn ? Math.sin(titleT * 18 + bi) * 0.25 : (lookWave > 0.35 ? Math.sin(titleT * 9 + bi) * 0.45 : 0);
+            if (entitiesV285.poseCrow) {
+              entitiesV285.poseCrow(b, {
+                fold: preWarn ? Math.max(0.15, 1 - u * 0.9) : 1,
+                flap: preWarn ? -0.35 * u : 0,
+                wristLag: preWarn ? -0.2 * u : 0,
+                tailFan: preWarn ? 0.15 + u * 0.75 : 0.12,
+                legTuck: preWarn ? u * 0.25 : 0,
+                bodyPitch: preWarn ? -0.26 : -0.16,
+                headYaw,
+                headPitch: preWarn ? -0.15 : (lookWave < -0.55 ? 0.26 : 0.10),
+                headRoll: headYaw * 0.3,
+              });
+            }
+          } else {
+            const flyT = lt - takeoffAt;
+            const scAng = scatterAngles[bi % scatterAngles.length];
+            const bankRate = bankCurves[bi % bankCurves.length];
+            const heading = awayBaseYaw + scAng + bankRate * Math.min(2.2, flyT);
+            const dist = fwdSpeeds[bi % fwdSpeeds.length] * flyT + 1.65 * flyT * flyT;
+            const alt = by + climbRates[bi % climbRates.length] * flyT + 1.15 * flyT * flyT;
+            const sinH = Math.sin(heading), cosH = Math.cos(heading);
+            const hx = b.baseX + sinH * dist;
+            const hz = b.baseZ + cosH * dist;
+            const wingBob = Math.sin(flyT * 26 + bi * 1.35) * 0.055;
+            b.g.position.set(hx, alt + wingBob, hz);
+            b.g.rotation.set(0, heading, 0);
+
+            const beatRate = flyT < 0.7 ? 27 : 21;
+            const flap = Math.sin(flyT * beatRate + bi * 1.35) * 0.92;
+            const wristLag = Math.sin(flyT * beatRate + bi * 1.35 - 0.62) * 0.44;
+            if (entitiesV285.poseCrow) {
+              entitiesV285.poseCrow(b, {
+                fold: 0,
+                flap,
+                wristLag,
+                tailFan: 1.0,
+                legTuck: 1.0,
+                bodyPitch: -0.34,
+                bodyRoll: -bankRate * 1.35,
+                headPitch: 0.18,
+                headYaw: 0,
+              });
+            }
+          }
+        }
+        if (titleSpot) {
+          titleSpot.position.set(camX, camera.position.y + 0.45, camZ);
+          titleSpot.target.position.set(sp.tx, 0.28 + smoothLift * 2.1, sp.tz);
+          titleSpot.intensity = 9.0;
+        }
       } else {                                                 // Type-III ROAD CLOSED barricades & debris at the town gate
         siren.root.visible = false;
         camera.position.set(-6.8 + k * 3.8, 1.55, -124.0 + k * 2.2);
-        camera.lookAt(-1.2, 1.1, -113.5);
+        _titleLook.set(-1.2, 1.1, -113.5);
         if (titleSpot) {
           titleSpot.position.copy(camera.position);
           titleSpot.target.position.set(0.2, 0.9, -113.5);
           titleSpot.intensity = 7.5;
         }
       }
+      camera.lookAt(_titleLook);
+      camera.updateMatrixWorld();
       siren.update(dt, null, titleT);
-      if (world.update) world.update(dt, titleT, { pos: camera.position, still: false, enabled: !!ver.forestBirds });
+      const shotCfg = TITLE_SHOT_CULL_CFG[shotId];
+      if (world.update) {
+        withEffectiveSettings(true, () => {
+          _titleWorldOpts.pos = camera.position;
+          _titleWorldOpts.enabled = !!(ver.forestBirds && (!shotCfg || shotCfg.birds));
+          world.update(dt, titleT, _titleWorldOpts);
+        });
+      }
+      applyTitleShotCulling(shotId, _titleLook.x, _titleLook.y, _titleLook.z);
     } catch (err) {
       console.warn('[title] Title scene update error:', err);
       if (tf) tf.style.opacity = 0;
@@ -3606,9 +4465,16 @@
     A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.15);
     A.setEnvHum && A.setEnvHum(0);
     $('silent-one').style.opacity = 0;
-    if (worldDirty || state === 'ending' || state === 'credits' || state === 'dead' || state === 'spectate' || state === 'berserk_timeout') buildWorld();
-    setupTitleScene();
     state = 'title';
+    if (!renderer) createRenderer(true);
+    ensurePendingRunSeeds(true);
+    if (!world || worldDirty || !_worldPristine || _builtWorldQuality !== ultraQualitySig() || _builtWorldVer !== S.gameVersion || _builtWorldSeed !== pendingRunSeed) {
+      buildWorld(pendingRunSeed, pendingEvSeed, true);
+    } else {
+      restoreTitleSceneVisibility();
+    }
+    applyDisplay();
+    setupTitleScene();
     show('title');
     $('credits-roll').classList.remove('rolling');
     ui.fadeIn(1.5);
@@ -3627,12 +4493,22 @@
     resetNetSyncCache();
     currentRunSeed = seed !== undefined ? seed : null;
     currentEvSeed = evSeed !== undefined ? evSeed : null;
-    if (seed !== undefined) {
-      buildWorld(seed, evSeed);
+    const wantSig = currentQualitySig();
+    const canReuseWorld = !!world && !worldDirty &&
+      _builtWorldQuality === wantSig &&
+      _builtWorldVer === S.gameVersion &&
+      (seed === undefined ? !V().randomSheriff : _builtWorldSeed === seed);
+    if (!canReuseWorld) {
+      buildWorld(seed, evSeed, false);
     } else {
-      if (worldDirty || V().randomSheriff) buildWorld();
-      world.placeEvidence();          // every game the evidence moves (except the sheriff's tape)
+      restoreTitleSceneVisibility();
+      const sameCleanEvidence = _worldPristine && evSeed !== undefined && evSeed === _builtWorldEvSeed;
+      if (!sameCleanEvidence) {
+        world.placeEvidence(evSeed);
+        _builtWorldEvSeed = evSeed !== undefined ? evSeed : null;
+      }
     }
+    applyAdminLighting();
     clearAllHideOccupancy();
     coopTeamWiped = false;
     spectateId = null;
@@ -3686,9 +4562,18 @@
 
   function startGame(skipIntro, seed, evSeed) {
     if (seed === undefined && (!Net || !Net.isCoop())) {
-      seed = (Math.random() * 0x7fffffff) | 0;
-      if (evSeed === undefined) evSeed = (Math.random() * 0x7fffffff) | 0;
+      if (pendingRunSeed !== null && pendingRunSeed !== undefined) {
+        seed = pendingRunSeed;
+        if (evSeed === undefined && pendingEvSeed !== null && pendingEvSeed !== undefined) {
+          evSeed = pendingEvSeed;
+        }
+      } else {
+        seed = (Math.random() * 0x7fffffff) | 0;
+        if (evSeed === undefined) evSeed = (Math.random() * 0x7fffffff) | 0;
+      }
     }
+    pendingRunSeed = null;
+    pendingEvSeed = null;
     if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
     if (cutscene) endCutscene();
     cleanupGhostReplay();
@@ -3699,7 +4584,9 @@
     A.stopVoices();
     hideAllScreens();
     state = 'loading';
+    if (!renderer) createRenderer(false);
     resetRun(seed, evSeed);
+    applyDisplay();
     ui.fadeOut(0.8);
     _startGameTimer = setTimeout(() => {
       _startGameTimer = null;
@@ -3741,6 +4628,7 @@
   function beginPlay() {
     if (_runPlayStarted) return;
     _runPlayStarted = true;
+    _worldPristine = false;
     if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
     A.silenceWorld(false);
     A.stopVoices();
@@ -4169,8 +5057,8 @@
       'Hold steady eye contact for ~2 seconds to force a Timber Mimic back dormant.',
     ] },
     rootsnare: { title: 'SNARED IN THE BRIARS', tips: [
-      'Watch woodland dirt trails for dark coiled root patches and amber spores.',
-      'Mash [SPACE] to break free faster, or throw a rock ([G]) onto a snare to trigger it safely.',
+      'Watch woodland dirt trails closely — Root-Snares stay buried underground with only dark thorn tips poking out.',
+      'Mash [SPACE] to break free faster, or throw a rock ([G]) onto suspicious spikes to trigger them safely.',
     ] },
     crowflock: { title: 'STARTLED THE ROOST', tips: [
       'Wraith Crows roost in forest clearings. Kill your flashlight and crouch-walk ([C]) past.',
@@ -5554,13 +6442,14 @@
 
   function loop() {
     _rafPending = false;
+    if (state === 'gate') return;
     if (!document.hidden && !_rafPending) {
       _rafPending = true;
       requestAnimationFrame(loop);
     }
     const dt = Math.min(0.05, clock.getDelta());
     shakeAmt = Math.max(0, shakeAmt - dt * 1.5);
-    if (state === 'title' || state === 'gate') {
+    if (state === 'title') {
       A.setReverbZone && A.setReverbZone(false, false);
       updateTitle(dt);
     } else if (state === 'play') {
@@ -7791,7 +8680,8 @@ function boot() {
     try { deathRoom = new LO.DeathRoom(); } catch (e) { console.warn('[boot] DeathRoom init error:', e); }
     try { document.fonts && document.fonts.load('40px Caveat'); } catch (e) { /* fallback fonts are fine */ }
     try {
-      buildWorld();
+      ensurePendingRunSeeds(true);
+      buildWorld(pendingRunSeed, pendingEvSeed, true);
       setupTitleScene();
       if (renderer && scene && camera) {
         updateTitle(0.02);
@@ -7807,7 +8697,7 @@ function boot() {
     loop();
     document.addEventListener('visibilitychange', () => {
       if (checkAfkTimeout()) return;
-      if (!document.hidden) {
+      if (!document.hidden && state !== 'gate') {
         clock.getDelta();
         if (!_rafPending) {
           _rafPending = true;
@@ -7828,8 +8718,18 @@ function boot() {
       ui.fadeOut(0.01);
       gate.classList.remove('active');
       state = 'title';
+      applyDisplay();
+      clock.getDelta();
+      try {
+        updateTitle(0.016);
+        if (renderer && scene && camera) renderer.render(scene, camera);
+      } catch (e) { /* non-fatal */ }
+      if (!document.hidden && !_rafPending) {
+        _rafPending = true;
+        requestAnimationFrame(loop);
+      }
       show('title');
-      setTimeout(() => ui.fadeIn(2.5), 50);
+      setTimeout(() => ui.fadeIn(2.2), 40);
       try {
         A.playMusic('title', 3);
         A.setWind(0.12);

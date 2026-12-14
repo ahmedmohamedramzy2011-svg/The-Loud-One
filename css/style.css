@@ -30,13 +30,13 @@ body.pixelated #game-root canvas { image-rendering: pixelated; }
   background: radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,0.85) 100%);
 }
 #grain {
-  position: fixed; inset: -50%; pointer-events: none; z-index: 6; opacity: 0.09;
-  background-size: 256px 256px; animation: grain 0.5s steps(6) infinite;
+  position: fixed; inset: -6%; pointer-events: none; z-index: 6; opacity: 0.085;
+  background-size: 256px 256px; will-change: transform; animation: grain 0.6s steps(4) infinite;
 }
 @keyframes grain {
-  0% { transform: translate(0,0); } 20% { transform: translate(-6%,4%); }
-  40% { transform: translate(5%,-7%); } 60% { transform: translate(-3%,8%); }
-  80% { transform: translate(7%,2%); } 100% { transform: translate(-2%,-4%); }
+  0% { transform: translate(0,0); } 25% { transform: translate(-3%,2%); }
+  50% { transform: translate(2%,-3%); } 75% { transform: translate(-2%,3%); }
+  100% { transform: translate(3%,-2%); }
 }
 #damage {
   position: fixed; inset: 0; pointer-events: none; z-index: 7; opacity: 0;
@@ -94,8 +94,8 @@ body.pixelated #game-root canvas { image-rendering: pixelated; }
   content: attr(data-text); position: absolute; left: 0; top: 0; width: 100%;
   overflow: hidden; pointer-events: none;
 }
-.game-title::before { color: var(--red); transform: translate(3px, 0); mix-blend-mode: screen; opacity: 0; animation: glitchA 4s infinite; }
-.game-title::after  { color: #3af; transform: translate(-3px, 0); mix-blend-mode: screen; opacity: 0; animation: glitchB 5s infinite; }
+.game-title::before { color: var(--red); transform: translate(3px, 0); opacity: 0; animation: glitchA 4s infinite; }
+.game-title::after  { color: #3af; transform: translate(-3px, 0); opacity: 0; animation: glitchB 5s infinite; }
 @keyframes titleFlicker {
   0%, 18%, 22%, 61%, 63%, 100% { opacity: 1; }
   20%, 62% { opacity: 0.35; }

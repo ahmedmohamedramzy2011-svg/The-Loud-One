@@ -43,12 +43,9 @@
     camera.add(this.flash); camera.add(this.flashTarget);
     this.flash.target = this.flashTarget;
     const sh = LO.settings.shadows;
-    if (sh !== 'off') {
-      this.flash.castShadow = true;
-      this.flash.shadow.mapSize.set(sh === 'high' ? 1024 : 512, sh === 'high' ? 1024 : 512);
-      this.flash.shadow.bias = -0.0005;
-      this.flash.shadow.camera.near = 0.3;
-    }
+    this.flash.shadow.bias = -0.0005;
+    this.flash.shadow.camera.near = 0.3;
+    this.setShadowMode(sh);
     // camera flash burst
     this.burst = new THREE.PointLight(0xffffff, 0, 30, 1.5);
     camera.add(this.burst);
@@ -59,6 +56,22 @@
     this.bindInput();
   }
   LO.Player = Player;
+
+  Player.prototype.setShadowMode = function (sh) {
+    if (!this.flash) return;
+    const enabled = sh !== 'off';
+    const wantSize = sh === 'high' ? 1024 : 512;
+    this.flash.castShadow = enabled;
+    if (enabled && this.flash.shadow) {
+      if (this.flash.shadow.mapSize.width !== wantSize || this.flash.shadow.mapSize.height !== wantSize) {
+        this.flash.shadow.mapSize.set(wantSize, wantSize);
+        if (this.flash.shadow.map) {
+          this.flash.shadow.map.dispose();
+          this.flash.shadow.map = null;
+        }
+      }
+    }
+  };
 
   Player.prototype.reset = function (spawn, yaw) {
     this.pos.copy(spawn);

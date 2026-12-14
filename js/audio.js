@@ -34,6 +34,7 @@
     return buf;
   }
 
+  let reverbNode = null;
   function initReverb() {
     if (!ctx || typeof ctx.createConvolver !== 'function') return;
     try {
@@ -54,56 +55,33 @@
       sfxReverbTap.gain.value = 0.22;
       sfxReverbTap.connect(reverbSend);
 
-      // 1) Indoor wood/plaster room: tight reflections & short warm decay
-      const indoorIR = makeImpulseResponse(0.42, (t, i, len, wL, wR) => {
-        const decay = Math.exp(-t * 10.5) * (1 - i / len);
+      // Single shared lightweight stereo IR (~0.62s) — avoids running 3 parallel FFT ConvolverNodes continuously
+      const sharedIR = makeImpulseResponse(0.62, (t, i, len, wL, wR) => {
+        const envT = Math.min(1, t / 0.018) * Math.exp(-t * 5.8) * (1 - i / len);
         let refl = 0;
-        if (Math.abs(t - 0.008) < 0.0012 || Math.abs(t - 0.017) < 0.0012 || Math.abs(t - 0.029) < 0.0012 || Math.abs(t - 0.043) < 0.0012) {
-          refl = 0.45 * decay;
+        if (Math.abs(t - 0.014) < 0.0012 || Math.abs(t - 0.036) < 0.0014 || Math.abs(t - 0.072) < 0.0016) {
+          refl = 0.36;
         }
-        return { l: (wL * 0.22 + refl) * decay, r: (wR * 0.22 + refl * 0.92) * decay };
+        return { l: (wL * 0.18 + refl * wL * 0.5) * envT, r: (wR * 0.18 + refl * wR * 0.5) * envT };
       });
 
-      // 2) Hollow Creek street: sparse distant building slapbacks + open dry decay
-      const streetIR = makeImpulseResponse(0.90, (t, i, len, wL, wR) => {
-        const envT = Math.min(1, t / 0.025) * Math.exp(-t * 5.2) * (1 - i / len);
-        let slap = 0;
-        if (Math.abs(t - 0.048) < 0.0016 || Math.abs(t - 0.086) < 0.0016 || Math.abs(t - 0.132) < 0.0018) {
-          slap = 0.38;
-        }
-        return { l: (wL * 0.14 + slap * wL * 0.6) * envT, r: (wR * 0.14 + slap * wR * 0.6) * envT };
-      });
-
-      // 3) Woodland perimeter forest: soft diffuse buildup, deep damped pine absorption
-      const forestIR = makeImpulseResponse(1.25, (t, i, len, wL, wR) => {
-        const envT = (1 - Math.exp(-t * 42)) * Math.exp(-t * 3.8) * (1 - i / len);
-        return { l: wL * 0.18 * envT, r: wR * 0.18 * envT };
-      });
-
-      const defs = [
-        { key: 'indoor', ir: indoorIR, lp: 2600, gain: 0 },
-        { key: 'street', ir: streetIR, lp: 2100, gain: 0.20 },
-        { key: 'forest', ir: forestIR, lp: 1450, gain: 0 },
-      ];
-      reverbZones = {};
-      for (let i = 0; i < defs.length; i++) {
-        const d = defs[i];
-        const conv = ctx.createConvolver();
-        conv.buffer = d.ir;
-        const filt = ctx.createBiquadFilter();
-        filt.type = 'lowpass';
-        filt.frequency.value = d.lp;
-        const g = ctx.createGain();
-        g.gain.value = d.gain;
-        reverbSend.connect(conv);
-        conv.connect(filt);
-        filt.connect(g);
-        g.connect(master);
-        reverbZones[d.key] = { conv, filt, g };
-      }
+      const conv = ctx.createConvolver();
+      conv.buffer = sharedIR;
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.value = 2100;
+      const g = ctx.createGain();
+      g.gain.value = 0.20;
+      reverbSend.connect(conv);
+      conv.connect(filt);
+      filt.connect(g);
+      g.connect(master);
+      reverbNode = { conv, filt, g };
+      reverbZones = { shared: reverbNode };
       curReverbZone = 'street';
     } catch (e) {
       console.warn('[audio] ConvolverNode reverb init skipped:', e && e.message ? e.message : e);
+      reverbNode = null;
       reverbZones = null;
       reverbSend = null;
     }
@@ -145,21 +123,20 @@
   };
 
   const REVERB_PRESETS = {
-    indoor: { indoor: 0.34, street: 0.0, forest: 0.0, worldTap: 0.28, voiceTap: 0.22, sfxTap: 0.38 },
-    street: { indoor: 0.0, street: 0.20, forest: 0.0, worldTap: 0.26, voiceTap: 0.10, sfxTap: 0.22 },
-    forest: { indoor: 0.0, street: 0.0, forest: 0.30, worldTap: 0.34, voiceTap: 0.14, sfxTap: 0.28 },
+    indoor: { lp: 2600, wet: 0.32, worldTap: 0.28, voiceTap: 0.22, sfxTap: 0.36 },
+    street: { lp: 2100, wet: 0.20, worldTap: 0.26, voiceTap: 0.10, sfxTap: 0.22 },
+    forest: { lp: 1450, wet: 0.28, worldTap: 0.34, voiceTap: 0.14, sfxTap: 0.28 },
   };
   A.setReverbZone = function (indoor, forest) {
-    if (!ctx || !reverbZones) return;
+    if (!ctx || !reverbNode) return;
     const zone = indoor ? 'indoor' : (forest ? 'forest' : 'street');
     if (zone === curReverbZone) return;
     curReverbZone = zone;
     const preset = REVERB_PRESETS[zone];
     const t = ctx.currentTime;
     const sfxScale = A.still ? 0 : (S.sfx !== undefined ? S.sfx : 0.9);
-    if (reverbZones.indoor) reverbZones.indoor.g.gain.setTargetAtTime(preset.indoor, t, 0.24);
-    if (reverbZones.street) reverbZones.street.g.gain.setTargetAtTime(preset.street, t, 0.24);
-    if (reverbZones.forest) reverbZones.forest.g.gain.setTargetAtTime(preset.forest, t, 0.28);
+    if (reverbNode.filt) reverbNode.filt.frequency.setTargetAtTime(preset.lp, t, 0.22);
+    if (reverbNode.g) reverbNode.g.gain.setTargetAtTime(preset.wet, t, 0.24);
     if (worldReverbTap) worldReverbTap.gain.setTargetAtTime(preset.worldTap, t, 0.24);
     if (voiceReverbTap) voiceReverbTap.gain.setTargetAtTime(preset.voiceTap, t, 0.24);
     if (sfxReverbTap) sfxReverbTap.gain.setTargetAtTime(preset.sfxTap * sfxScale, t, 0.24);
@@ -278,8 +255,10 @@
       console.warn('[audio] Failed to parse base64 audio:', label || 'base64', e && e.message ? e.message : e);
     }
   }
+  const voiceAttempted = {};
   function loadVoiceClip(text, val) {
-    if (!val || !ctx) return;
+    if (!val || !ctx || voiceSamples[text] || voicePending[text] || voiceAttempted[text]) return;
+    voiceAttempted[text] = true;
     if (typeof val === 'string' && (val.startsWith('/') || val.startsWith('assets/') || val.startsWith('public/') || val.startsWith('http'))) {
       if (typeof fetch !== 'function') return;
       const p = fetchAndDecodeAudio(val)
@@ -296,6 +275,11 @@
       return;
     }
     decodeB64(val, b => { voiceSamples[text] = b; }, 'voice:' + text.slice(0, 32));
+  }
+  function ensureVoiceLoaded(key) {
+    if (!key || !ctx) return;
+    const V = LO.VOICE_DATA;
+    if (V && V[key]) loadVoiceClip(key, V[key]);
   }
   const BREATH_MAX_SEC = 12.0;
   A.BREATH_MAX_SEC = BREATH_MAX_SEC;
@@ -335,16 +319,27 @@
     });
   }
   function loadSamples() {
-    const V = LO.VOICE_DATA;
-    if (V) Object.keys(V).forEach(text => loadVoiceClip(text, V[text]));
-    loadBreathingClip();
-    loadSniffingClip();
+    // Stagger SFX decoding gently across background slices so leaving the warning screen causes zero CPU/memory spike.
+    // Voice MP3s load lazily on-demand in A.say() (with only the opening intro line warmed later).
     const D = LO.SOUND_DATA;
-    if (!D) return;
-    Object.keys(D).forEach(key => {
-      if (key === 'panting') return;
-      decodeB64(D[key], b => { samples[key] = b; }, 'sound:' + key);
-    });
+    if (D) {
+      const keys = Object.keys(D).filter(k => k !== 'panting');
+      // Decode heaviest clip ('death') last
+      keys.sort((a, b) => (a === 'death' ? 1 : b === 'death' ? -1 : 0));
+      let idx = 0;
+      const pumpNext = () => {
+        if (!ctx || idx >= keys.length) return;
+        const key = keys[idx++];
+        decodeB64(D[key], b => { samples[key] = b; }, 'sound:' + key);
+        if (idx < keys.length) setTimeout(pumpNext, 55);
+      };
+      setTimeout(pumpNext, 220);
+    }
+    setTimeout(loadBreathingClip, 950);
+    setTimeout(loadSniffingClip, 1500);
+    setTimeout(() => {
+      ensureVoiceLoaded('Okay. Evidence. Footprints, wreckage, anything that proves that thing was here.');
+    }, 2400);
   }
   A.getBreathingDuration = () => (samples.panting ? samples.panting.duration : 0);
   let deathSrc = null, deathStart = 0;
@@ -2627,12 +2622,16 @@
     };
 
     if (A.still) { setTimeout(finish, 50); return; } // the world is silent
-    if ((role === 'player' || role === 'radio' || role === 'siren') && !(voiceSamples[text] || voiceSamples[vKey]) && (voicePending[text] || voicePending[vKey]) && S.tts && S.voice > 0 && ctx) {
-      Promise.race([
-        voicePending[text] || voicePending[vKey],
-        new Promise(r => setTimeout(r, 1500))
-      ]).then(playItem);
-      return;
+    if ((role === 'player' || role === 'radio' || role === 'siren') && S.tts && S.voice > 0 && ctx) {
+      ensureVoiceLoaded(text);
+      if (vKey !== text) ensureVoiceLoaded(vKey);
+      if (!(voiceSamples[text] || voiceSamples[vKey]) && (voicePending[text] || voicePending[vKey])) {
+        Promise.race([
+          voicePending[text] || voicePending[vKey],
+          new Promise(r => setTimeout(r, 1500))
+        ]).then(playItem);
+        return;
+      }
     }
     playItem();
   }

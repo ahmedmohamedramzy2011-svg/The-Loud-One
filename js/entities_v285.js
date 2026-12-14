@@ -69,9 +69,13 @@ window.LO = window.LO || {};
       rootBriar: M({ color: 0x2c1b14, roughness: 0.9 }),
       rootThorn: M({ color: 0x5c231a, roughness: 0.75 }),
       rootSpore: new THREE.MeshBasicMaterial({ color: 0xb97b2c }),
-      crowBlack: M({ color: 0x121317, roughness: 0.82 }),
+      crowBlack: M({ color: 0x0f1014, roughness: 0.86, metalness: 0.05 }),
+      crowSheen: M({ color: 0x1d2230, roughness: 0.42, metalness: 0.24 }),
+      crowWingTip: M({ color: 0x07080b, roughness: 0.92, metalness: 0.02 }),
       crowEye: new THREE.MeshBasicMaterial({ color: 0xff2820 }),
-      crowBeak: M({ color: 0x57524c, roughness: 0.7 }),
+      crowPupil: new THREE.MeshBasicMaterial({ color: 0x120202 }),
+      crowBeak: M({ color: 0x3f3a35, roughness: 0.40, metalness: 0.15 }),
+      crowTalon: M({ color: 0x26221f, roughness: 0.64, metalness: 0.10 }),
     };
   };
 
@@ -229,10 +233,36 @@ window.LO = window.LO || {};
       [-124, -92],
       [124, -96],
     ];
+    const isTimberClear = (x, z) => {
+      if (Math.hypot(x - 140, z - 27) < 16) return false;
+      if (this.world && this.world.cellTower && this.world.cellTower.pos && Math.hypot(x - this.world.cellTower.pos.x, z - this.world.cellTower.pos.z) < 14) return false;
+      const cols = (this.world && this.world.colliders) || [];
+      for (let ci = 0; ci < cols.length; ci++) {
+        const c = cols[ci];
+        if (c.disabled || c.maxY < 0.4) continue;
+        if (x > c.minX - 2.0 && x < c.maxX + 2.0 && z > c.minZ - 2.0 && z < c.maxZ + 2.0) return false;
+      }
+      const trees = (this.world && this.world.treeColliders) || [];
+      for (let ti = 0; ti < trees.length; ti++) {
+        const tr = trees[ti];
+        const rr = (tr.r || 0.5) + 2.4;
+        const dx = x - tr.x, dz = z - tr.z;
+        if (dx * dx + dz * dz < rr * rr) return false;
+      }
+      return true;
+    };
     for (let i = 0; i < 3; i++) {
       const [ax, az] = anchors[(i + (this._rand() * 2) | 0) % anchors.length];
-      const px = ax + (this._rand() - 0.5) * 14;
-      const pz = az + (this._rand() - 0.5) * 14;
+      let px = ax + (this._rand() - 0.5) * 14;
+      let pz = az + (this._rand() - 0.5) * 14;
+      for (let tries = 0; tries < 24; tries++) {
+        const [ca, cb] = anchors[(i + tries) % anchors.length];
+        const cx = ca + (this._rand() - 0.5) * 26;
+        const cz = cb + (this._rand() - 0.5) * 26;
+        if (Math.max(Math.abs(cx), Math.abs(cz)) >= 117 && Math.max(Math.abs(cx), Math.abs(cz)) <= 146 && isTimberClear(cx, cz)) {
+          px = cx; pz = cz; break;
+        }
+      }
       const g = new THREE.Group();
       g.position.set(px, 0, pz);
 
@@ -247,25 +277,25 @@ window.LO = window.LO || {};
       });
 
       const facePanel = new THREE.Group();
-      facePanel.position.set(0, 1.75, 0.34);
+      facePanel.position.set(0, 1.78, 0.43);
       facePanel.visible = false;
-      [-0.10, 0.10].forEach(ex => {
-        const slit = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.032, 0.04), this.mats.timberGlow);
-        slit.position.set(ex, 0.14, 0.04);
+      [-0.11, 0.11].forEach(ex => {
+        const slit = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.036, 0.045), this.mats.timberGlow);
+        slit.position.set(ex, 0.14, 0.045);
         slit.rotation.z = ex < 0 ? -0.18 : 0.18;
         facePanel.add(slit);
       });
-      const maw = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.36, 0.05), this.mats.timberGlow);
-      maw.position.set(0, -0.16, 0.02);
+      const maw = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.38, 0.055), this.mats.timberGlow);
+      maw.position.set(0, -0.16, 0.03);
       facePanel.add(maw);
       g.add(facePanel);
 
       const armL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.55, 0.14), this.mats.pineBark);
-      armL.position.set(-0.46, 1.65, 0.12);
+      armL.position.set(-0.48, 1.65, 0.22);
       armL.rotation.z = 0.24;
       armL.visible = false;
       const armR = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.55, 0.14), this.mats.pineBark);
-      armR.position.set(0.46, 1.65, 0.12);
+      armR.position.set(0.48, 1.65, 0.22);
       armR.rotation.z = -0.24;
       armR.visible = false;
       g.add(armL, armR);
@@ -317,35 +347,38 @@ window.LO = window.LO || {};
       const idx = Math.floor((i / maxSnares) * spots.length);
       const [sx, sz] = spots[idx];
       const g = new THREE.Group();
-      g.position.set(sx, 0.025, sz);
+      g.position.set(sx, 0, sz);
 
-      const mud = new THREE.Mesh(new THREE.CircleGeometry(1.18, 12), this.mats.rootMud);
+      // Base ring & roots stay buried underground so only thorn tips break the surface
+      const mud = new THREE.Mesh(new THREE.CircleGeometry(1.05, 10), this.mats.rootMud);
       mud.rotation.x = -Math.PI / 2;
+      mud.position.y = -0.28;
       g.add(mud);
 
-      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.08, 5, 12), this.mats.rootBriar);
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.08, 5, 10), this.mats.rootBriar);
       coil.rotation.x = Math.PI / 2;
-      coil.position.y = 0.04;
+      coil.position.y = -0.26;
       g.add(coil);
 
       const thorns = [];
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
+      const thornPivs = [];
+      const ringSpecs = [];
+      for (let k = 0; k < 7; k++) {
+        ringSpecs.push({ a: (k / 7) * Math.PI * 2 + 0.18, r: 0.56 + (k % 2) * 0.12 });
+      }
+      ringSpecs.push({ a: 0.7, r: 0.22 }, { a: 3.85, r: 0.24 });
+      for (let k = 0; k < ringSpecs.length; k++) {
+        const { a, r } = ringSpecs[k];
         const piv = new THREE.Group();
-        piv.position.set(Math.cos(a) * 0.85, 0.04, Math.sin(a) * 0.85);
+        piv.position.set(Math.cos(a) * r, -0.52, Math.sin(a) * r);
         piv.rotation.y = -a + Math.PI * 0.5;
-        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.95, 5), this.mats.rootThorn);
-        spike.position.y = 0.45;
-        spike.rotation.x = 1.25; // curled nearly flat until triggered
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.088, 0.74, 5), this.mats.rootThorn);
+        spike.position.y = 0.37;
+        spike.rotation.x = 0.16; // mostly buried; only ~0.21m thorn tips poke above soil
         piv.add(spike);
         g.add(piv);
         thorns.push(spike);
-      }
-      for (let sp = 0; sp < 3; sp++) {
-        const a = sp * 2.1 + 0.4;
-        const spore = new THREE.Mesh(new THREE.SphereGeometry(0.04, 5, 5), this.mats.rootSpore);
-        spore.position.set(Math.cos(a) * 0.48, 0.06, Math.sin(a) * 0.48);
-        g.add(spore);
+        thornPivs.push(piv);
       }
 
       this.root.add(g);
@@ -353,6 +386,9 @@ window.LO = window.LO || {};
         id: 'rootsnare_' + i,
         group: g,
         thorns,
+        thornPivs,
+        homeX: sx,
+        homeZ: sz,
         pos: g.position,
         cooldown: 0,
         snapT: 0, // > 0 while visually snapped up
@@ -363,8 +399,198 @@ window.LO = window.LO || {};
   // ============================================================
   //  5. THE CARRION FLOCK (Wraith Crows)
   // ============================================================
+  EntitiesV285.prototype.poseCrow = function (b, opts) {
+    if (!b) return;
+    const o = opts || {};
+    const fold = o.fold !== undefined ? o.fold : 1;
+    const flap = o.flap || 0;
+    const wristLag = o.wristLag || 0;
+    const tailFan = o.tailFan !== undefined ? o.tailFan : (1 - fold * 0.75);
+    const legTuck = o.legTuck !== undefined ? o.legTuck : 0;
+
+    if (b.bodyGroup) {
+      b.bodyGroup.rotation.x = o.bodyPitch !== undefined ? o.bodyPitch : (-0.18 * fold);
+      b.bodyGroup.rotation.z = o.bodyRoll || 0;
+    }
+    if (b.head) {
+      b.head.rotation.x = o.headPitch !== undefined ? o.headPitch : (0.12 * fold);
+      b.head.rotation.y = o.headYaw || 0;
+      b.head.rotation.z = o.headRoll || 0;
+    }
+    if (b.tail) {
+      b.tail.rotation.x = 0.24 - (1 - fold) * 0.34;
+      b.tail.scale.set(0.58 + tailFan * 0.65, 1, 1);
+    }
+    if (b.legL && b.legR) {
+      const lx = legTuck * 0.95;
+      b.legL.rotation.x = lx;
+      b.legR.rotation.x = lx;
+    }
+    // Folded pose sweeps wings backward along flanks/back; spread pose extends along ±X for flight
+    if (b.wingL) {
+      b.wingL.rotation.x = -fold * 0.12;
+      b.wingL.rotation.y = -fold * 1.26;
+      b.wingL.rotation.z = fold * 0.24 + (1 - fold) * flap;
+    }
+    if (b.wingR) {
+      b.wingR.rotation.x = -fold * 0.12;
+      b.wingR.rotation.y = fold * 1.26;
+      b.wingR.rotation.z = -fold * 0.24 - (1 - fold) * flap;
+    }
+    if (b.wristL) {
+      b.wristL.rotation.y = -fold * 0.24 - (1 - fold) * 0.08;
+      b.wristL.rotation.z = -fold * 0.14 + (1 - fold) * wristLag;
+    }
+    if (b.wristR) {
+      b.wristR.rotation.y = fold * 0.24 + (1 - fold) * 0.08;
+      b.wristR.rotation.z = fold * 0.14 - (1 - fold) * wristLag;
+    }
+  };
+
   EntitiesV285.prototype._buildCrowFlocks = function () {
     this.flocks = [];
+
+    // Shared detailed corvid geometries across all 16 crows
+    const torsoPts = [
+      new THREE.Vector2(0.001, -0.175),
+      new THREE.Vector2(0.036, -0.13),
+      new THREE.Vector2(0.068, -0.05),
+      new THREE.Vector2(0.084, 0.03),
+      new THREE.Vector2(0.072, 0.105),
+      new THREE.Vector2(0.044, 0.145),
+      new THREE.Vector2(0.001, 0.162),
+    ];
+    const torsoGeo = new THREE.LatheGeometry(torsoPts, 8);
+    torsoGeo.rotateX(Math.PI * 0.5);
+    torsoGeo.scale(0.86, 1.0, 1.0);
+
+    const breastGeo = new THREE.SphereGeometry(0.062, 7, 6);
+    breastGeo.scale(0.88, 0.92, 1.18);
+
+    const ruffGeo = new THREE.ConeGeometry(0.030, 0.095, 4);
+    ruffGeo.rotateX(-Math.PI * 0.5);
+
+    const skullGeo = new THREE.SphereGeometry(0.054, 8, 6);
+    skullGeo.scale(0.86, 0.88, 1.14);
+
+    const crestGeo = new THREE.ConeGeometry(0.016, 0.068, 4);
+    crestGeo.rotateX(-Math.PI * 0.5);
+
+    const browGeo = new THREE.BoxGeometry(0.016, 0.012, 0.042);
+    const eyeGeo = new THREE.SphereGeometry(0.0145, 6, 6);
+    const pupilGeo = new THREE.SphereGeometry(0.0062, 5, 5);
+    const cereGeo = new THREE.SphereGeometry(0.022, 6, 5);
+    cereGeo.scale(0.85, 0.72, 1.05);
+
+    const upperBeakGeo = new THREE.ConeGeometry(0.021, 0.084, 5);
+    upperBeakGeo.rotateX(Math.PI * 0.5);
+    upperBeakGeo.scale(0.70, 0.92, 1.0);
+
+    const hookTipGeo = new THREE.ConeGeometry(0.010, 0.030, 4);
+    hookTipGeo.rotateX(Math.PI * 0.5 + 0.55);
+
+    const lowerBeakGeo = new THREE.ConeGeometry(0.014, 0.064, 4);
+    lowerBeakGeo.rotateX(Math.PI * 0.5);
+    lowerBeakGeo.scale(0.75, 0.70, 1.0);
+
+    const tailFeatherGeo = new THREE.BoxGeometry(0.034, 0.008, 0.165);
+    tailFeatherGeo.translate(0, 0, -0.082);
+
+    const wingArmGeo = new THREE.BoxGeometry(0.155, 0.024, 0.042);
+    const covertGeo = new THREE.BoxGeometry(0.155, 0.016, 0.072);
+    const secFeatherGeo = new THREE.BoxGeometry(0.042, 0.008, 0.125);
+    secFeatherGeo.translate(0, 0, -0.062);
+
+    const alulaGeo = new THREE.ConeGeometry(0.010, 0.065, 4);
+    alulaGeo.rotateZ(-Math.PI * 0.38);
+
+    const primFeatherGeo = new THREE.BoxGeometry(0.195, 0.007, 0.028);
+    const thighGeo = new THREE.ConeGeometry(0.023, 0.062, 6);
+    thighGeo.rotateX(Math.PI);
+    const tarsusGeo = new THREE.CylinderGeometry(0.0065, 0.0055, 0.068, 5);
+    const toeGeo = new THREE.ConeGeometry(0.0045, 0.038, 4);
+    toeGeo.rotateX(Math.PI * 0.5);
+
+    const buildWing = (side) => {
+      const wing = new THREE.Group();
+      wing.position.set(side * 0.056, 0.045, 0.032);
+
+      const arm = new THREE.Mesh(wingArmGeo, this.mats.crowSheen);
+      arm.position.set(side * 0.075, 0, 0.008);
+      wing.add(arm);
+
+      const covert = new THREE.Mesh(covertGeo, this.mats.crowSheen);
+      covert.position.set(side * 0.075, 0.004, -0.025);
+      wing.add(covert);
+
+      for (let s = 0; s < 4; s++) {
+        const sec = new THREE.Mesh(secFeatherGeo, s % 2 === 0 ? this.mats.crowBlack : this.mats.crowSheen);
+        sec.position.set(side * (0.032 + s * 0.034), -0.002 - s * 0.001, -0.022);
+        sec.rotation.y = side * (0.10 + s * 0.035);
+        wing.add(sec);
+      }
+
+      const wrist = new THREE.Group();
+      wrist.position.set(side * 0.148, 0, -0.004);
+      wing.add(wrist);
+
+      const alula = new THREE.Mesh(alulaGeo, this.mats.crowSheen);
+      alula.position.set(side * 0.015, 0.009, 0.024);
+      alula.rotation.z = side > 0 ? -Math.PI * 0.38 : Math.PI * 0.38;
+      if (side < 0) alula.scale.x = -1;
+      wrist.add(alula);
+
+      const primCount = 5;
+      for (let p = 0; p < primCount; p++) {
+        const pf = new THREE.Mesh(primFeatherGeo, p === 0 ? this.mats.crowSheen : this.mats.crowWingTip);
+        const fanA = side * (-0.12 - p * 0.21);
+        const lenScale = 1.12 - p * 0.13;
+        pf.scale.set(lenScale, 1, 1);
+        pf.rotation.y = fanA;
+        pf.rotation.x = 0.04 * p;
+        pf.position.set(
+          Math.cos(fanA) * side * 0.092 * lenScale,
+          -0.002 - p * 0.0015,
+          -Math.sin(Math.abs(fanA)) * 0.088 * lenScale - 0.012
+        );
+        wrist.add(pf);
+      }
+
+      return { wing, wrist };
+    };
+
+    const buildLeg = (side) => {
+      const leg = new THREE.Group();
+      leg.position.set(side * 0.042, -0.042, -0.006);
+
+      const thigh = new THREE.Mesh(thighGeo, this.mats.crowBlack);
+      thigh.position.set(0, -0.022, 0.004);
+      leg.add(thigh);
+
+      const tarsus = new THREE.Mesh(tarsusGeo, this.mats.crowTalon);
+      tarsus.position.set(0, -0.064, -0.004);
+      tarsus.rotation.x = 0.14;
+      leg.add(tarsus);
+
+      const foot = new THREE.Group();
+      foot.position.set(0, -0.096, 0.002);
+      [-0.36, 0, 0.36].forEach(ta => {
+        const toe = new THREE.Mesh(toeGeo, this.mats.crowTalon);
+        toe.position.set(Math.sin(ta) * 0.016, 0.002, Math.cos(ta) * 0.018);
+        toe.rotation.y = ta;
+        toe.rotation.x = 0.12;
+        foot.add(toe);
+      });
+      const hallux = new THREE.Mesh(toeGeo, this.mats.crowTalon);
+      hallux.scale.set(0.85, 0.85, 0.72);
+      hallux.position.set(0, 0.002, -0.016);
+      hallux.rotation.y = Math.PI;
+      hallux.rotation.x = 0.12;
+      foot.add(hallux);
+      leg.add(foot);
+      return leg;
+    };
+
     const centers = [
       [126, 12],
       [68, 134],
@@ -379,44 +605,131 @@ window.LO = window.LO || {};
       const count = 4;
       for (let b = 0; b < count; b++) {
         const ang = (b / count) * Math.PI * 2 + i * 0.7;
-        const rad = 1.1 + (b % 2) * 0.8;
+        const rad = 1.05 + (b % 2) * 0.78;
         const bg = new THREE.Group();
         const bx = Math.cos(ang) * rad, bz = Math.sin(ang) * rad;
-        bg.position.set(bx, 0.14, bz);
+        const sc = 0.96 + ((b + i) % 3) * 0.08;
+        const baseY = 0.14 * sc;
+        bg.position.set(bx, baseY, bz);
         bg.rotation.y = ang + Math.PI * 0.4;
+        bg.scale.setScalar(sc);
 
-        const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.13, 0.30), this.mats.crowBlack);
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.09, 0.12), this.mats.crowBlack);
-        head.position.set(0, 0.07, 0.14);
-        const beak = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.09, 4), this.mats.crowBeak);
-        beak.rotation.x = Math.PI * 0.5;
-        beak.position.set(0, 0.06, 0.22);
-        const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.018, 4, 4), this.mats.crowEye);
-        eyeL.position.set(-0.042, 0.085, 0.17);
-        const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.018, 4, 4), this.mats.crowEye);
-        eyeR.position.set(0.042, 0.085, 0.17);
-        const wingL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 0.14), this.mats.crowBlack);
-        wingL.position.set(-0.16, 0.04, 0);
-        const wingR = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 0.14), this.mats.crowBlack);
-        wingR.position.set(0.16, 0.04, 0);
+        const bodyGroup = new THREE.Group();
+        bg.add(bodyGroup);
 
-        bg.add(body, head, beak, eyeL, eyeR, wingL, wingR);
+        const torso = new THREE.Mesh(torsoGeo, this.mats.crowBlack);
+        bodyGroup.add(torso);
+
+        const breast = new THREE.Mesh(breastGeo, this.mats.crowSheen);
+        breast.position.set(0, -0.016, 0.056);
+        bodyGroup.add(breast);
+
+        // Ragged neck mantle feathers
+        for (let r = 0; r < 4; r++) {
+          const ra = -0.65 + (r / 3) * 1.3;
+          const ruff = new THREE.Mesh(ruffGeo, r % 2 === 0 ? this.mats.crowSheen : this.mats.crowBlack);
+          ruff.position.set(Math.sin(ra) * 0.044, 0.045 + (r === 1 || r === 2 ? 0.018 : -0.005), 0.102);
+          ruff.rotation.y = ra * 0.55;
+          ruff.rotation.x = 0.28;
+          bodyGroup.add(ruff);
+        }
+
+        const head = new THREE.Group();
+        head.position.set(0, 0.092, 0.140);
+        const skull = new THREE.Mesh(skullGeo, this.mats.crowBlack);
+        head.add(skull);
+
+        [-0.018, 0.018].forEach((cxOff, ci) => {
+          const crest = new THREE.Mesh(crestGeo, this.mats.crowSheen);
+          crest.position.set(cxOff, 0.044, -0.018);
+          crest.rotation.x = 0.35;
+          crest.rotation.y = ci === 0 ? -0.22 : 0.22;
+          head.add(crest);
+        });
+
+        [-1, 1].forEach(side => {
+          const brow = new THREE.Mesh(browGeo, this.mats.crowSheen);
+          brow.position.set(side * 0.036, 0.025, 0.030);
+          brow.rotation.z = side * -0.22;
+          brow.rotation.y = side * 0.18;
+          head.add(brow);
+
+          const eye = new THREE.Mesh(eyeGeo, this.mats.crowEye);
+          eye.position.set(side * 0.037, 0.011, 0.033);
+          head.add(eye);
+
+          const pupil = new THREE.Mesh(pupilGeo, this.mats.crowPupil);
+          pupil.position.set(side * 0.043, 0.011, 0.043);
+          head.add(pupil);
+        });
+
+        const cere = new THREE.Mesh(cereGeo, this.mats.crowSheen);
+        cere.position.set(0, 0.003, 0.055);
+        head.add(cere);
+
+        const upperBeak = new THREE.Mesh(upperBeakGeo, this.mats.crowBeak);
+        upperBeak.position.set(0, 0.002, 0.094);
+        upperBeak.rotation.x = 0.14;
+        head.add(upperBeak);
+
+        const beakHook = new THREE.Mesh(hookTipGeo, this.mats.crowBeak);
+        beakHook.position.set(0, -0.010, 0.133);
+        head.add(beakHook);
+
+        const lowerBeak = new THREE.Mesh(lowerBeakGeo, this.mats.crowTalon);
+        lowerBeak.position.set(0, -0.012, 0.084);
+        lowerBeak.rotation.x = 0.06;
+        head.add(lowerBeak);
+
+        bodyGroup.add(head);
+
+        const tail = new THREE.Group();
+        tail.position.set(0, 0.006, -0.155);
+        for (let tf = -2; tf <= 2; tf++) {
+          const feather = new THREE.Mesh(tailFeatherGeo, tf === 0 ? this.mats.crowSheen : this.mats.crowWingTip);
+          feather.rotation.y = tf * 0.17;
+          feather.position.y = Math.abs(tf) * -0.002;
+          tail.add(feather);
+        }
+        bodyGroup.add(tail);
+
+        const { wing: wingL, wrist: wristL } = buildWing(-1);
+        const { wing: wingR, wrist: wristR } = buildWing(1);
+        bodyGroup.add(wingL, wingR);
+
+        const legL = buildLeg(-1);
+        const legR = buildLeg(1);
+        bg.add(legL, legR);
+
         g.add(bg);
-        birds.push({
+        const birdObj = {
           g: bg,
-          baseX: bx,
-          baseZ: bz,
-          baseYaw: bg.rotation.y,
+          bodyGroup,
+          head,
+          tail,
           wingL,
           wingR,
+          wristL,
+          wristR,
+          legL,
+          legR,
+          baseX: bx,
+          baseY,
+          baseZ: bz,
+          baseYaw: bg.rotation.y,
           angOffset: ang,
-        });
+          scale: sc,
+        };
+        this.poseCrow(birdObj, { fold: 1, flap: 0, tailFan: 0.12, legTuck: 0 });
+        birds.push(birdObj);
       }
       this.root.add(g);
       this.flocks.push({
         id: 'crow_' + i,
         group: g,
         birds,
+        homeX: cx,
+        homeZ: cz,
         pos: g.position,
         agitation: 0,
         warnCd: 0,
@@ -467,7 +780,10 @@ window.LO = window.LO || {};
     (this.snares || []).forEach(s => {
       s.cooldown = 0;
       s.snapT = 0;
-      s.thorns.forEach(sp => { sp.rotation.x = 1.25; });
+      s.group.visible = true;
+      if (s.homeX !== undefined && s.homeZ !== undefined) s.pos.set(s.homeX, 0, s.homeZ);
+      s.thorns.forEach(sp => { sp.rotation.x = 0.16; });
+      (s.thornPivs || []).forEach(pv => { pv.position.y = -0.52; });
     });
     (this.flocks || []).forEach(f => {
       f.agitation = 0;
@@ -476,11 +792,11 @@ window.LO = window.LO || {};
       f.burstTimer = 0;
       f.stealthedNear = false;
       f.group.visible = true;
+      if (f.homeX !== undefined && f.homeZ !== undefined) f.pos.set(f.homeX, 0, f.homeZ);
       f.birds.forEach(b => {
-        b.g.position.set(b.baseX, 0.14, b.baseZ);
-        b.g.rotation.y = b.baseYaw;
-        b.wingL.rotation.z = 0;
-        b.wingR.rotation.z = 0;
+        b.g.position.set(b.baseX, b.baseY !== undefined ? b.baseY : 0.14, b.baseZ);
+        b.g.rotation.set(0, b.baseYaw, 0);
+        this.poseCrow(b, { fold: 1, flap: 0, tailFan: 0.12, legTuck: 0 });
       });
     });
     this._jumpscare = null;
@@ -614,8 +930,16 @@ window.LO = window.LO || {};
           b.g.rotation.y = oa + Math.PI * 0.5;
         }
         const fl = Math.sin(j.t * 48 + bi * 1.4) * 0.95;
-        b.wingL.rotation.z = fl;
-        b.wingR.rotation.z = -fl;
+        const wLag = Math.sin(j.t * 48 + bi * 1.4 - 0.6) * 0.45;
+        this.poseCrow(b, {
+          fold: 0,
+          flap: fl,
+          wristLag: wLag,
+          tailFan: 1.0,
+          legTuck: 1.0,
+          bodyPitch: 0.12,
+          headPitch: -0.05,
+        });
       });
       lookX = f.pos.x; lookY = f.pos.y + 0.06; lookZ = f.pos.z;
     }
@@ -656,8 +980,13 @@ window.LO = window.LO || {};
       else if (this.hound.state === 'cooldown') this.hound.group.visible = false;
     }
     if (this.mimic && this.mimic.group) {
-      if (on) this.mimic.group.visible = true;
-      else if (this.mimic.state === 'cooldown') this.mimic.group.visible = false;
+      if (on) {
+        this.mimic.group.visible = true;
+        if (this.mimic.voidGroup) this.mimic.voidGroup.visible = true;
+      } else if (this.mimic.state === 'cooldown') {
+        this.mimic.group.visible = false;
+        if (this.mimic.voidGroup) this.mimic.voidGroup.visible = false;
+      }
     }
     (this.timbers || []).forEach(t => {
       if (on) { t.facePanel.visible = true; t.armL.visible = true; t.armR.visible = true; }
@@ -931,7 +1260,8 @@ window.LO = window.LO || {};
     (this.snares || []).forEach(s => {
       s.cooldown = 0;
       s.snapT = 0;
-      (s.thorns || []).forEach(sp => { sp.rotation.x = 1.25; });
+      (s.thorns || []).forEach(sp => { sp.rotation.x = 0.16; });
+      (s.thornPivs || []).forEach(pv => { pv.position.y = -0.52; });
       cnt++;
     });
     if (player) player.rootPinTimer = 0;
@@ -970,10 +1300,9 @@ window.LO = window.LO || {};
       f.stealthedNear = false;
       f.group.visible = true;
       (f.birds || []).forEach(b => {
-        b.g.position.set(b.baseX, 0.14, b.baseZ);
-        b.g.rotation.y = b.baseYaw;
-        b.wingL.rotation.z = 0;
-        b.wingR.rotation.z = 0;
+        b.g.position.set(b.baseX, b.baseY !== undefined ? b.baseY : 0.14, b.baseZ);
+        b.g.rotation.set(0, b.baseYaw, 0);
+        this.poseCrow(b, { fold: 1, flap: 0, tailFan: 0.12, legTuck: 0 });
       });
       cnt++;
     });
@@ -1536,11 +1865,15 @@ window.LO = window.LO || {};
         if (s.cooldown > 0) s.cooldown = Math.max(0, s.cooldown - dt);
         if (s.snapT > 0) {
           s.snapT = Math.max(0, s.snapT - dt);
-          const targetRot = s.snapT > 0.4 ? 0.14 : 1.25;
+          const erupting = s.snapT > 0.4;
+          const targetRot = erupting ? -0.22 : 0.16;
+          const targetY = erupting ? -0.04 : -0.52;
           const kRot = Math.min(1, dt * 16);
           for (let ti = 0; ti < s.thorns.length; ti++) {
             const sp = s.thorns[ti];
             sp.rotation.x += (targetRot - sp.rotation.x) * kRot;
+            const pv = s.thornPivs && s.thornPivs[ti];
+            if (pv) pv.position.y += (targetY - pv.position.y) * kRot;
           }
         }
         if (s.cooldown <= 0 && !player.hidden && pPos.y < 0.7) {
@@ -1573,10 +1906,18 @@ window.LO = window.LO || {};
               const b = f.birds[bi];
               const orbitA = b.angOffset + gameTime * 6.5;
               b.g.position.set(Math.cos(orbitA) * rad, 0.3 + alt, Math.sin(orbitA) * rad);
-              b.g.rotation.y = orbitA + Math.PI * 0.5;
+              b.g.rotation.set(0, orbitA + Math.PI * 0.5, 0);
               const fl = Math.sin(gameTime * 28 + bi) * 0.85;
-              b.wingL.rotation.z = fl;
-              b.wingR.rotation.z = -fl;
+              const wLag = Math.sin(gameTime * 28 + bi - 0.55) * 0.38;
+              this.poseCrow(b, {
+                fold: 0,
+                flap: fl,
+                wristLag: wLag,
+                tailFan: 1.0,
+                legTuck: 1.0,
+                bodyPitch: -0.24,
+                bodyRoll: -0.28,
+              });
             }
           } else {
             f.group.visible = false;
@@ -1584,10 +1925,9 @@ window.LO = window.LO || {};
               f.group.visible = true;
               for (let bi = 0; bi < f.birds.length; bi++) {
                 const b = f.birds[bi];
-                b.g.position.set(b.baseX, 0.14, b.baseZ);
-                b.g.rotation.y = b.baseYaw;
-                b.wingL.rotation.z = 0;
-                b.wingR.rotation.z = 0;
+                b.g.position.set(b.baseX, b.baseY !== undefined ? b.baseY : 0.14, b.baseZ);
+                b.g.rotation.set(0, b.baseYaw, 0);
+                this.poseCrow(b, { fold: 1, flap: 0, tailFan: 0.12, legTuck: 0 });
               }
             }
           }
@@ -1627,16 +1967,44 @@ window.LO = window.LO || {};
           f.agitation = Math.max(0, f.agitation - dt * 0.45);
         }
 
-        // Restless hopping while agitated
+        // Restless hopping while agitated, or alert head ticks while perched
         if (f.agitation > 0.01) {
           const hopAmp = f.agitation * 0.28;
           const hopFreq = 5 + f.agitation * 12;
+          const fold = Math.max(0, 1 - f.agitation * 1.45);
           for (let bi = 0; bi < f.birds.length; bi++) {
             const b = f.birds[bi];
-            b.g.position.y = 0.14 + Math.abs(Math.sin(gameTime * hopFreq + bi * 1.4)) * hopAmp;
-            const wAng = f.agitation > 0.15 ? Math.sin(gameTime * 18 + bi) * f.agitation * 0.6 : 0;
-            b.wingL.rotation.z = wAng;
-            b.wingR.rotation.z = -wAng;
+            const by = b.baseY !== undefined ? b.baseY : 0.14;
+            b.g.position.y = by + Math.abs(Math.sin(gameTime * hopFreq + bi * 1.4)) * hopAmp;
+            const wAng = f.agitation > 0.15 ? Math.sin(gameTime * 20 + bi) * (0.45 + f.agitation * 0.5) : 0;
+            const wLag = Math.sin(gameTime * 20 + bi - 0.5) * 0.32;
+            this.poseCrow(b, {
+              fold,
+              flap: wAng,
+              wristLag: wLag,
+              tailFan: 0.2 + f.agitation * 0.75,
+              legTuck: Math.min(0.45, hopAmp * 1.5),
+              headYaw: Math.sin(gameTime * 6 + bi * 2.1) * 0.32,
+              headPitch: -0.08 * f.agitation,
+            });
+          }
+        } else {
+          for (let bi = 0; bi < f.birds.length; bi++) {
+            const b = f.birds[bi];
+            const by = b.baseY !== undefined ? b.baseY : 0.14;
+            b.g.position.set(b.baseX, by, b.baseZ);
+            b.g.rotation.set(0, b.baseYaw, 0);
+            const lookCycle = Math.sin(gameTime * 1.4 + bi * 1.9);
+            const twitch = lookCycle > 0.65 ? Math.sin(gameTime * 11 + bi) * 0.42 : 0;
+            this.poseCrow(b, {
+              fold: 1,
+              flap: 0,
+              tailFan: 0.12,
+              legTuck: 0,
+              headYaw: twitch,
+              headPitch: 0.12 + (lookCycle < -0.7 ? 0.22 : 0),
+              headRoll: twitch * 0.35,
+            });
           }
         }
 

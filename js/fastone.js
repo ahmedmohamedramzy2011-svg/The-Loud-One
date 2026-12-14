@@ -843,7 +843,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
     }
   };
 
-  FastOne.prototype.animateRun = function (dt, speed, time) {
+  FastOne.prototype.animateRun = function (dt, speed, time, silent) {
     this.gait += dt * (10 + speed * 0.65);
     const p = this.gait;
     this.body.position.y = 0.60 + Math.abs(Math.sin(p)) * 0.14;
@@ -858,7 +858,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
     const half = Math.floor(p / Math.PI);
     if (half !== this.lastStepHalf) {
       this.lastStepHalf = half;
-      LO.audio.fastStep(this.pos);
+      if (!silent) LO.audio.fastStep(this.pos);
     }
   };
 

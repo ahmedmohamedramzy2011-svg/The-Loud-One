@@ -375,13 +375,13 @@ window.LO = window.LO || {};
       threat: 'TERRITORIAL TRAP',
       lockedTooltip: 'Origin: Woodland dirt trails — coiled subterranean thorns erupting beneath careless boots.',
       investigationGoal: 'Disarm a thorny root patch from safety by tossing a rock [G] onto it.',
-      summary: 'Dense mats of blackened briar-roots embedded flush along the Woodland Ring trails. Stepping directly onto a patch snaps barbed tendrils upward, pinning your ankles in place and slashing your legs.',
+      summary: 'Subterranean briar snares buried completely underground along Woodland Ring trails with only sharp thorn tips poking above the soil. Stepping onto one erupts barbed spikes around your ankles, pinning you in place and slashing your legs.',
       tips: [
-        'Keep your flashlight angled slightly downward when jogging along outer dirt trails.',
+        'Keep your flashlight angled downward to catch thin dark thorn tips poking out of woodland dirt trails.',
         'If caught in the thorns, mash [Space] repeatedly to rip free faster while keeping noise low.',
-        'Toss a rock with [G] directly onto a suspicious root ring to spring and disarm it from afar.',
+        'Toss a rock with [G] onto suspicious ground spikes to spring and disarm the snare from afar.',
       ],
-      lore: 'Subterranean tendrils seeded throughout Hollow Creek’s outer logging paths, waiting for heavy bootfalls above wet leaf litter. Once sprung, the thorns coil shut around an intruder’s ankles until forced open by desperation or triggered prematurely by heavy stone.',
+      lore: 'Subterranean tendrils seeded beneath Hollow Creek’s outer logging paths, concealing their coils underground until only jagged thorn tips break the dirt. Once sprung, the buried spikes thrust upward around an intruder’s ankles until forced open by desperation or triggered prematurely by heavy stone.',
       loreInspirations: 'Directly inspired by Snare from DOORS (by LSPLASH, Roblox), adapted to Hollow Creek’s overgrown forest trails.',
     },
     {
