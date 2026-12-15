@@ -1473,7 +1473,7 @@ window.LO = window.LO || {};
           h.touchCd = 0.25;
           h.group.visible = true;
           this.onDiscover && this.onDiscover('trailhound');
-          if (!V.v291) LO.audio.trailhoundCue && LO.audio.trailhoundCue(anchor);
+          if (!V.v291) LO.audio.trailhoundCue && LO.audio.trailhoundCue(h.pos);
           else LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(true, h.pos, 0.85);
         } else if (h.timer <= 0) {
           h.timer = 6;

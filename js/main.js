@@ -2133,6 +2133,57 @@
     fastoneActive: false,
   };
 
+  function warmCompileScene() {
+    applyDisplay();
+    let _prevMothRootVis = false, _prevMoth0Vis = false, _prevSneakyVis = false, _prevEvacVis = false;
+    if (moths) {
+      _prevMothRootVis = moths.root.visible;
+      moths.root.visible = true;
+      if (moths.moths && moths.moths[0]) {
+        _prevMoth0Vis = moths.moths[0].g.visible;
+        moths.moths[0].g.visible = true;
+      }
+    }
+    if (sneaky && sneaky.root) {
+      _prevSneakyVis = sneaky.root.visible;
+      sneaky.root.visible = true;
+    }
+    if (world && world.evacCar && world.evacCar.group) {
+      _prevEvacVis = world.evacCar.group.visible;
+      world.evacCar.group.visible = true;
+    }
+    if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(true);
+    if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(true);
+    if (fastone) {
+      fastone.getWalkGrid && fastone.getWalkGrid();
+      fastone.root.visible = true;
+      if (fastone.clones) fastone.clones.forEach(c => { if (c.g) c.g.visible = true; });
+      if (fastone.splinterPool && fastone.splinterPool[0]) fastone.splinterPool[0].visible = true;
+      if (fastone.dustPool && fastone.dustPool[0]) fastone.dustPool[0].visible = true;
+      if (world && world.hideSpots && world.hideSpots[0] && world.hideSpots[0]._hlGroup) {
+        world.hideSpots[0]._hlGroup.visible = true;
+      }
+    }
+    if (renderer && scene && camera) renderer.compile(scene, camera);
+    if (fastone) {
+      fastone.root.visible = false;
+      if (fastone.clones) fastone.clones.forEach(c => { if (c.g) c.g.visible = false; });
+      if (fastone.splinterPool && fastone.splinterPool[0]) fastone.splinterPool[0].visible = false;
+      if (fastone.dustPool && fastone.dustPool[0]) fastone.dustPool[0].visible = false;
+      if (world && world.hideSpots && world.hideSpots[0] && world.hideSpots[0]._hlGroup) {
+        world.hideSpots[0]._hlGroup.visible = false;
+      }
+    }
+    if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(false);
+    if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(false);
+    if (world && world.evacCar && world.evacCar.group) world.evacCar.group.visible = _prevEvacVis;
+    if (sneaky && sneaky.root) sneaky.root.visible = _prevSneakyVis;
+    if (moths) {
+      moths.root.visible = _prevMothRootVis;
+      if (moths.moths && moths.moths[0]) moths.moths[0].g.visible = _prevMoth0Vis;
+    }
+  }
+
   function buildWorld(seed, evSeed, forceUltra) {
     const useUltra = forceUltra !== undefined ? !!forceUltra : (state === 'title' || state === 'gate');
     _invState = {
@@ -2552,54 +2603,7 @@
     if (Net && Net.isCoop()) syncRemotePlayersRoster();
     parkedCar = null;
     worldDirty = false;
-    applyDisplay();
-    let _prevMothRootVis = false, _prevMoth0Vis = false, _prevSneakyVis = false, _prevEvacVis = false;
-    if (moths) {
-      _prevMothRootVis = moths.root.visible;
-      moths.root.visible = true;
-      if (moths.moths && moths.moths[0]) {
-        _prevMoth0Vis = moths.moths[0].g.visible;
-        moths.moths[0].g.visible = true;
-      }
-    }
-    if (sneaky && sneaky.root) {
-      _prevSneakyVis = sneaky.root.visible;
-      sneaky.root.visible = true;
-    }
-    if (world && world.evacCar && world.evacCar.group) {
-      _prevEvacVis = world.evacCar.group.visible;
-      world.evacCar.group.visible = true;
-    }
-    if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(true);
-    if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(true);
-    if (fastone) {
-      fastone.getWalkGrid && fastone.getWalkGrid();
-      fastone.root.visible = true;
-      if (fastone.clones) fastone.clones.forEach(c => { if (c.g) c.g.visible = true; });
-      if (fastone.splinterPool && fastone.splinterPool[0]) fastone.splinterPool[0].visible = true;
-      if (fastone.dustPool && fastone.dustPool[0]) fastone.dustPool[0].visible = true;
-      if (world && world.hideSpots && world.hideSpots[0] && world.hideSpots[0]._hlGroup) {
-        world.hideSpots[0]._hlGroup.visible = true;
-      }
-    }
-    if (renderer) renderer.compile(scene, camera);
-    if (fastone) {
-      fastone.root.visible = false;
-      if (fastone.clones) fastone.clones.forEach(c => { if (c.g) c.g.visible = false; });
-      if (fastone.splinterPool && fastone.splinterPool[0]) fastone.splinterPool[0].visible = false;
-      if (fastone.dustPool && fastone.dustPool[0]) fastone.dustPool[0].visible = false;
-      if (world && world.hideSpots && world.hideSpots[0] && world.hideSpots[0]._hlGroup) {
-        world.hideSpots[0]._hlGroup.visible = false;
-      }
-    }
-    if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(false);
-    if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(false);
-    if (world && world.evacCar && world.evacCar.group) world.evacCar.group.visible = _prevEvacVis;
-    if (sneaky && sneaky.root) sneaky.root.visible = _prevSneakyVis;
-    if (moths) {
-      moths.root.visible = _prevMothRootVis;
-      if (moths.moths && moths.moths[0]) moths.moths[0].g.visible = _prevMoth0Vis;
-    }
+    warmCompileScene();
     prepareTitleWorldCache(world);
     if (LO.Map && LO.Map.prebuild && world && (!LO.ver || V().townMap)) {
       LO.Map.prebuild({
@@ -4592,11 +4596,20 @@
     A.stopVoices();
     hideAllScreens();
     state = 'loading';
+    let recreatedRenderer = false;
     withEffectiveSettings(false, () => {
-      if (!renderer || _builtRendererAntialias !== !!S.antialias) createRenderer(false);
+      if (!renderer || _builtRendererAntialias !== !!S.antialias) {
+        createRenderer(false);
+        recreatedRenderer = true;
+      }
     });
+    const prevWorld = world;
     resetRun(seed, evSeed);
-    applyDisplay();
+    if (recreatedRenderer && world && world === prevWorld) {
+      warmCompileScene();
+    } else {
+      applyDisplay();
+    }
     ui.fadeOut(0.8);
     _startGameTimer = setTimeout(() => {
       _startGameTimer = null;
@@ -6487,6 +6500,15 @@
     });
   }
 
+  const _loopErrTimes = Object.create(null);
+  function reportLoopErr(tag, err) {
+    const now = performance.now();
+    if (!_loopErrTimes[tag] || now - _loopErrTimes[tag] > 4000) {
+      _loopErrTimes[tag] = now;
+      console.error('[loop:' + tag + ']', err);
+    }
+  }
+
   function loop() {
     _rafPending = false;
     if (state === 'gate') return;
@@ -6565,7 +6587,9 @@
 
         if (state === 'play' && !entLock && sneaky.update(simDt, player, camera, siren) === 'kill') dieBy('sneaky');
         if (state === 'play' && !entLock && fastone.update(simDt, player, camera, siren, gameTime) === 'kill') dieBy('fastone');
-        if (state === 'play' && hazards) hazards.update(simDt, player, siren, gameTime);
+        if (state === 'play' && hazards) {
+          try { hazards.update(simDt, player, siren, gameTime); } catch (e) { reportLoopErr('hazards', e); }
+        }
         if (state === 'play' && !entLock && entitiesV285 && entitiesV285.update) {
           let coopNames = null;
           if (isCoop && Net && Array.isArray(Net.players)) {
@@ -6576,7 +6600,7 @@
             }
             coopNames = _coopNames;
           }
-          entitiesV285.update(simDt, player, camera, siren, gameTime, { endingQueued, coopNames });
+          try { entitiesV285.update(simDt, player, camera, siren, gameTime, { endingQueued, coopNames }); } catch (e) { reportLoopErr('entitiesV285', e); }
         }
         if (state === 'play') {
           updateCorkboardEasterEgg();

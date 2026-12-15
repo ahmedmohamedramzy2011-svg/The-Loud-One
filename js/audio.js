@@ -678,32 +678,42 @@
   let subCamPos = { x: 0, y: 1.6, z: 0 }, subCamRight = { x: 1, z: 0 };
   const _lastListener = { px: 1e9, py: 1e9, pz: 1e9, fx: 0, fy: 0, fz: 0, ux: 0, uy: 1, uz: 0, t: -1 };
   A.setListener = function (pos, fwd, up) {
-    subCamPos = { x: pos.x, y: pos.y, z: pos.z };
-    const rx = fwd.y * up.z - fwd.z * up.y;
-    const rz = fwd.x * up.y - fwd.y * up.x;
+    if (!pos || !fwd || !up) return;
+    const px = Number.isFinite(pos.x) ? pos.x : 0;
+    const py = Number.isFinite(pos.y) ? pos.y : 0;
+    const pz = Number.isFinite(pos.z) ? pos.z : 0;
+    const fx = Number.isFinite(fwd.x) ? fwd.x : 0;
+    const fy = Number.isFinite(fwd.y) ? fwd.y : 0;
+    const fz = Number.isFinite(fwd.z) ? fwd.z : -1;
+    const ux = Number.isFinite(up.x) ? up.x : 0;
+    const uy = Number.isFinite(up.y) ? up.y : 1;
+    const uz = Number.isFinite(up.z) ? up.z : 0;
+    subCamPos = { x: px, y: py, z: pz };
+    const rx = fy * uz - fz * uy;
+    const rz = fx * uy - fy * ux;
     const rl = Math.hypot(rx, rz) || 1;
     subCamRight = { x: rx / rl, z: rz / rl };
     if (!ctx) return;
     const t = ctx.currentTime;
     const ll = _lastListener;
     if (ll.t >= 0 && (t - ll.t) < 0.06 &&
-        Math.abs(pos.x - ll.px) <= 0.002 && Math.abs(pos.y - ll.py) <= 0.002 && Math.abs(pos.z - ll.pz) <= 0.002 &&
-        Math.abs(fwd.x - ll.fx) <= 0.002 && Math.abs(fwd.y - ll.fy) <= 0.002 && Math.abs(fwd.z - ll.fz) <= 0.002 &&
-        Math.abs(up.x - ll.ux) <= 0.002 && Math.abs(up.y - ll.uy) <= 0.002 && Math.abs(up.z - ll.uz) <= 0.002) {
+        Math.abs(px - ll.px) <= 0.002 && Math.abs(py - ll.py) <= 0.002 && Math.abs(pz - ll.pz) <= 0.002 &&
+        Math.abs(fx - ll.fx) <= 0.002 && Math.abs(fy - ll.fy) <= 0.002 && Math.abs(fz - ll.fz) <= 0.002 &&
+        Math.abs(ux - ll.ux) <= 0.002 && Math.abs(uy - ll.uy) <= 0.002 && Math.abs(uz - ll.uz) <= 0.002) {
       return;
     }
-    ll.px = pos.x; ll.py = pos.y; ll.pz = pos.z;
-    ll.fx = fwd.x; ll.fy = fwd.y; ll.fz = fwd.z;
-    ll.ux = up.x; ll.uy = up.y; ll.uz = up.z;
+    ll.px = px; ll.py = py; ll.pz = pz;
+    ll.fx = fx; ll.fy = fy; ll.fz = fz;
+    ll.ux = ux; ll.uy = uy; ll.uz = uz;
     ll.t = t;
     const L = ctx.listener;
     if (L.positionX) {
-      L.positionX.setTargetAtTime(pos.x, t, 0.02); L.positionY.setTargetAtTime(pos.y, t, 0.02); L.positionZ.setTargetAtTime(pos.z, t, 0.02);
-      L.forwardX.setTargetAtTime(fwd.x, t, 0.02); L.forwardY.setTargetAtTime(fwd.y, t, 0.02); L.forwardZ.setTargetAtTime(fwd.z, t, 0.02);
-      L.upX.setTargetAtTime(up.x, t, 0.02); L.upY.setTargetAtTime(up.y, t, 0.02); L.upZ.setTargetAtTime(up.z, t, 0.02);
+      L.positionX.setTargetAtTime(px, t, 0.02); L.positionY.setTargetAtTime(py, t, 0.02); L.positionZ.setTargetAtTime(pz, t, 0.02);
+      L.forwardX.setTargetAtTime(fx, t, 0.02); L.forwardY.setTargetAtTime(fy, t, 0.02); L.forwardZ.setTargetAtTime(fz, t, 0.02);
+      L.upX.setTargetAtTime(ux, t, 0.02); L.upY.setTargetAtTime(uy, t, 0.02); L.upZ.setTargetAtTime(uz, t, 0.02);
     } else {
-      L.setPosition(pos.x, pos.y, pos.z);
-      L.setOrientation(fwd.x, fwd.y, fwd.z, up.x, up.y, up.z);
+      L.setPosition(px, py, pz);
+      L.setOrientation(fx, fy, fz, ux, uy, uz);
     }
   };
   function panner(pos, ref, roll) {
@@ -717,10 +727,14 @@
     return p;
   }
   function setPannerPos(p, pos) {
+    if (!p || !pos) return;
+    const x = Number.isFinite(pos.x) ? pos.x : 0;
+    const y = Number.isFinite(pos.y) ? pos.y : 0;
+    const z = Number.isFinite(pos.z) ? pos.z : 0;
     if (p.positionX) {
       const t = ctx.currentTime;
-      p.positionX.setTargetAtTime(pos.x, t, 0.03); p.positionY.setTargetAtTime(pos.y, t, 0.03); p.positionZ.setTargetAtTime(pos.z, t, 0.03);
-    } else p.setPosition(pos.x, pos.y, pos.z);
+      p.positionX.setTargetAtTime(x, t, 0.03); p.positionY.setTargetAtTime(y, t, 0.03); p.positionZ.setTargetAtTime(z, t, 0.03);
+    } else p.setPosition(x, y, z);
   }
   A.setPannerPos = (p, pos) => ctx && setPannerPos(p, pos);
 
@@ -2755,6 +2769,7 @@
   // ---------- v2.8.5 / v2.9.1 Entities & Easter Egg Procedural Audio ----------
   let houndSniffState = null;
   let houndSniffFallbackCd = 0;
+  const _houndSniffPos = { x: 0, y: 0, z: 0 };
   A.setTrailhoundSniff = function (active, pos, intensity) {
     if (!ctx) return;
     const t = ctx.currentTime;
@@ -2768,22 +2783,25 @@
       }
       return;
     }
+    _houndSniffPos.x = Number.isFinite(pos.x) ? pos.x : 0;
+    _houndSniffPos.y = (Number.isFinite(pos.y) ? pos.y : 0) + 1.0;
+    _houndSniffPos.z = Number.isFinite(pos.z) ? pos.z : 0;
     if (!samples.houndSniff) {
       if (performance.now() > houndSniffFallbackCd) {
         houndSniffFallbackCd = performance.now() + 1450;
-        A.trailhoundCue(pos);
+        A.trailhoundCue(_houndSniffPos);
       }
       return;
     }
     if (!houndSniffState) {
-      const p = panner(pos, 5.5, 1.05);
+      const p = panner(_houndSniffPos, 5.5, 1.05);
       if (p) {
         p.maxDistance = 32;
         const src = ctx.createBufferSource();
         src.buffer = samples.houndSniff;
         src.loop = true;
         src.loopStart = 0;
-        src.loopEnd = samples.houndSniff.duration;
+        src.loopEnd = Math.max(0.05, samples.houndSniff.duration || 1);
         const g = ctx.createGain();
         g.gain.setValueAtTime(0.0001, t);
         src.connect(g); g.connect(p); p.connect(worldBus);
@@ -2792,8 +2810,9 @@
       }
     }
     if (houndSniffState) {
-      setPannerPos(houndSniffState.p, pos.x, (pos.y || 0) + 1.0, pos.z);
-      const amt = Math.max(0.2, Math.min(1.25, intensity || 0.85));
+      setPannerPos(houndSniffState.p, _houndSniffPos);
+      const rawAmt = Number.isFinite(intensity) ? intensity : 0.85;
+      const amt = Math.max(0.2, Math.min(1.25, rawAmt));
       houndSniffState.g.gain.setTargetAtTime(0.72 * amt, t, 0.08);
     }
   };
@@ -2882,7 +2901,8 @@
       o1.start(t); o2.start(t); n.start(t);
       mimicPullState = { o1, o2, n, lp, g };
     }
-    const e = Math.max(0, Math.min(1, enrageFrac || 0));
+    const rawE = Number(enrageFrac);
+    const e = Number.isFinite(rawE) ? Math.max(0, Math.min(1, rawE)) : 0;
     mimicPullState.o1.frequency.setTargetAtTime(42 + e * 38, t, 0.1);
     mimicPullState.o2.frequency.setTargetAtTime(84 + e * 115, t, 0.1);
     mimicPullState.lp.frequency.setTargetAtTime(220 + e * 900, t, 0.1);
