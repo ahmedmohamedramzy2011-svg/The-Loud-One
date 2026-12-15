@@ -44,8 +44,7 @@ body.pixelated #game-root canvas { image-rendering: pixelated; }
   transition: opacity 0.2s;
 }
 #fall-fx {
-  position: fixed; inset: 0; pointer-events: none; z-index: 8; opacity: 0;
-  will-change: opacity, transform;
+  position: fixed; inset: 0; pointer-events: none; z-index: 8; opacity: 0; display: none;
   background:
     radial-gradient(ellipse at center, rgba(0,0,0,0) 48%, rgba(215,225,235,0.16) 80%, rgba(0,0,0,0.72) 100%),
     repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.04) 0deg 2deg, rgba(255,255,255,0) 2deg 9deg);

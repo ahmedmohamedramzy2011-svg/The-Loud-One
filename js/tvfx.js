@@ -7,8 +7,16 @@
 (function () {
   const cv = document.createElement('canvas');
   cv.id = 'tvfx';
+  cv.style.display = 'none';
   document.body.appendChild(cv);
   const g = cv.getContext('2d');
+  let _cvVisible = false;
+  function setVisible(on) {
+    const v = !!on;
+    if (v === _cvVisible) return;
+    _cvVisible = v;
+    cv.style.display = v ? 'block' : 'none';
+  }
   // static is drawn at low resolution and scaled up (cheap and suitably grainy)
   const noise = document.createElement('canvas');
   const ng = noise.getContext('2d');
@@ -657,6 +665,7 @@
     dying(k, cause, P) {
       P = P || PROFILES.fast;
       phase = 'dying';
+      setVisible(true);
       const W = cv.width, H = cv.height;
       g.clearRect(0, 0, W, H);
       // 1) instant red flood
@@ -697,6 +706,7 @@
     off(blackCb, doneCb, blackDur) {
       phase = 'off'; t = 0; onBlack = blackCb; onDone = doneCb;
       BLACK = blackDur === undefined ? 1.9 : Math.max(0.2, blackDur);
+      setVisible(true);
     },
     update(dt) {
       if (phase === 'none' || phase === 'dying') return;
@@ -726,10 +736,11 @@
         if (flicker) { g.fillStyle = 'rgba(0,0,0,0.85)'; g.fillRect(0, (H - rh) / 2, W, rh); }
         const flash = Math.max(0, 1 - p * 2.2);
         if (flash > 0) { g.fillStyle = `rgba(235,240,255,${flash})`; g.fillRect(0, (H - rh) / 2, W, rh); }
-        if (p >= 1) { phase = 'none'; g.clearRect(0, 0, W, H); onDone && onDone(); }
+        if (p >= 1) { phase = 'none'; g.clearRect(0, 0, W, H); setVisible(false); onDone && onDone(); }
       }
     },
     berserkJumpscare(k) {
+      setVisible(true);
       const W = cv.width, H = cv.height;
       if (k >= 1.45) {
         phase = 'berserk_black';
@@ -848,6 +859,7 @@
         shockRings.length = 0;
         return;
       }
+      setVisible(true);
       const str = Math.max(0.2, Math.min(1.6, (Number(strength) || 0.85) * sc));
       while (shockRings.length >= maxRings) shockRings.shift();
       shockRings.push({
@@ -880,8 +892,10 @@
           g.clearRect(0, 0, cv.width, cv.height);
           berserkDrawn = false;
         }
+        setVisible(false);
         return;
       }
+      setVisible(true);
       berserkDrawn = true;
       const W = cv.width, H = cv.height;
       const maxR = Math.hypot(W, H) * 0.72;
@@ -955,6 +969,7 @@
       if (phase === 'none' && berserkDrawn) {
         g.clearRect(0, 0, cv.width, cv.height);
         berserkDrawn = false;
+        setVisible(false);
       }
     },
     clear() {
@@ -962,6 +977,7 @@
       shockRings.length = 0;
       berserkDrawn = false;
       g.clearRect(0, 0, cv.width, cv.height);
+      setVisible(false);
     },
     get active() { return phase !== 'none'; },
   };

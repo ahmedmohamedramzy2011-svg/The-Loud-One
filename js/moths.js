@@ -332,18 +332,30 @@
     const camP = camera.position;
 
     // Gather all active flashlights (local + remote players in co-op)
-    const beams = [];
+    const beams = this._beams || (this._beams = []);
+    let beamCount = 0;
+    const allocBeam = () => {
+      if (beamCount < beams.length) return beams[beamCount++];
+      const b = { p: null, origin: new V3(), dir: new V3(), isLocal: false };
+      beams.push(b);
+      beamCount++;
+      return b;
+    };
     for (let pi = 0; pi < allPlayers.length; pi++) {
       const p = allPlayers[pi];
       if (!p || !p.alive || p.calm || p.hidden || !p.flashOn) continue;
       if (pi === 0 && p.flash && p.flash.intensity <= 0.5) continue;
+      const b = allocBeam();
+      b.p = p;
       if (pi === 0 && camera) {
-        beams.push({ p, origin: camP, dir: _fwd.clone(), isLocal: true });
+        b.origin.copy(camP);
+        b.dir.copy(_fwd);
+        b.isLocal = true;
       } else {
         const cp = Math.cos(p.pitch || 0);
-        const d = new V3(-Math.sin(p.yaw || 0) * cp, Math.sin(p.pitch || 0), -Math.cos(p.yaw || 0) * cp).normalize();
-        const o = new V3(p.pos.x, (p.pos.y || 0) + 1.62 - (p.crouch || 0) * 0.67, p.pos.z);
-        beams.push({ p, origin: o, dir: d, isLocal: false });
+        b.dir.set(-Math.sin(p.yaw || 0) * cp, Math.sin(p.pitch || 0), -Math.cos(p.yaw || 0) * cp).normalize();
+        b.origin.set(p.pos.x, (p.pos.y || 0) + 1.62 - (p.crouch || 0) * 0.67, p.pos.z);
+        b.isLocal = false;
       }
     }
 
@@ -364,7 +376,7 @@
       let anyLightNear = false;
       if (!(LO.admin && LO.admin.noMoths)) {
         _chest.copy(m.g.position); _chest.y += 1.7;
-        for (let bi = 0; bi < beams.length; bi++) {
+        for (let bi = 0; bi < beamCount; bi++) {
           const b = beams[bi];
           _to.copy(_chest).sub(b.origin);
           const d2 = _to.lengthSq();
@@ -488,6 +500,31 @@
   };
 
   Moths.prototype.dispose = function () {
-    this.scene.remove(this.root);
+    if (this.root && this.root.parent) this.root.parent.remove(this.root);
+    const seenGeo = new Set();
+    if (this._kit) {
+      for (const k in this._kit) {
+        const g = this._kit[k];
+        if (g && g.dispose && !seenGeo.has(g)) { seenGeo.add(g); g.dispose(); }
+      }
+    }
+    if (this.root) {
+      this.root.traverse(o => {
+        if (o.geometry && o.geometry.dispose && !seenGeo.has(o.geometry)) {
+          seenGeo.add(o.geometry);
+          o.geometry.dispose();
+        }
+      });
+    }
+    if (this.mats) {
+      for (const k in this.mats) {
+        const m = this.mats[k];
+        if (!m) continue;
+        if (m.map && !(m.map.userData && m.map.userData._cachedTex) && m.map.dispose) m.map.dispose();
+        if (m.dispose) m.dispose();
+      }
+    }
+    this.moths = [];
+    if (this._beams) this._beams.length = 0;
   };
 })();

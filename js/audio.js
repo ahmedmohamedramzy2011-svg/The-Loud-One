@@ -619,9 +619,9 @@
         .forEach(g => { if (g && g.gain) { g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(0, t); } });
       if (breath && breath.src) { try { breath.src.stop(); } catch (e) {} breath = null; }
       if (houndSniffState) { try { houndSniffState.src.stop(); } catch (e) {} houndSniffState = null; }
-      if (mimicHoleState) {
-        try { mimicHoleState.o1.stop(); mimicHoleState.o2.stop(); mimicHoleState.n.stop(); } catch (e) {}
-        mimicHoleState = null;
+      if (mimicPullState) {
+        try { mimicPullState.o1.stop(); mimicPullState.o2.stop(); mimicPullState.n.stop(); } catch (e) {}
+        mimicPullState = null;
       }
     } else if (worldBus && !A.still) {
       worldBus.gain.cancelScheduledValues(t); worldBus.gain.setTargetAtTime(1, t, 0.3);
@@ -637,7 +637,7 @@
       A.stopVoices();
       A.setBreathing(0);
       A.setTrailhoundSniff && A.setTrailhoundSniff(false);
-      A.setMimicBlackhole && A.setMimicBlackhole(false);
+      A.setMimicPull && A.setMimicPull(false);
     }
     applyVolumes();
   };
@@ -676,6 +676,7 @@
 
   // ---------- 3D audio ----------
   let subCamPos = { x: 0, y: 1.6, z: 0 }, subCamRight = { x: 1, z: 0 };
+  const _lastListener = { px: 1e9, py: 1e9, pz: 1e9, fx: 0, fy: 0, fz: 0, ux: 0, uy: 1, uz: 0, t: -1 };
   A.setListener = function (pos, fwd, up) {
     subCamPos = { x: pos.x, y: pos.y, z: pos.z };
     const rx = fwd.y * up.z - fwd.z * up.y;
@@ -683,7 +684,19 @@
     const rl = Math.hypot(rx, rz) || 1;
     subCamRight = { x: rx / rl, z: rz / rl };
     if (!ctx) return;
-    const L = ctx.listener, t = ctx.currentTime;
+    const t = ctx.currentTime;
+    const ll = _lastListener;
+    if (ll.t >= 0 && (t - ll.t) < 0.06 &&
+        Math.abs(pos.x - ll.px) <= 0.002 && Math.abs(pos.y - ll.py) <= 0.002 && Math.abs(pos.z - ll.pz) <= 0.002 &&
+        Math.abs(fwd.x - ll.fx) <= 0.002 && Math.abs(fwd.y - ll.fy) <= 0.002 && Math.abs(fwd.z - ll.fz) <= 0.002 &&
+        Math.abs(up.x - ll.ux) <= 0.002 && Math.abs(up.y - ll.uy) <= 0.002 && Math.abs(up.z - ll.uz) <= 0.002) {
+      return;
+    }
+    ll.px = pos.x; ll.py = pos.y; ll.pz = pos.z;
+    ll.fx = fwd.x; ll.fy = fwd.y; ll.fz = fwd.z;
+    ll.ux = up.x; ll.uy = up.y; ll.uz = up.z;
+    ll.t = t;
+    const L = ctx.listener;
     if (L.positionX) {
       L.positionX.setTargetAtTime(pos.x, t, 0.02); L.positionY.setTargetAtTime(pos.y, t, 0.02); L.positionZ.setTargetAtTime(pos.z, t, 0.02);
       L.forwardX.setTargetAtTime(fwd.x, t, 0.02); L.forwardY.setTargetAtTime(fwd.y, t, 0.02); L.forwardZ.setTargetAtTime(fwd.z, t, 0.02);
@@ -2844,21 +2857,21 @@
     brush.connect(lpf); lpf.connect(bg); bg.connect(dest); brush.start(t + 0.1); brush.stop(t + 0.68);
   };
 
-  let mimicHoleState = null;
-  A.setMimicBlackhole = function (active, pos, enrageFrac) {
+  let mimicPullState = null;
+  A.setMimicPull = function (active, pos, enrageFrac) {
     if (!ctx) return;
     const t = ctx.currentTime;
     const on = !!(active && !A.still && !A.worldMuted && pos);
     if (!on) {
-      if (mimicHoleState) {
-        const mh = mimicHoleState;
-        mimicHoleState = null;
+      if (mimicPullState) {
+        const mh = mimicPullState;
+        mimicPullState = null;
         try { mh.g.gain.setTargetAtTime(0.0001, t, 0.08); } catch (e) {}
         setTimeout(() => { try { mh.o1.stop(); mh.o2.stop(); mh.n.stop(); } catch (e) {} }, 250);
       }
       return;
     }
-    if (!mimicHoleState) {
+    if (!mimicPullState) {
       const o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.value = 46;
       const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = 92.5;
       const n = noiseSrc(true, true);
@@ -2867,13 +2880,13 @@
       o1.connect(g); o2.connect(lp); lp.connect(g); n.connect(lp);
       g.connect(worldBus);
       o1.start(t); o2.start(t); n.start(t);
-      mimicHoleState = { o1, o2, n, lp, g };
+      mimicPullState = { o1, o2, n, lp, g };
     }
     const e = Math.max(0, Math.min(1, enrageFrac || 0));
-    mimicHoleState.o1.frequency.setTargetAtTime(42 + e * 38, t, 0.1);
-    mimicHoleState.o2.frequency.setTargetAtTime(84 + e * 115, t, 0.1);
-    mimicHoleState.lp.frequency.setTargetAtTime(220 + e * 900, t, 0.1);
-    mimicHoleState.g.gain.setTargetAtTime(0.18 + e * 0.28, t, 0.08);
+    mimicPullState.o1.frequency.setTargetAtTime(42 + e * 38, t, 0.1);
+    mimicPullState.o2.frequency.setTargetAtTime(84 + e * 115, t, 0.1);
+    mimicPullState.lp.frequency.setTargetAtTime(220 + e * 900, t, 0.1);
+    mimicPullState.g.gain.setTargetAtTime(0.18 + e * 0.28, t, 0.08);
   };
 
   A.mimicFlickerHit = function (pos, prog) {

@@ -82,10 +82,10 @@
       'Bolts away into the forest if Siren Head gets close',
     ] },
     mimic: { name: 'THE MIMIC', label: 'PHENOMENON-255', tips: [
-      'Pale, blank-faced stalker lurking just past visibility',
+      'Legless shrouded figure hovering just above the ground',
       'Fakes bootsteps, flashlight clicks & teammate voices',
-      'Never sprint blindly toward unverified voices in fog',
-      'Shine your beam and stare straight at it to banish it',
+      'Forces your gaze toward it — rapidly flicker [F] to dispel',
+      'Staring at it too long (light on or off) snaps your neck',
     ] },
     timber: { name: 'THE TIMBER MIMIC', label: 'FALSE PINE', tips: [
       'Dormant conifer in the outer woods outside the fence',
@@ -432,18 +432,18 @@
     },
     mimic(g, w, h) {
       const cx = w * 0.5;
-      ellipse(g, cx + 10, h * 0.25, 36, 48, 3);
-      ellipse(g, cx + 2, h * 0.23, 4, 4, 2);
-      ellipse(g, cx + 24, h * 0.24, 4, 4, 2);
-      pencil(g, [[cx - 26, h * 0.36], [cx + 28, h * 0.36], [cx + 42, h * 0.90], [cx - 42, h * 0.90]], 3, 3, true);
-      pencil(g, [[cx - 26, h * 0.38], [cx - 66, h * 0.68], [cx - 72, h * 0.86]], 3);
-      pencil(g, [[cx + 28, h * 0.38], [cx + 68, h * 0.68], [cx + 76, h * 0.88]], 3);
-      hatch(g, cx - 26, h * 0.42, cx + 26, h * 0.82, 42, 1.3);
-      // blackhole pull vortex rings around chest/head
-      ellipse(g, cx + 2, h * 0.48, 64, 24, 2);
-      ellipse(g, cx + 2, h * 0.48, 86, 36, 2);
+      // Floating legless figure hovering noticeably above the ground line
+      ellipse(g, cx + 10, h * 0.21, 34, 45, 3);
+      ellipse(g, cx + 2, h * 0.19, 4, 4, 2);
+      ellipse(g, cx + 23, h * 0.20, 4, 4, 2);
+      pencil(g, [[cx - 24, h * 0.32], [cx + 26, h * 0.32], [cx + 36, h * 0.68], [cx + 16, h * 0.74], [cx, h * 0.68], [cx - 16, h * 0.74], [cx - 36, h * 0.68]], 3, 3, true);
+      pencil(g, [[cx - 24, h * 0.34], [cx - 60, h * 0.60], [cx - 66, h * 0.74]], 3);
+      pencil(g, [[cx + 26, h * 0.34], [cx + 62, h * 0.60], [cx + 70, h * 0.76]], 3);
+      hatch(g, cx - 24, h * 0.37, cx + 24, h * 0.68, 38, 1.3);
+      // Ground shadow / empty air gap under tattered hem
+      pencil(g, [[cx - 56, h * 0.89], [cx + 56, h * 0.89]], 2, 1.5);
       for (let i = 0; i < 3; i++) {
-        pencil(g, [[cx - 52 - i * 14, h * 0.20], [cx - 60 - i * 14, h * 0.25], [cx - 52 - i * 14, h * 0.30]], 2, 1.5);
+        pencil(g, [[cx - 52 - i * 14, h * 0.17], [cx - 60 - i * 14, h * 0.22], [cx - 52 - i * 14, h * 0.27]], 2, 1.5);
       }
     },
     timber(g, w, h) {
@@ -879,21 +879,35 @@
     mimic(g, W, H, T) {
       const flickerOn = T >= 1.4 && ((T * 8) | 0) % 2 === 0;
       const dispelled = T >= 4.2;
+      const floatY = Math.sin(T * 3.0) * 2.5;
       g.fillStyle = '#111417'; g.fillRect(0, 0, W, H);
+      g.fillStyle = '#1a1e22'; g.fillRect(0, H * 0.78, W, H * 0.22);
       if (flickerOn && !dispelled) {
         g.fillStyle = 'rgba(255,245,195,0.28)';
-        g.beginPath(); g.moveTo(W * 0.18, H * 0.62); g.lineTo(W * 0.82, H * 0.30); g.lineTo(W * 0.82, H * 0.82); g.fill();
+        g.beginPath(); g.moveTo(W * 0.18, H * 0.62); g.lineTo(W * 0.82, H * 0.28); g.lineTo(W * 0.82, H * 0.74); g.fill();
       }
-      fig(g, W * 0.18, H * 0.72, 1);
+      fig(g, W * 0.18, H * 0.78, 1);
       if (!dispelled) {
-        g.strokeStyle = 'rgba(130,70,180,0.65)'; g.lineWidth = 2;
-        g.beginPath(); g.ellipse(W * 0.74, H * 0.54, 24, 10, 0.2, 0, Math.PI * 2); g.stroke();
+        if (!flickerOn) {
+          g.strokeStyle = 'rgba(210,220,235,0.34)'; g.lineWidth = 1.4;
+          g.setLineDash([4, 4]);
+          g.beginPath(); g.moveTo(W * 0.22, H * 0.56); g.lineTo(W * 0.72, H * 0.38 + floatY); g.stroke();
+          g.setLineDash([]);
+        }
         g.fillStyle = '#9aa0a6';
-        g.beginPath(); g.ellipse(W * 0.74, H * 0.48, 9, 13, 0.2, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(W * 0.74, H * 0.38 + floatY, 8.5, 12, 0.2, 0, Math.PI * 2); g.fill();
         g.fillStyle = '#181a1e';
-        g.fillRect(W * 0.70, H * 0.54, 16, 40);
+        g.beginPath();
+        g.moveTo(W * 0.70, H * 0.44 + floatY);
+        g.lineTo(W * 0.78, H * 0.44 + floatY);
+        g.lineTo(W * 0.80, H * 0.66 + floatY);
+        g.lineTo(W * 0.76, H * 0.63 + floatY);
+        g.lineTo(W * 0.74, H * 0.67 + floatY);
+        g.lineTo(W * 0.71, H * 0.63 + floatY);
+        g.lineTo(W * 0.68, H * 0.66 + floatY);
+        g.closePath(); g.fill();
       }
-      caption(g, W, H, dispelled ? 'DISPELLED!' : T >= 1.4 ? 'FLICKER FLASHLIGHT [F] ON/OFF' : 'GRAVITY PULL — DO NOT STARE');
+      caption(g, W, H, dispelled ? 'DISPELLED!' : T >= 1.4 ? 'FLICKER FLASHLIGHT [F] ON/OFF' : 'FORCED GAZE — DO NOT STARE');
     },
     timber(g, W, H, T) {
       g.fillStyle = '#0e130f'; g.fillRect(0, H * 0.74, W, H);

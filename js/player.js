@@ -5,6 +5,7 @@
 (function () {
   const V3 = THREE.Vector3;
   const RADIUS = 0.35;
+  const _throwDir = new V3();
 
   // noise radii in metres: how far away Siren Head can hear each thing
   const NOISE = {
@@ -153,6 +154,9 @@
     this.ladderStepDist = 0;
     this.onZipline = null;
     this.ziplineCooldown = 0;
+    this._promptScanT = 0;
+    this._lastPX = 1e9; this._lastPY = 1e9; this._lastPZ = 1e9; this._lastPYaw = 1e9;
+    this._lastPHidden = null; this._lastPMap = null; this._lastPLad = null; this._lastPZip = null;
     if (this.world && this.world.cellTower && this.world.cellTower.zipline && this.world.cellTower.zipline.setTrolleyFrac) {
       this.world.cellTower.zipline.setTrolleyFrac(0);
     }
@@ -236,8 +240,9 @@
   };
 
   Player.prototype.bindInput = function () {
+    if (this._boundHandlers) return;
     const self = this;
-    window.addEventListener('keydown', e => {
+    const onKeyDown = e => {
       const ae = document.activeElement;
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
       self.keys[e.code] = true;
@@ -251,16 +256,16 @@
         if (!e.repeat && (!LO.ver || LO.ver().townMap)) self.toggleMap();
       }
       if (e.code === 'Space') e.preventDefault();
-    });
-    window.addEventListener('keyup', e => { self.keys[e.code] = false; });
-    document.addEventListener('mousemove', e => {
+    };
+    const onKeyUp = e => { self.keys[e.code] = false; };
+    const onMouseMove = e => {
       if (!self.enabled || document.pointerLockElement == null) return;
       const s = 0.0022 * LO.settings.sensitivity * (self.cameraUp ? 0.6 : 1);
       self.yaw -= e.movementX * s;
       self.pitch -= e.movementY * s * (LO.settings.invertY ? -1 : 1);
       self.pitch = Math.max(-1.45, Math.min(1.45, self.pitch));
-    });
-    document.addEventListener('mousedown', e => {
+    };
+    const onMouseDown = e => {
       if (!self.enabled || document.pointerLockElement == null) return;
       if (e.button === 2 && !self.mapOpen) self.cameraUp = true;
       if (e.button === 0) {
@@ -268,9 +273,48 @@
         if (self.cameraUp) self.takePhoto();
         else self.hint && self.hint('Raise your camera first — hold RIGHT MOUSE or press Q' + (LO.isTouch ? ' (tap CAMERA)' : ''));
       }
-    });
-    document.addEventListener('mouseup', e => { if (e.button === 2) self.cameraUp = false; });
-    document.addEventListener('contextmenu', e => e.preventDefault());
+    };
+    const onMouseUp = e => { if (e.button === 2) self.cameraUp = false; };
+    const onContextMenu = e => e.preventDefault();
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    document.addEventListener('mousemove', onMouseMove);
+    document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('mouseup', onMouseUp);
+    document.addEventListener('contextmenu', onContextMenu);
+    this._boundHandlers = { onKeyDown, onKeyUp, onMouseMove, onMouseDown, onMouseUp, onContextMenu };
+  };
+
+  Player.prototype.dispose = function () {
+    const h = this._boundHandlers;
+    if (h) {
+      window.removeEventListener('keydown', h.onKeyDown);
+      window.removeEventListener('keyup', h.onKeyUp);
+      document.removeEventListener('mousemove', h.onMouseMove);
+      document.removeEventListener('mousedown', h.onMouseDown);
+      document.removeEventListener('mouseup', h.onMouseUp);
+      document.removeEventListener('contextmenu', h.onContextMenu);
+      this._boundHandlers = null;
+    }
+    if (this.flash && this.flash.shadow && this.flash.shadow.map) {
+      this.flash.shadow.map.dispose();
+      this.flash.shadow.map = null;
+    }
+    if (this.projectiles) {
+      for (let i = 0; i < this.projectiles.length; i++) {
+        const m = this.projectiles[i] && this.projectiles[i].mesh;
+        if (m && m.parent) m.parent.remove(m);
+      }
+      this.projectiles.length = 0;
+    }
+    if (this.camera) {
+      if (this.flash && this.flash.parent === this.camera) this.camera.remove(this.flash);
+      if (this.flashTarget && this.flashTarget.parent === this.camera) this.camera.remove(this.flashTarget);
+      if (this.burst && this.burst.parent === this.camera) this.camera.remove(this.burst);
+      if (this.camera.parent) this.camera.parent.remove(this.camera);
+    }
+    this.world = null;
+    this.scene = null;
   };
 
   // inside a hiding spot the flashlight is a last resort against the Tenant:
@@ -729,34 +773,52 @@
     this.updateRocks(dt);
 
     // ---------- interaction prompt ----------
-    this.prompt = '';
-    if (this.hidden) this.prompt = '<kbd>E</kbd>Leave hiding spot';
-    else if (this.onZipline) this.prompt = '';
-    else if (this.onLadder) {
+    this._promptScanT = (this._promptScanT || 0) - dt;
+    if (this.hidden) {
+      this.prompt = '<kbd>E</kbd>Leave hiding spot';
+      this._promptScanT = 0;
+    } else if (this.onZipline) {
+      this.prompt = '';
+      this._promptScanT = 0;
+    } else if (this.onLadder) {
       const lad = this.onLadder;
       if (this.pos.y >= lad.topY - 1.2 || this.pos.y <= lad.bottomY + 1.2) this.prompt = '<kbd>W</kbd>/<kbd>S</kbd>Climb · <kbd>E</kbd>Step off';
       else this.prompt = '<kbd>W</kbd>/<kbd>S</kbd>Climb Ladder';
-    } else if (!this.mapOpen) {
-      const evCar = this.nearestEvacCar();
-      const tc = this.nearestTowerConsole();
-      const zip = this.nearestZipline();
-      const pickZipFirst = !!(zip && (!tc || Math.hypot(zip.mountPos.x - this.pos.x, zip.mountPos.z - this.pos.z) < Math.hypot(tc.consolePos.x - this.pos.x, tc.consolePos.z - this.pos.z)));
-      const gen = this.nearestGenerator();
-      const fc = this.nearestFuelCan();
-      const sr = this.nearestSheriffRadio();
-      const wm = this.nearestWallMap();
-      const lad = this.nearestLadder();
-      const sp = this.nearestHideSpot();
-      if (evCar) this.prompt = '<kbd>E</kbd>Evacuate in Patrol Car';
-      else if (pickZipFirst) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
-      else if (tc) this.prompt = this.getTowerPrompt ? this.getTowerPrompt() : '<kbd>E</kbd>Cell Tower Uplink';
-      else if (zip) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
-      else if (gen) this.prompt = gen.active ? 'Generator Online (Powering Grid)' : (this.fuelCans > 0 ? `<kbd>E</kbd>Fuel & Start Generator (${this.fuelCans}/3 Cans)` : 'Generator Offline — Need Fuel Can');
-      else if (fc) this.prompt = this.fuelCans >= 3 ? 'Fuel Capacity Full (3/3 Cans)' : '<kbd>E</kbd>Take Fuel Can';
-      else if (wm) this.prompt = '<kbd>E</kbd>Take Town Map';
-      else if (lad) this.prompt = '<kbd>E</kbd>Climb Cell Tower Ladder';
-      else if (sr) this.prompt = sr.interactCount > 0 ? `<kbd>E</kbd>Do Not Pick Up (${sr.interactCount}/3)` : '<kbd>E</kbd>Inspect Dispatch Radio';
-      else if (sp) this.prompt = sp._occupiedBy ? 'Someone is hiding inside...' : (sp.lockedUntil > performance.now() / 1000 ? 'Something is moving inside...' : `<kbd>E</kbd>Hide in ${sp.type}`);
+      this._promptScanT = 0;
+    } else if (this.mapOpen) {
+      this.prompt = '';
+      this._promptScanT = 0;
+    } else {
+      const movedOrTurned = Math.abs(this.pos.x - this._lastPX) + Math.abs(this.pos.z - this._lastPZ) + Math.abs(this.pos.y - this._lastPY) >= 0.14 ||
+        Math.abs(this.yaw - this._lastPYaw) >= 0.08 ||
+        this.hidden !== this._lastPHidden || this.mapOpen !== this._lastPMap ||
+        this.onLadder !== this._lastPLad || this.onZipline !== this._lastPZip;
+      if (this._promptScanT <= 0 || movedOrTurned) {
+        this._promptScanT = 0.08;
+        this._lastPX = this.pos.x; this._lastPY = this.pos.y; this._lastPZ = this.pos.z; this._lastPYaw = this.yaw;
+        this._lastPHidden = this.hidden; this._lastPMap = this.mapOpen; this._lastPLad = this.onLadder; this._lastPZip = this.onZipline;
+        this.prompt = '';
+        const evCar = this.nearestEvacCar();
+        const tc = this.nearestTowerConsole();
+        const zip = this.nearestZipline();
+        const pickZipFirst = !!(zip && (!tc || Math.hypot(zip.mountPos.x - this.pos.x, zip.mountPos.z - this.pos.z) < Math.hypot(tc.consolePos.x - this.pos.x, tc.consolePos.z - this.pos.z)));
+        const gen = this.nearestGenerator();
+        const fc = this.nearestFuelCan();
+        const sr = this.nearestSheriffRadio();
+        const wm = this.nearestWallMap();
+        const lad = this.nearestLadder();
+        const sp = this.nearestHideSpot();
+        if (evCar) this.prompt = '<kbd>E</kbd>Evacuate in Patrol Car';
+        else if (pickZipFirst) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
+        else if (tc) this.prompt = this.getTowerPrompt ? this.getTowerPrompt() : '<kbd>E</kbd>Cell Tower Uplink';
+        else if (zip) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
+        else if (gen) this.prompt = gen.active ? 'Generator Online (Powering Grid)' : (this.fuelCans > 0 ? `<kbd>E</kbd>Fuel & Start Generator (${this.fuelCans}/3 Cans)` : 'Generator Offline — Need Fuel Can');
+        else if (fc) this.prompt = this.fuelCans >= 3 ? 'Fuel Capacity Full (3/3 Cans)' : '<kbd>E</kbd>Take Fuel Can';
+        else if (wm) this.prompt = '<kbd>E</kbd>Take Town Map';
+        else if (lad) this.prompt = '<kbd>E</kbd>Climb Cell Tower Ladder';
+        else if (sr) this.prompt = sr.interactCount > 0 ? `<kbd>E</kbd>Do Not Pick Up (${sr.interactCount}/3)` : '<kbd>E</kbd>Inspect Dispatch Radio';
+        else if (sp) this.prompt = sp._occupiedBy ? 'Someone is hiding inside...' : (sp.lockedUntil > performance.now() / 1000 ? 'Something is moving inside...' : `<kbd>E</kbd>Hide in ${sp.type}`);
+      }
     }
 
     // ---------- camera zoom & viewfinder ----------
@@ -843,9 +905,12 @@
       for (let i = 0; i < list.length; i++) {
         const o = list[i];
         if (Math.abs(py - o.y) >= 3.2) continue;
-        const d = Math.hypot(this.pos.x - o.x, this.pos.z - o.z);
-        if (d < o.radius) {
-          const p = Math.pow(1 - d / o.radius, 1.35) * (o.strength || 1);
+        const dx = this.pos.x - o.x, dz = this.pos.z - o.z;
+        const d2 = dx * dx + dz * dz;
+        const r = o.radius;
+        if (d2 < r * r) {
+          const d = Math.sqrt(d2);
+          const p = Math.pow(1 - d / r, 1.35) * (o.strength || 1);
           if (p > envProx) envProx = p;
         }
       }
@@ -1003,12 +1068,12 @@
     const infRocks = !!(LO.admin && LO.admin.infRocks);
     if (!infRocks && this.rocks <= 0) { this.hint && this.hint('No rocks. Look for them on the ground.'); return; }
     if (!infRocks) this.rocks--;
-    const dir = new V3();
+    const dir = _throwDir;
     this.camera.getWorldDirection(dir);
     const mesh = new THREE.Mesh(rockGeo, rockMat);
     mesh.position.copy(this.camera.position).addScaledVector(dir, 0.6);
     this.scene.add(mesh);
-    const vel = dir.multiplyScalar(17); vel.y += 4.5;
+    const vel = dir.clone().multiplyScalar(17); vel.y += 4.5;
     this.projectiles.push({ mesh, vel, spin: new V3(Math.random() * 9, Math.random() * 9, 0) });
     this.onRockThrow && this.onRockThrow(mesh.position, vel);
     this.spike = Math.max(this.spike, 3);   // the throw itself is quiet
@@ -1057,7 +1122,7 @@
 
   const _fwdTmp = new V3();
   Player.prototype.nearestHideSpot = function () {
-    let best = null, bd = 1.7;
+    let best = null, bd2 = 1.7 * 1.7;
     _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const list = this.world.hideSpots;
     for (let i = 0; i < list.length; i++) {
@@ -1065,11 +1130,11 @@
       if (s.disabled) continue;
       if (Math.abs((s.baseY || 0) - this.pos.y) > 1.5) continue;
       const dx = s.interact.x - this.pos.x, dz = s.interact.z - this.pos.z;
-      const d = Math.hypot(dx, dz);
-      if (d >= bd) continue;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= bd2) continue;
       const tx = s.pos.x - this.pos.x, tz = s.pos.z - this.pos.z;
       const facing = (tx * _fwdTmp.x + tz * _fwdTmp.z) / (Math.hypot(tx, tz) || 1);
-      if (facing > 0.3) { bd = d; best = s; }
+      if (facing > 0.3) { bd2 = d2; best = s; }
     }
     return best;
   };
@@ -1080,8 +1145,9 @@
     if (!wm || wm.disabled || wm.taken || this.hidden) return null;
     if (Math.abs((wm.baseY !== undefined ? wm.baseY : 0.14) - this.pos.y) > 1.7) return null;
     const dx = wm.pos.x - this.pos.x, dz = wm.pos.z - this.pos.z;
-    const d = Math.hypot(dx, dz);
-    if (d > 3.1) return null;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 3.1 * 3.1) return null;
+    const d = Math.sqrt(d2);
     _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
     return facing > 0.35 ? wm : null;
@@ -1093,8 +1159,9 @@
     if (!sr || sr.used || sr.playing || this.hidden) return null;
     if (Math.abs((sr.baseY !== undefined ? sr.baseY : 0.14) - this.pos.y) > 1.8) return null;
     const dx = sr.pos.x - this.pos.x, dz = sr.pos.z - this.pos.z;
-    const d = Math.hypot(dx, dz);
-    if (d > 2.65) return null;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 2.65 * 2.65) return null;
+    const d = Math.sqrt(d2);
     _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
     return facing > 0.32 ? sr : null;
@@ -1110,8 +1177,10 @@
       const cz = l.climbZ !== undefined ? l.climbZ : l.z;
       const tx = l.topX !== undefined ? l.topX : l.x;
       const tz = l.topZ !== undefined ? l.topZ : (l.z + 0.9);
-      const atBot = Math.abs(this.pos.y - l.bottomY) < 1.5 && Math.hypot(this.pos.x - cx, this.pos.z - cz) <= l.radius;
-      const atTop = Math.abs(this.pos.y - l.topY) < 1.5 && Math.hypot(this.pos.x - tx, this.pos.z - tz) <= l.radius + 0.35;
+      const rBot = l.radius;
+      const rTop = rBot + 0.35;
+      const atBot = Math.abs(this.pos.y - l.bottomY) < 1.5 && ((this.pos.x - cx) * (this.pos.x - cx) + (this.pos.z - cz) * (this.pos.z - cz)) <= rBot * rBot;
+      const atTop = Math.abs(this.pos.y - l.topY) < 1.5 && ((this.pos.x - tx) * (this.pos.x - tx) + (this.pos.z - tz) * (this.pos.z - tz)) <= rTop * rTop;
       if (atBot || atTop) return l;
     }
     return null;
@@ -1152,16 +1221,17 @@
   Player.prototype.nearestFuelCan = function () {
     const cans = this.world && this.world.fuelCans;
     if (!cans || this.hidden || this.onLadder) return null;
-    let best = null, bestD = 2.4;
+    let best = null, bestD2 = 2.4 * 2.4;
     _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     for (let i = 0; i < cans.length; i++) {
       const c = cans[i];
       if (c.taken || Math.abs((c.baseY || 0) - this.pos.y) > 1.8) continue;
       const dx = c.pos.x - this.pos.x, dz = c.pos.z - this.pos.z;
-      const d = Math.hypot(dx, dz);
-      if (d > bestD) continue;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > bestD2) continue;
+      const d = Math.sqrt(d2);
       const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
-      if (d < 1.35 || facing > 0.2) { bestD = d; best = c; }
+      if (d < 1.35 || facing > 0.2) { bestD2 = d2; best = c; }
     }
     return best;
   };
@@ -1169,16 +1239,17 @@
   Player.prototype.nearestGenerator = function () {
     const gens = this.world && this.world.generators;
     if (!gens || this.hidden || this.onLadder) return null;
-    let best = null, bestD = 2.9;
+    let best = null, bestD2 = 2.9 * 2.9;
     _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     for (let i = 0; i < gens.length; i++) {
       const g = gens[i];
       if (Math.abs(this.pos.y) > 2.0) continue;
       const dx = g.pos.x - this.pos.x, dz = g.pos.z - this.pos.z;
-      const d = Math.hypot(dx, dz);
-      if (d > bestD) continue;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > bestD2) continue;
+      const d = Math.sqrt(d2);
       const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
-      if (d < 1.75 || facing > 0.15) { bestD = d; best = g; }
+      if (d < 1.75 || facing > 0.15) { bestD2 = d2; best = g; }
     }
     return best;
   };
@@ -1188,7 +1259,7 @@
     if (!ct || this.hidden || this.onLadder || this.onZipline) return null;
     if (Math.abs(this.pos.y - ct.deckY) > 1.7) return null;
     const dx = ct.consolePos.x - this.pos.x, dz = ct.consolePos.z - this.pos.z;
-    return Math.hypot(dx, dz) <= 2.45 ? ct : null;
+    return (dx * dx + dz * dz) <= 2.45 * 2.45 ? ct : null;
   };
 
   Player.prototype.nearestZipline = function () {
@@ -1197,7 +1268,8 @@
     if (!zip || this.hidden || this.onLadder || this.onZipline || (this.ziplineCooldown || 0) > 0) return null;
     if (Math.abs(this.pos.y - ct.deckY) > 1.8) return null;
     const dx = zip.mountPos.x - this.pos.x, dz = zip.mountPos.z - this.pos.z;
-    return Math.hypot(dx, dz) <= (zip.interactRadius || 2.55) ? zip : null;
+    const r = zip.interactRadius || 2.55;
+    return (dx * dx + dz * dz) <= r * r ? zip : null;
   };
 
   Player.prototype.mountZipline = function (zip) {
@@ -1241,7 +1313,7 @@
     const ec = this.world && this.world.evacCar;
     if (!ec || !ec.active || this.hidden || this.onLadder || this.pos.y > 2.2) return null;
     const dx = ec.pos.x - this.pos.x, dz = ec.pos.z - this.pos.z;
-    return Math.hypot(dx, dz) <= 4.3 ? ec : null;
+    return (dx * dx + dz * dz) <= 4.3 * 4.3 ? ec : null;
   };
 
   Player.prototype.toggleMap = function (force) {
@@ -1310,6 +1382,7 @@
 
   Player.prototype.interact = function () {
     if (this.hideAnim || this.onZipline) return;
+    this._promptScanT = 0;
     if (this.mapOpen) {
       this.mapOpen = false;
       LO.audio.click(false);

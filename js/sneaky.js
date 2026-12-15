@@ -27,8 +27,9 @@
     const R = this.root;
     // nothing but two glowing eyes and a far too wide smile, floating in the dark
     const glow = new THREE.MeshBasicMaterial({ color: 0xfff6c8 });
+    const eyeGeo = new THREE.SphereGeometry(0.045, 10, 8);
     this.eyes = [-1, 1].map(s => {
-      const e = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), glow);
+      const e = new THREE.Mesh(eyeGeo, glow);
       e.scale.set(1.5, 0.7, 0.5); e.position.set(s * 0.1, 2.03, 0.235); R.add(e);
       return e;
     });
@@ -37,9 +38,11 @@
       new THREE.MeshBasicMaterial({ color: 0xf2ecd8 }));
     smile.rotation.z = Math.PI + Math.PI * 0.025; smile.position.set(0, 1.93, 0.215); smile.scale.set(1.25, 0.75, 1);
     R.add(smile);
+    const toothGeo = new THREE.ConeGeometry(0.011, 0.045, 4);
+    const toothMat = new THREE.MeshBasicMaterial({ color: 0xf5f0de });
     for (let i = 0; i < 14; i++) {
       const a = Math.PI + Math.PI * 0.08 + i / 13 * Math.PI * 0.84;
-      const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.011, 0.045, 4), new THREE.MeshBasicMaterial({ color: 0xf5f0de }));
+      const tooth = new THREE.Mesh(toothGeo, toothMat);
       tooth.position.set(Math.cos(a) * 0.19 * 1.25, 1.93 + Math.sin(a) * 0.19 * 0.75 + 0.02, 0.24);
       tooth.rotation.z = Math.PI;
       R.add(tooth);
@@ -242,5 +245,24 @@
       LO.ambush.gapUntil = LO.ambush.now + 10 + Math.random() * 10;
     }
     this.timer = nextTime();
+  };
+
+  Sneaky.prototype.dispose = function () {
+    if (this.breath) { try { this.breath.stop(); } catch (e) {} this.breath = null; }
+    if (this.root && this.root.parent) this.root.parent.remove(this.root);
+    const seenGeo = new Set(), seenMat = new Set();
+    if (this.root) {
+      this.root.traverse(o => {
+        if (o.geometry && o.geometry.dispose && !seenGeo.has(o.geometry)) { seenGeo.add(o.geometry); o.geometry.dispose(); }
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (let i = 0; i < mats.length; i++) {
+            const m = mats[i];
+            if (m && m.dispose && !seenMat.has(m)) { seenMat.add(m); m.dispose(); }
+          }
+        }
+      });
+    }
+    this.eyes = [];
   };
 })();

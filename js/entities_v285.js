@@ -12,6 +12,24 @@ window.LO = window.LO || {};
 (function () {
   const V3 = THREE.Vector3;
 
+  const _crowPose = {
+    fold: 1, flap: 0, wristLag: 0, tailFan: 0.12, legTuck: 0,
+    bodyPitch: undefined, bodyRoll: 0, headPitch: undefined, headYaw: 0, headRoll: 0,
+  };
+  function _setCrowPose(fold, flap, wristLag, tailFan, legTuck, bodyPitch, bodyRoll, headPitch, headYaw, headRoll) {
+    _crowPose.fold = fold;
+    _crowPose.flap = flap;
+    _crowPose.wristLag = wristLag;
+    _crowPose.tailFan = tailFan;
+    _crowPose.legTuck = legTuck;
+    _crowPose.bodyPitch = bodyPitch;
+    _crowPose.bodyRoll = bodyRoll;
+    _crowPose.headPitch = headPitch;
+    _crowPose.headYaw = headYaw;
+    _crowPose.headRoll = headRoll;
+    return _crowPose;
+  }
+
   function rng32(seed) {
     let a = (seed >>> 0) || 285285285;
     return function () {
@@ -59,9 +77,9 @@ window.LO = window.LO || {};
       amberEye: new THREE.MeshBasicMaterial({ color: 0xffa638 }),
       mimicSkin: M({ color: 0x9aa0a6, roughness: 0.68 }),
       mimicCoat: M({ color: 0x16181c, roughness: 0.95 }),
+      mimicHem: M({ color: 0x0e1013, roughness: 0.98 }),
+      mimicHollow: M({ color: 0x060709, roughness: 0.96 }),
       mimicEye: new THREE.MeshBasicMaterial({ color: 0xdce6f0 }),
-      mimicVoid: new THREE.MeshBasicMaterial({ color: 0x040308, transparent: true, opacity: 0.90 }),
-      mimicRing: new THREE.MeshBasicMaterial({ color: 0x5c2078, transparent: true, opacity: 0.62, side: THREE.DoubleSide }),
       pineBark: M({ color: 0x2f2419, roughness: 0.96 }),
       pineNeedle: M({ color: 0x152518, roughness: 0.94 }),
       timberGlow: new THREE.MeshBasicMaterial({ color: 0xffb347 }),
@@ -157,58 +175,86 @@ window.LO = window.LO || {};
     const g = new THREE.Group();
     g.visible = false;
 
-    const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, 1.55, 7), this.mats.mimicCoat);
-    coat.position.y = 0.92;
-    g.add(coat);
+    // Floating body pivot so the legless figure hovers slightly above ground (~0.48m clearance)
+    const body = new THREE.Group();
+    g.add(body);
+
+    const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.30, 0.92, 8), this.mats.mimicCoat);
+    coat.position.y = 1.06;
+    body.add(coat);
+
+    // Tattered lower coat strips showing open air beneath (no legs)
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.25;
+      const stripH = 0.16 + (i % 2) * 0.08;
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.11, stripH, 0.04), this.mats.mimicHem);
+      strip.position.set(Math.sin(a) * 0.25, 0.60 - stripH * 0.42, Math.cos(a) * 0.25);
+      strip.rotation.y = a;
+      strip.rotation.x = 0.14;
+      body.add(strip);
+    }
+
+    const shoulders = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.14, 0.24), this.mats.mimicCoat);
+    shoulders.position.y = 1.50;
+    body.add(shoulders);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.14, 8, 1, true), this.mats.mimicHem);
+    collar.position.y = 1.59;
+    body.add(collar);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.20, 7), this.mats.mimicSkin);
+    neck.position.set(0, 1.66, 0.01);
+    body.add(neck);
 
     const head = new THREE.Group();
-    head.position.set(0, 1.88, 0);
+    head.position.set(0, 1.85, 0.02);
     head.rotation.z = 0.22;
-    const face = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), this.mats.mimicSkin);
-    face.scale.set(0.84, 1.24, 0.88);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), this.mats.mimicSkin);
+    face.scale.set(0.82, 1.24, 0.88);
     head.add(face);
-    [-0.075, 0.075].forEach(ex => {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), this.mats.mimicEye);
-      eye.position.set(ex, 0.04, 0.185);
+    [-0.072, 0.072].forEach(ex => {
+      const socket = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 6), this.mats.mimicHollow);
+      socket.scale.set(1.0, 1.15, 0.45);
+      socket.position.set(ex, 0.045, 0.162);
+      head.add(socket);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), this.mats.mimicEye);
+      eye.position.set(ex, 0.045, 0.184);
       head.add(eye);
     });
-    g.add(head);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.032, 0.035), this.mats.mimicHollow);
+    mouth.position.set(0, -0.095, 0.172);
+    head.add(mouth);
+    body.add(head);
 
     const arms = [];
-    [-0.28, 0.28].forEach((ax, idx) => {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.10, idx ? 1.05 : 0.92, 0.10), this.mats.mimicCoat);
-      arm.position.set(ax, 1.22, 0.04);
+    [-0.27, 0.27].forEach((ax, idx) => {
+      const arm = new THREE.Group();
+      arm.position.set(ax, 1.50, 0.02);
       arm.rotation.z = idx ? -0.14 : 0.18;
-      g.add(arm);
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.48, 0.095), this.mats.mimicCoat);
+      upper.position.y = -0.24;
+      arm.add(upper);
+      const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.085, idx ? 0.44 : 0.38, 0.085), this.mats.mimicHem);
+      forearm.position.set(0, idx ? -0.66 : -0.63, 0.04);
+      forearm.rotation.x = -0.16;
+      arm.add(forearm);
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.15, 0.045), this.mats.mimicSkin);
+      hand.position.set(0, idx ? -0.92 : -0.86, 0.08);
+      hand.rotation.x = -0.22;
+      arm.add(hand);
+      body.add(arm);
       arms.push(arm);
     });
-
-    const voidGroup = new THREE.Group();
-    voidGroup.position.set(0, 1.48, 0);
-    voidGroup.visible = false;
-    const voidCore = new THREE.Mesh(new THREE.SphereGeometry(0.46, 12, 10), this.mats.mimicVoid);
-    voidGroup.add(voidCore);
-    const voidRings = [];
-    [0.72, 1.05].forEach((r, idx) => {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.042, 6, 20), this.mats.mimicRing);
-      ring.rotation.x = idx ? 1.15 : 0.55;
-      ring.rotation.y = idx ? -0.75 : 0.45;
-      voidGroup.add(ring);
-      voidRings.push(ring);
-    });
-    g.add(voidGroup);
 
     this.root.add(g);
     this.mimic = {
       group: g,
+      body,
       head,
       arms,
-      voidGroup,
-      voidCore,
-      voidRings,
       pos: g.position,
       yaw: 0,
-      state: 'cooldown', // 'cooldown' | 'lurk' | 'blackhole' | 'surge'
+      state: 'cooldown', // 'cooldown' | 'lurk' | 'gaze_lock' | 'surge'
       timer: 44,
       windowLeft: 0,
       decoyCd: 0,
@@ -762,11 +808,11 @@ window.LO = window.LO || {};
       m.flickerCount = 0;
       m.flickerDisrupt = 0;
       m.lastDecoyText = '';
-      if (m.voidGroup) m.voidGroup.visible = false;
+      if (m.body) { m.body.position.set(0, 0, 0); m.body.rotation.set(0, 0, 0); }
       m.group.visible = false;
     }
     LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
-    LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+    LO.audio.setMimicPull && LO.audio.setMimicPull(false);
     (this.timbers || []).forEach(t => {
       t.state = 'dormant';
       t.cooldown = 0;
@@ -823,8 +869,8 @@ window.LO = window.LO || {};
       target = h;
     } else if (cause === 'mimic' && this.mimic) {
       const m = this.mimic;
-      if (m.voidGroup) m.voidGroup.visible = false;
       m.group.visible = true;
+      if (m.body) { m.body.position.set(0, 0.04, 0); m.body.rotation.set(0.06, 0, 0); }
       m.pos.set(camX + dx * 1.9, baseY, camZ + dz * 1.9);
       m.group.rotation.y = faceYaw;
       target = m;
@@ -896,6 +942,7 @@ window.LO = window.LO || {};
       const dist = 1.9 - lunge * 0.98;
       m.pos.set(j.camX + j.dx * dist, j.baseY, j.camZ + j.dz * dist);
       m.group.rotation.y = j.faceYaw + Math.sin(j.t * 28) * 0.06;
+      if (m.body) m.body.position.y = 0.05 + Math.sin(j.t * 14) * 0.03;
       if (m.head) {
         m.head.rotation.z = Math.sin(j.t * 36) * 0.46;
         m.head.rotation.x = -0.1 + Math.sin(j.t * 22) * 0.1;
@@ -931,15 +978,7 @@ window.LO = window.LO || {};
         }
         const fl = Math.sin(j.t * 48 + bi * 1.4) * 0.95;
         const wLag = Math.sin(j.t * 48 + bi * 1.4 - 0.6) * 0.45;
-        this.poseCrow(b, {
-          fold: 0,
-          flap: fl,
-          wristLag: wLag,
-          tailFan: 1.0,
-          legTuck: 1.0,
-          bodyPitch: 0.12,
-          headPitch: -0.05,
-        });
+        this.poseCrow(b, _setCrowPose(0, fl, wLag, 1.0, 1.0, 0.12, 0, -0.05, 0, 0));
       });
       lookX = f.pos.x; lookY = f.pos.y + 0.06; lookZ = f.pos.z;
     }
@@ -982,10 +1021,8 @@ window.LO = window.LO || {};
     if (this.mimic && this.mimic.group) {
       if (on) {
         this.mimic.group.visible = true;
-        if (this.mimic.voidGroup) this.mimic.voidGroup.visible = true;
       } else if (this.mimic.state === 'cooldown') {
         this.mimic.group.visible = false;
-        if (this.mimic.voidGroup) this.mimic.voidGroup.visible = false;
       }
     }
     (this.timbers || []).forEach(t => {
@@ -1011,20 +1048,19 @@ window.LO = window.LO || {};
 
   EntitiesV285.prototype.onPlayerFlashToggle = function (player) {
     const m = this.mimic;
-    if (!m || m.state !== 'blackhole') return false;
+    if (!m || m.state !== 'gaze_lock') return false;
     m.flickerCount = (m.flickerCount || 0) + 1;
     m.flickerDisrupt = 0.22;
     const prog = m.flickerCount / (m.flickerTarget || 6);
     LO.audio.mimicFlickerHit && LO.audio.mimicFlickerHit(m.pos, prog);
     if (m.flickerCount >= (m.flickerTarget || 6)) {
       LO.audio.mimicVanish && LO.audio.mimicVanish(m.pos);
-      LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+      LO.audio.setMimicPull && LO.audio.setMimicPull(false);
       m.state = 'cooldown';
       m.timer = 46 + this._rand() * 14;
       m.gazeTime = 0;
       m.flickerCount = 0;
       m.flickerDisrupt = 0;
-      if (m.voidGroup) m.voidGroup.visible = false;
       m.group.visible = false;
       this.onInvestigate && this.onInvestigate('mimic');
       return true;
@@ -1062,7 +1098,7 @@ window.LO = window.LO || {};
     if (V.v291) {
       const spot = this._pickClearSpot(player.pos, player.yaw, (this._rand() < 0.5 ? 1 : -1) * 0.52, 11.5);
       m.pos.set(spot.x, 0, spot.z);
-      m.state = 'blackhole';
+      m.state = 'gaze_lock';
       m.windowLeft = 18;
       m.decoyCd = 0.4;
       m.reveal = 0;
@@ -1071,7 +1107,6 @@ window.LO = window.LO || {};
       m.flickerCount = 0;
       m.flickerTarget = 6;
       m.flickerDisrupt = 0;
-      if (m.voidGroup) m.voidGroup.visible = true;
       m.group.visible = true;
       this.onDiscover && this.onDiscover('mimic');
       this._emitMimicDecoy(m, player, ctx);
@@ -1084,7 +1119,6 @@ window.LO = window.LO || {};
     m.windowLeft = 16;
     m.decoyCd = 0.4;
     m.reveal = 0;
-    if (m.voidGroup) m.voidGroup.visible = false;
     m.group.visible = true;
     this.onDiscover && this.onDiscover('mimic');
     this._emitMimicDecoy(m, player, ctx);
@@ -1172,10 +1206,9 @@ window.LO = window.LO || {};
       this.forceMimic(player, ctx);
     }
     if (V.v291) {
-      m.state = 'blackhole';
+      m.state = 'gaze_lock';
       m.windowLeft = 18;
       m.gazeTime = Math.max(m.gazeTime || 0, 1.5);
-      if (m.voidGroup) m.voidGroup.visible = true;
     } else {
       m.state = 'surge';
       m.windowLeft = 8;
@@ -1194,9 +1227,8 @@ window.LO = window.LO || {};
     m.gazeTime = 0;
     m.flickerCount = 0;
     m.flickerDisrupt = 0;
-    if (m.voidGroup) m.voidGroup.visible = false;
     m.group.visible = false;
-    LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+    LO.audio.setMimicPull && LO.audio.setMimicPull(false);
     return true;
   };
 
@@ -1330,10 +1362,9 @@ window.LO = window.LO || {};
       m.flickerCount = 0;
       m.flickerDisrupt = 0;
       m.timer = Math.max(m.timer || 0, 20);
-      if (m.voidGroup) m.voidGroup.visible = false;
       m.group.visible = false;
     }
-    LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+    LO.audio.setMimicPull && LO.audio.setMimicPull(false);
     const timbers = this.timbers || [];
     for (let i = 0; i < timbers.length; i++) {
       const t = timbers[i];
@@ -1593,12 +1624,10 @@ window.LO = window.LO || {};
       if (ending) {
         m.state = 'cooldown';
         m.group.visible = false;
-        if (m.voidGroup) m.voidGroup.visible = false;
-        LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+        LO.audio.setMimicPull && LO.audio.setMimicPull(false);
       } else if (m.state === 'cooldown') {
         m.group.visible = false;
-        if (m.voidGroup) m.voidGroup.visible = false;
-        LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+        LO.audio.setMimicPull && LO.audio.setMimicPull(false);
         m.timer -= dt * (adm.chaosMode ? 2.0 : 1);
         if (m.timer <= 0 && !player.hidden && !player.hideAnim && !(LO.ambush && LO.ambush.active)) {
           if (V.v291) {
@@ -1606,7 +1635,7 @@ window.LO = window.LO || {};
             const r = 10.5 + this._rand() * 3.5;
             const spot = this._pickClearSpot(pPos, player.yaw, angOff, r);
             m.pos.set(spot.x, 0, spot.z);
-            m.state = 'blackhole';
+            m.state = 'gaze_lock';
             m.windowLeft = 18;
             m.decoyCd = 0.4;
             m.reveal = 0;
@@ -1615,7 +1644,6 @@ window.LO = window.LO || {};
             m.flickerCount = 0;
             m.flickerTarget = 6;
             m.flickerDisrupt = 0;
-            if (m.voidGroup) m.voidGroup.visible = true;
             m.group.visible = true;
             this.onDiscover && this.onDiscover('mimic');
             this._emitMimicDecoy(m, player, ctx);
@@ -1629,31 +1657,30 @@ window.LO = window.LO || {};
             m.windowLeft = 16;
             m.decoyCd = 0.6;
             m.reveal = 0;
-            if (m.voidGroup) m.voidGroup.visible = false;
             m.group.visible = true;
             this.onDiscover && this.onDiscover('mimic');
           }
         } else if (m.timer <= 0) {
           m.timer = 7;
         }
-      } else if (m.state === 'blackhole') {
+      } else if (m.state === 'gaze_lock') {
         if (player.hidden || player.hideAnim) {
           m.state = 'cooldown';
           m.timer = 38 + this._rand() * 12;
           m.gazeTime = 0;
           m.flickerCount = 0;
-          if (m.voidGroup) m.voidGroup.visible = false;
           m.group.visible = false;
-          LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+          LO.audio.setMimicPull && LO.audio.setMimicPull(false);
         } else {
           m.windowLeft -= dt;
           if (m.flickerDisrupt > 0) m.flickerDisrupt = Math.max(0, m.flickerDisrupt - dt);
           if (player.cameraUp) player.cameraUp = false;
 
+          const floatOff = Math.sin(gameTime * 2.2) * 0.065;
           const eyeY = (pPos.y || 0) + (player.crouch > 0.5 ? 0.95 : 1.62);
           const dx = m.pos.x - pPos.x;
           const dz = m.pos.z - pPos.z;
-          const dy = (m.pos.y + 1.68) - eyeY;
+          const dy = (m.pos.y + 1.84 + floatOff) - eyeY;
           const distH = Math.hypot(dx, dz) || 1;
           const enrageFrac = Math.max(0, Math.min(1, (m.gazeTime || 0) / (m.enrageLimit || 3.3)));
 
@@ -1661,17 +1688,16 @@ window.LO = window.LO || {};
           m.group.rotation.y = m.yaw;
           m.head.rotation.z = (m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.55 : 0.22 + Math.sin(gameTime * (4 + enrageFrac * 10)) * (0.08 + enrageFrac * 0.14));
 
-          if (m.voidGroup) {
-            m.voidGroup.visible = true;
-            const pulse = 0.92 + Math.sin(gameTime * 9) * 0.12 + enrageFrac * 0.45;
-            const recoil = m.flickerDisrupt > 0 ? 0.65 : 1.0;
-            m.voidGroup.scale.setScalar(pulse * recoil);
-            if (m.voidRings) {
-              m.voidRings.forEach((ring, ri) => {
-                ring.rotation.z += dt * (ri ? -3.4 : 2.8) * (1 + enrageFrac * 1.8);
-                ring.rotation.x += dt * (ri ? 1.2 : -0.9);
-              });
-            }
+          if (m.body) {
+            const flinchX = m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.08 : 0;
+            const flinchY = m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.06 : 0;
+            m.body.position.set(flinchX, floatOff + flinchY, 0);
+            m.body.rotation.x = 0.06 + Math.sin(gameTime * 1.6) * 0.035;
+            m.body.rotation.z = Math.cos(gameTime * 1.3) * 0.045;
+          }
+          if (m.arms && m.arms.length >= 2) {
+            m.arms[0].rotation.x = -0.16 - enrageFrac * 0.85 + Math.sin(gameTime * 2.4) * 0.07;
+            m.arms[1].rotation.x = -0.12 - enrageFrac * 0.85 - Math.sin(gameTime * 2.4) * 0.07;
           }
 
           m.decoyCd -= dt;
@@ -1680,7 +1706,7 @@ window.LO = window.LO || {};
             this._emitMimicDecoy(m, player, ctx);
           }
 
-          // Blackhole gravitational vision pull toward The Mimic
+          // Compelling gaze pull toward the floating figure
           const targetYaw = Math.atan2(-dx, -dz);
           const targetPitch = Math.max(-1.15, Math.min(1.15, Math.atan2(dy, distH)));
           const dYaw = Math.atan2(Math.sin(targetYaw - player.yaw), Math.cos(targetYaw - player.yaw));
@@ -1694,8 +1720,8 @@ window.LO = window.LO || {};
               camera.rotation.set(player.pitch, player.yaw, 0);
             }
           }
-          player.shake = Math.max(player.shake || 0, 0.08 + enrageFrac * 0.28);
-          LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(true, m.pos, enrageFrac);
+          player.shake = Math.max(player.shake || 0, 0.06 + enrageFrac * 0.24);
+          LO.audio.setMimicPull && LO.audio.setMimicPull(true, m.pos, enrageFrac);
 
           // Gaze check — resting gaze on Mimic enrages it REGARDLESS of flashlight ON or OFF
           const cosP = Math.cos(player.pitch);
@@ -1712,7 +1738,7 @@ window.LO = window.LO || {};
           }
 
           if (m.gazeTime >= (m.enrageLimit || 3.3)) {
-            LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+            LO.audio.setMimicPull && LO.audio.setMimicPull(false);
             LO.audio.mimicScreech && LO.audio.mimicScreech(m.pos);
             LO.audio.mimicNeckSnap && LO.audio.mimicNeckSnap();
             m.state = 'cooldown';
@@ -1720,16 +1746,14 @@ window.LO = window.LO || {};
             m.gazeTime = 0;
             m.flickerCount = 0;
             m.flickerDisrupt = 0;
-            if (m.voidGroup) m.voidGroup.visible = false;
             m.group.visible = false;
             player.damage(9999, 'mimic');
           } else if (m.windowLeft <= 0) {
-            LO.audio.setMimicBlackhole && LO.audio.setMimicBlackhole(false);
+            LO.audio.setMimicPull && LO.audio.setMimicPull(false);
             m.state = 'cooldown';
             m.timer = 40 + this._rand() * 12;
             m.gazeTime = 0;
             m.flickerCount = 0;
-            if (m.voidGroup) m.voidGroup.visible = false;
             m.group.visible = false;
           }
         }
@@ -1740,6 +1764,10 @@ window.LO = window.LO || {};
         m.yaw = Math.atan2(-dx, -dz);
         m.group.rotation.y = m.yaw;
         m.head.rotation.z = 0.22 + Math.sin(gameTime * 3.1) * 0.08;
+        if (m.body) {
+          m.body.position.set(0, Math.sin(gameTime * 2.1) * 0.055, 0);
+          m.body.rotation.set(0.05, 0, Math.cos(gameTime * 1.4) * 0.04);
+        }
         if (m.state === 'surge' && dist > 1.5) {
           m.pos.x -= (dx / dist) * 7.5 * dt;
           m.pos.z -= (dz / dist) * 7.5 * dt;
@@ -1790,11 +1818,11 @@ window.LO = window.LO || {};
         if (t.cooldown > 0) t.cooldown = Math.max(0, t.cooldown - dt);
 
         const dx = t.pos.x - pPos.x, dz = t.pos.z - pPos.z;
-        const dist = Math.hypot(dx, dz) || 1;
+        const dist2 = dx * dx + dz * dz;
         if (t.state === 'dormant') {
           t.isWatched = false;
           t.stareTime = 0;
-          if (t.cooldown <= 0 && !player.hidden && dist < 19 && (player.sprinting || player.noiseRadius >= 22)) {
+          if (t.cooldown <= 0 && !player.hidden && dist2 < 19 * 19 && (player.sprinting || player.noiseRadius >= 22)) {
             t.state = 'stalk';
             t.facePanel.visible = true;
             t.armL.visible = true;
@@ -1803,9 +1831,10 @@ window.LO = window.LO || {};
             LO.audio.timberCrack && LO.audio.timberCrack(t.pos);
           }
         } else if (t.state === 'stalk') {
+          const dist = Math.sqrt(dist2) || 1;
           t.group.rotation.y = Math.atan2(-dx, -dz);
           const dot = (dx / dist) * this._camDir.x + (dz / dist) * this._camDir.z;
-          const watched = dist < 34 && dot > 0.65 && !player.hidden;
+          const watched = dist2 < 34 * 34 && dot > 0.65 && !player.hidden;
           t.isWatched = watched;
 
           if (watched) {
@@ -1823,7 +1852,7 @@ window.LO = window.LO || {};
             }
           } else {
             t.stareTime = Math.max(0, t.stareTime - dt * 0.4);
-            if (dist < 42 && !player.hidden) {
+            if (dist2 < 42 * 42 && !player.hidden) {
               const spd = 6.2;
               t.pos.x -= (dx / dist) * spd * dt;
               t.pos.z -= (dz / dist) * spd * dt;
@@ -1834,7 +1863,7 @@ window.LO = window.LO || {};
               }
               t.armL.rotation.x = Math.sin(gameTime * 7) * 0.35;
               t.armR.rotation.x = -Math.sin(gameTime * 7) * 0.35;
-              if (dist < 1.95) {
+              if (dist2 < 1.95 * 1.95) {
                 LO.audio.timberStrike && LO.audio.timberStrike();
                 player.shake = Math.max(player.shake, 0.85);
                 player.damage(38, 'timber');
@@ -1877,8 +1906,8 @@ window.LO = window.LO || {};
           }
         }
         if (s.cooldown <= 0 && !player.hidden && pPos.y < 0.7) {
-          const d = Math.hypot(pPos.x - s.pos.x, pPos.z - s.pos.z);
-          if (d < 1.22) {
+          const sdx = pPos.x - s.pos.x, sdz = pPos.z - s.pos.z;
+          if (sdx * sdx + sdz * sdz < 1.22 * 1.22) {
             s.cooldown = 22;
             s.snapT = 2.8;
             LO.audio.rootSnareSnap && LO.audio.rootSnareSnap(s.pos);
@@ -1909,15 +1938,7 @@ window.LO = window.LO || {};
               b.g.rotation.set(0, orbitA + Math.PI * 0.5, 0);
               const fl = Math.sin(gameTime * 28 + bi) * 0.85;
               const wLag = Math.sin(gameTime * 28 + bi - 0.55) * 0.38;
-              this.poseCrow(b, {
-                fold: 0,
-                flap: fl,
-                wristLag: wLag,
-                tailFan: 1.0,
-                legTuck: 1.0,
-                bodyPitch: -0.24,
-                bodyRoll: -0.28,
-              });
+              this.poseCrow(b, _setCrowPose(0, fl, wLag, 1.0, 1.0, -0.24, -0.28, undefined, 0, 0));
             }
           } else {
             f.group.visible = false;
@@ -1927,7 +1948,7 @@ window.LO = window.LO || {};
                 const b = f.birds[bi];
                 b.g.position.set(b.baseX, b.baseY !== undefined ? b.baseY : 0.14, b.baseZ);
                 b.g.rotation.set(0, b.baseYaw, 0);
-                this.poseCrow(b, { fold: 1, flap: 0, tailFan: 0.12, legTuck: 0 });
+                this.poseCrow(b, _setCrowPose(1, 0, 0, 0.12, 0, undefined, 0, undefined, 0, 0));
               }
             }
           }
@@ -1978,33 +1999,26 @@ window.LO = window.LO || {};
             b.g.position.y = by + Math.abs(Math.sin(gameTime * hopFreq + bi * 1.4)) * hopAmp;
             const wAng = f.agitation > 0.15 ? Math.sin(gameTime * 20 + bi) * (0.45 + f.agitation * 0.5) : 0;
             const wLag = Math.sin(gameTime * 20 + bi - 0.5) * 0.32;
-            this.poseCrow(b, {
-              fold,
-              flap: wAng,
-              wristLag: wLag,
-              tailFan: 0.2 + f.agitation * 0.75,
-              legTuck: Math.min(0.45, hopAmp * 1.5),
-              headYaw: Math.sin(gameTime * 6 + bi * 2.1) * 0.32,
-              headPitch: -0.08 * f.agitation,
-            });
+            this.poseCrow(b, _setCrowPose(
+              fold, wAng, wLag, 0.2 + f.agitation * 0.75, Math.min(0.45, hopAmp * 1.5),
+              undefined, 0, -0.08 * f.agitation, Math.sin(gameTime * 6 + bi * 2.1) * 0.32, 0
+            ));
           }
         } else {
-          for (let bi = 0; bi < f.birds.length; bi++) {
-            const b = f.birds[bi];
-            const by = b.baseY !== undefined ? b.baseY : 0.14;
-            b.g.position.set(b.baseX, by, b.baseZ);
-            b.g.rotation.set(0, b.baseYaw, 0);
-            const lookCycle = Math.sin(gameTime * 1.4 + bi * 1.9);
-            const twitch = lookCycle > 0.65 ? Math.sin(gameTime * 11 + bi) * 0.42 : 0;
-            this.poseCrow(b, {
-              fold: 1,
-              flap: 0,
-              tailFan: 0.12,
-              legTuck: 0,
-              headYaw: twitch,
-              headPitch: 0.12 + (lookCycle < -0.7 ? 0.22 : 0),
-              headRoll: twitch * 0.35,
-            });
+          const skipFarIdle = d2 > 22 * 22 && ((f._idleTick = ((f._idleTick || 0) + 1) & 1) !== 0);
+          if (!skipFarIdle) {
+            for (let bi = 0; bi < f.birds.length; bi++) {
+              const b = f.birds[bi];
+              const by = b.baseY !== undefined ? b.baseY : 0.14;
+              b.g.position.set(b.baseX, by, b.baseZ);
+              b.g.rotation.set(0, b.baseYaw, 0);
+              const lookCycle = Math.sin(gameTime * 1.4 + bi * 1.9);
+              const twitch = lookCycle > 0.65 ? Math.sin(gameTime * 11 + bi) * 0.42 : 0;
+              this.poseCrow(b, _setCrowPose(
+                1, 0, 0, 0.12, 0, undefined, 0,
+                0.12 + (lookCycle < -0.7 ? 0.22 : 0), twitch, twitch * 0.35
+              ));
+            }
           }
         }
 
@@ -2047,9 +2061,19 @@ window.LO = window.LO || {};
 
   EntitiesV285.prototype.dispose = function () {
     if (this.root && this.root.parent) this.root.parent.remove(this.root);
-    this.root.traverse(o => {
-      if (o.geometry) o.geometry.dispose();
-    });
-    Object.values(this.mats || {}).forEach(m => { if (m && m.dispose) m.dispose(); });
+    const seenG = new Set(), seenM = new Set();
+    if (this.root) {
+      this.root.traverse(o => {
+        if (o.geometry) seenG.add(o.geometry);
+        if (Array.isArray(o.material)) {
+          for (let i = 0; i < o.material.length; i++) seenM.add(o.material[i]);
+        } else if (o.material) {
+          seenM.add(o.material);
+        }
+      });
+    }
+    Object.values(this.mats || {}).forEach(m => { if (m) seenM.add(m); });
+    seenG.forEach(g => { if (g && g.dispose) g.dispose(); });
+    seenM.forEach(m => { if (m && m.dispose) m.dispose(); });
   };
 })();

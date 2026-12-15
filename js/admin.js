@@ -986,7 +986,7 @@
         admin.noMimic = false;
         const names = (LO.Net && LO.Net.players) ? LO.Net.players.map(p => p.name) : [];
         ev.forceMimicSurge(player, { coopNames: names });
-        setStatus('The Mimic blackhole pull escalated!');
+        setStatus('The Mimic gaze pull escalated!');
         break;
       }
       case 'v285-mimic-clear': {
@@ -1753,7 +1753,7 @@
       ]));
 
       body.appendChild(group('THE MIMIC (PHENOMENON-255)', [
-        btn('Spawn Blackhole Pull', 'v285-mimic', null, 'danger'),
+        btn('Spawn Gaze Pull', 'v285-mimic', null, 'danger'),
         btn('Emit Voice / Click Decoy', 'v285-mimic-decoy'),
         btn('Force Enrage Surge', 'v285-mimic-surge', null, 'danger'),
         btn('TP Facing Mimic', 'v285-mimic-tp'),

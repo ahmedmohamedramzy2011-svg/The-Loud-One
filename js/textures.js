@@ -545,6 +545,8 @@
     t.anisotropy = LO.settings.textures === 'low' ? 1 : 4;
     if (opt.repeat) t.repeat.set(opt.repeat[0], opt.repeat[1]);
     t.encoding = THREE.sRGBEncoding;
+    t.userData = t.userData || {};
+    t.userData._cachedTex = true;
     cache[key] = t;
     return t;
   };

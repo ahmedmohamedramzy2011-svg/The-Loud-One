@@ -39,6 +39,9 @@
     this.trail = [];
     this.clones = [];
     this.highlightedSpot = null;
+    this._eligibleBuf = [];
+    this._retreatDir = new V3(1, 0, 0);
+    this._exitDir = new V3(0, 0, -1);
     this.onBreach = null;
     this.onEvent = null;
     this.onKillPlayer = null;
@@ -530,9 +533,11 @@
     const now = performance.now() / 1000;
     const spots = [];
     let best = null, bd = Infinity, best3d = Infinity;
-    (this.world.hideSpots || []).forEach(sp => {
-      if (sp.disabled) return;
-      if (sp.lockedUntil && sp.lockedUntil > now) return;
+    const hsList = this.world.hideSpots || [];
+    for (let i = 0; i < hsList.length; i++) {
+      const sp = hsList[i];
+      if (sp.disabled) continue;
+      if (sp.lockedUntil && sp.lockedUntil > now) continue;
       const dx = sp.interact.x - player.pos.x, dz = sp.interact.z - player.pos.z;
       const dy = (sp.baseY || 0) - (player.pos.y || 0);
       const d = Math.hypot(dx, dz);
@@ -540,7 +545,7 @@
       const score = d + Math.abs(dy) * 2.2;
       spots.push({ sp, d });
       if (score < best3d) { best3d = score; bd = d; best = sp; }
-    });
+    }
     let pathDist = bd;
     if (computePath && spots.length && this.world.colliders) {
       // Single-source 4m grid BFS using cached blocked array + pre-allocated typed buffers
@@ -928,12 +933,19 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         return;
       }
       // Pick eligible targets (alive, not calm, not hiding, not near Siren Head)
-      const eligible = allPlayers.filter(p => {
-        if (!p || !p.alive || p.calm || p.hidden || p.hideAnim) return false;
-        const hearFlash = LO.NOISE.flashlight * 1.3 * (p.indoor ? 0.6 : 1);
-        const dSiren = siren && siren.pos ? Math.hypot(p.pos.x - siren.pos.x, p.pos.z - siren.pos.z) : 999;
-        return dSiren >= hearFlash + 4;
-      });
+      const eligible = this._eligibleBuf;
+      eligible.length = 0;
+      const sPos = siren && siren.pos ? siren.pos : null;
+      for (let i = 0; i < allPlayers.length; i++) {
+        const p = allPlayers[i];
+        if (!p || !p.alive || p.calm || p.hidden || p.hideAnim) continue;
+        if (sPos) {
+          const req = LO.NOISE.flashlight * 1.3 * (p.indoor ? 0.6 : 1) + 4;
+          const dx = p.pos.x - sPos.x, dz = p.pos.z - sPos.z;
+          if (dx * dx + dz * dz < req * req) continue;
+        }
+        eligible.push(p);
+      }
       const isCoopClient = window.LO && LO.Net && LO.Net.isCoop && LO.Net.isCoop() && LO.Net.isClient && LO.Net.isClient();
     const isCoopHost = window.LO && LO.Net && LO.Net.isCoop && LO.Net.isCoop() && LO.Net.isHost && LO.Net.isHost();
     if (isCoopClient) return;
@@ -960,7 +972,8 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
       if (this.world.isForest && !this.world.isForest(player.pos)) {
         this.state = 'forest_retreat';
         this.forestT = 0;
-        this.retreatDir = new V3(this.pos.x - player.pos.x, 0, this.pos.z - player.pos.z).normalize();
+        this._retreatDir.set(this.pos.x - player.pos.x, 0, this.pos.z - player.pos.z).normalize();
+        this.retreatDir = this._retreatDir;
         return;
       }
       const dx = player.pos.x - this.pos.x;
@@ -1025,7 +1038,8 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
             if (isTargetLocal(player)) player.shake = Math.max(player.shake, 0.35);
             this.state = 'forest_retreat';
             this.forestT = 0;
-            this.retreatDir = new V3(this.pos.x - player.pos.x, 0, this.pos.z - player.pos.z).normalize();
+            this._retreatDir.set(this.pos.x - player.pos.x, 0, this.pos.z - player.pos.z).normalize();
+            this.retreatDir = this._retreatDir;
             return;
           }
         } else {
@@ -1046,7 +1060,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
 
     if (this.state === 'forest_retreat') {
       this.forestT += dt;
-      const d = this.retreatDir || new V3(1, 0, 0);
+      const d = this.retreatDir || this._retreatDir.set(1, 0, 0);
       const exitSpeed = 30;
       this.pos.x += d.x * exitSpeed * dt;
       this.pos.z += d.z * exitSpeed * dt;
@@ -1129,7 +1143,8 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         this.clearHighlight();
         this.root.visible = false;
         this.updateAfterimages(dt, false);
-        this.clones.forEach(c => { c.g.visible = false; });
+        this.clones = this.clones || [];
+        for (let ci = 0; ci < this.clones.length; ci++) this.clones[ci].g.visible = false;
         if (LO.ambush.active === 'fastone') {
           LO.ambush.active = null;
           LO.ambush.gapUntil = LO.ambush.now + 10 + Math.random() * 10;
@@ -1184,7 +1199,8 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         this.body.position.y = 0.62 + e * 0.62;
         this.body.rotation.x = -e * 0.82;
         this.jaw.rotation.x = 0.25 + e * 0.65;
-        this.legs.forEach(L => {
+        for (let li = 0; li < this.legs.length; li++) {
+          const L = this.legs[li];
           if (L.front) {
             L.hip.rotation.x = -0.9 * e;
             L.knee.rotation.x = -0.4 * e;
@@ -1192,7 +1208,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
             L.hip.rotation.x = 0.45 * e;
             L.knee.rotation.x = 0.35 * e;
           }
-        });
+        }
       } else if (t < 0.65) {
         // slam violently forward onto the hiding spot
         const k = (t - 0.45) / 0.20;
@@ -1200,7 +1216,8 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         this.body.position.y = 1.24 - e * 0.62;
         this.body.rotation.x = -0.82 + e * 1.05;
         this.jaw.rotation.x = 0.90 - e * 0.55;
-        this.legs.forEach(L => {
+        for (let li = 0; li < this.legs.length; li++) {
+          const L = this.legs[li];
           if (L.front) {
             L.hip.rotation.x = -0.9 + e * 1.25;
             L.knee.rotation.x = -0.4 + e * 0.3;
@@ -1208,7 +1225,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
             L.hip.rotation.x = 0.45 * (1 - e);
             L.knee.rotation.x = 0.35 * (1 - e);
           }
-        });
+        }
         if (!this.slamImpacted && t >= 0.56) {
           this.slamImpacted = true;
           LO.audio.fastSlam(sp.pos);
@@ -1223,10 +1240,11 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         this.body.position.y = 0.62;
         this.body.rotation.x = 0.23 * (1 - k);
         this.jaw.rotation.x = 0.35 + Math.sin(t * 24) * 0.12;
-        this.legs.forEach(L => {
+        for (let li = 0; li < this.legs.length; li++) {
+          const L = this.legs[li];
           L.hip.rotation.x *= (1 - k);
           L.knee.rotation.x *= (1 - k);
-        });
+        }
         if ((!player || !player.hideAnim) && sp.setOpen) {
           sp.setOpen(t < 0.92 ? Math.max(0, Math.sin((t - 0.65) * 45) * 0.06) : 0);
         }
@@ -1259,7 +1277,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         if (dist <= 2.6 || this.exitElapsed > maxExitElapsed) {
           this.exitBreached = true;
           this.exitAfterT = 0;
-          const outDir = new V3(dx / dist, 0, dz / dist);
+          const outDir = this._exitDir.set(dx / dist, 0, dz / dist);
           this.exitDir = outDir;
           const exitPos = this.breachFence(f, outDir);
           this.onEvent && this.onEvent({
@@ -1273,7 +1291,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         }
       } else {
         this.exitAfterT += dt;
-        const d = this.exitDir || new V3(0, 0, -1);
+        const d = this.exitDir || this._exitDir.set(0, 0, -1);
         this.pos.x += d.x * exitSpeed * dt;
         this.pos.z += d.z * exitSpeed * dt;
         this.animateRun(dt, exitSpeed, time);
@@ -1355,7 +1373,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
     this.state = 'idle';
     this.targetPlayerId = null;
     this.root.visible = false;
-    this.clones.forEach(c => { c.g.visible = false; });
+    for (let ci = 0; ci < this.clones.length; ci++) this.clones[ci].g.visible = false;
     this.trail = [];
     this.trailFade = 0;
     this.cooldown = (!LO.ver || LO.ver().fastoneCooldown) ? COOLDOWN_T : 0;
@@ -1376,7 +1394,52 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
   FastOne.prototype.dispose = function () {
     this.clearHighlight();
     if (this.highlightLight) this.scene.remove(this.highlightLight);
-    this.scene.remove(this.root);
-    this.scene.remove(this.fxGroup);
+    if (this.root && this.root.parent) this.root.parent.remove(this.root);
+    if (this.fxGroup && this.fxGroup.parent) this.fxGroup.parent.remove(this.fxGroup);
+    const sharedGeos = new Set([splinterGeo, dustGeo, hlLockerBoxGeo, hlLockerEdgeGeo, hlDumpBoxGeo, hlDumpEdgeGeo]);
+    const seenG = new Set(), seenM = new Set();
+    const disposeTree = (node) => {
+      if (!node) return;
+      node.traverse(o => {
+        if (o.geometry && !sharedGeos.has(o.geometry) && !seenG.has(o.geometry)) {
+          seenG.add(o.geometry);
+          o.geometry.dispose();
+        }
+        const m = o.material;
+        if (m && m !== splinterMat) {
+          const arr = Array.isArray(m) ? m : [m];
+          for (let i = 0; i < arr.length; i++) {
+            const mat = arr[i];
+            if (!mat || mat === splinterMat || seenM.has(mat)) continue;
+            seenM.add(mat);
+            if (mat.map && (!mat.map.userData || !mat.map.userData._cachedTex) && mat.map.dispose) mat.map.dispose();
+            mat.dispose();
+          }
+        }
+      });
+    };
+    disposeTree(this.root);
+    disposeTree(this.fxGroup);
+    if (this.hlShellMat && !seenM.has(this.hlShellMat)) this.hlShellMat.dispose();
+    if (this.hlEdgeMat && !seenM.has(this.hlEdgeMat)) this.hlEdgeMat.dispose();
+    if (this.dustMatA && !seenM.has(this.dustMatA)) this.dustMatA.dispose();
+    if (this.dustMatB && !seenM.has(this.dustMatB)) this.dustMatB.dispose();
+    const hs = (this.world && this.world.hideSpots) || [];
+    for (let i = 0; i < hs.length; i++) {
+      const sp = hs[i];
+      if (sp && sp._blueHighlight) {
+        if (sp._blueHighlight.grp && sp._blueHighlight.grp.parent) {
+          sp._blueHighlight.grp.parent.remove(sp._blueHighlight.grp);
+        }
+        sp._blueHighlight = null;
+      }
+    }
+    this._eligibleBuf.length = 0;
+    this.clones.length = 0;
+    this.splinters.length = 0;
+    this.dust.length = 0;
+    this.splinterPool.length = 0;
+    this.dustPool.length = 0;
+    this.trail.length = 0;
   };
 })();

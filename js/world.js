@@ -9,6 +9,17 @@
   const BLOCK_C = [];
   for (let i = 0; i < NB; i++) BLOCK_C.push(STREETS[i] + ST / 2 + BLOCK / 2);
 
+  const LUT_SIZE = 256;
+  const LUT_MASK = LUT_SIZE - 1;
+  const LUT_SCALE = LUT_SIZE / (Math.PI * 2);
+  const SIN_LUT = new Float32Array(LUT_SIZE);
+  const COS_LUT = new Float32Array(LUT_SIZE);
+  for (let i = 0; i < LUT_SIZE; i++) {
+    const a = (i / LUT_SIZE) * (Math.PI * 2);
+    SIN_LUT[i] = Math.sin(a);
+    COS_LUT[i] = Math.cos(a);
+  }
+
   function mulberry(a) {
     return function () {
       a |= 0; a = a + 0x6D2B79F5 | 0;
@@ -47,7 +58,7 @@
     const W = {
       root: new THREE.Group(),
       colliders: [], occluders: [], baseOccluders: [], hideSpots: [], pickups: [], evidence: [],
-      interiors: [], walkSurfaces: [], flickers: [], streetLampPool: [], interiorLamps: [], interiorPool: [], animated: [], STREETS, HALF,
+      interiors: [], walkSurfaces: [], flickers: [], dynamicFlickers: [], streetLampPool: [], interiorLamps: [], interiorPool: [], animated: [], STREETS, HALF,
       enterables: [], closedFronts: [], openLots: [], fixedEvidence: [],
       evColliders: [], evOccluders: [], buildings: [], flyingDebris: [],
       debrisGroup: new THREE.Group(),
@@ -68,6 +79,23 @@
       blackoutSparkCd: 0,
       _lampsDeadSynced: false,
       _gridVersion: 0,
+      _fencesDirty: true,
+      _lastFenceCullX: 1e9,
+      _lastFenceCullZ: 1e9,
+      _lastNoFogFence: null,
+      _pickupsDirty: true,
+      _lastPkCullX: 1e9,
+      _lastPkCullZ: 1e9,
+      _lastPkCount: -1,
+      _lastNoFogPk: null,
+      _lampsDirty: true,
+      _lastPoolX: 1e9,
+      _lastPoolZ: 1e9,
+      _lastPoolBlackout: null,
+      _lastPoolNoFog: null,
+      _birdClusterT: 0,
+      _lastBirdDisturbed: false,
+      _lastBirdStill: false,
     };
     W.root.add(W.debrisGroup);
     W.root.add(W.fenceDebrisGroup);
@@ -583,6 +611,22 @@
     const mInt = add(new THREE.Mesh(batchGeos(interGeos), M.asphalt), { cast: false }); mInt.userData.noBatch = true; mInt.userData.alwaysShowOnTitle = true;
     const mSW = add(new THREE.Mesh(batchGeos(swGeos), M.sidewalk), { cast: false }); mSW.userData.noBatch = true; mSW.userData.alwaysShowOnTitle = true;
 
+    const _glowCache = new Map();
+    function glowTex(col) {
+      let cached = _glowCache.get(col);
+      if (cached) return cached;
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const g = c.getContext('2d');
+      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      cached = new THREE.CanvasTexture(c);
+      _glowCache.set(col, cached);
+      return cached;
+    }
+    W._glowCache = _glowCache;
+    W.glowTex = glowTex;
+
     // sky dome
     {
       const c = document.createElement('canvas'); c.width = 2; c.height = 256;
@@ -628,16 +672,6 @@
       W.moonLight.shadow.bias = -0.0008;
     }
     scene.add(W.moonLight); scene.add(W.moonLight.target);
-
-    function glowTex(col) {
-      const c = document.createElement('canvas'); c.width = c.height = 64;
-      const g = c.getContext('2d');
-      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-      gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-      return new THREE.CanvasTexture(c);
-    }
-    W.glowTex = glowTex;
 
     // =========================================================
     //  PROPS
@@ -767,14 +801,18 @@
         const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,210,150,0.6)'), depthWrite: false, transparent: true }));
         glow.scale.set(3, 3, 1); glow.position.copy(wp); W.root.add(glow);
         head.userData.keepDynamic = true; glow.userData.keepDynamic = true;
-        W.flickers.push({ wp, light: null, head, glow, base: 1.4, intensity: 1.4, mode: state, normalMode: state, t: rand() * 10, on: true, x: wp.x, z: wp.z, distSq: 9e9 });
+        const flEntry = { wp, light: null, head, glow, base: 1.4, intensity: 1.4, mode: state, normalMode: state, t: rand() * 10, on: true, x: wp.x, z: wp.z, distSq: 9e9, _lastMatOn: true, _lastGlowVis: true };
+        W.flickers.push(flEntry);
+        if (state === 'flicker' || state === 'screen') W.dynamicFlickers.push(flEntry);
       }
     }
 
-    // ---------- fixed 4-light streetlamp pool (saves ~14-16 active PointLights in shaders) ----------
-    for (let si = 0; si < 4; si++) {
+    // ---------- quality-scaled streetlamp pool (saves ~14-18 active PointLights in shaders) ----------
+    const lampPoolCount = S.quality === 'low' ? 2 : (S.quality === 'medium' || simple) ? 3 : 4;
+    for (let si = 0; si < lampPoolCount; si++) {
       const sLight = new THREE.PointLight(0xffc98a, 0, 26, 1.6);
       sLight.userData.keepDynamic = true;
+      sLight._lamp = null;
       W.root.add(sLight);
       W.streetLampPool.push(sLight);
     }
@@ -928,16 +966,21 @@
     }
 
     const batteryMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+    const _batBodyGeo = new THREE.CylinderGeometry(0.07, 0.07, 0.26, 6);
+    const _batCapGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.08, 6);
+    const _batDarkMat = mat({ color: 0x222222 });
+    const _batGlowTex = glowTex('rgba(255,230,120,0.45)');
+    const _batGlowMat = new THREE.SpriteMaterial({ map: _batGlowTex, depthWrite: false, transparent: true });
     function battery(x, y, z) {
       const g = new THREE.Group();
       g.userData.keepDynamic = true;
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.26, 6), mat({ color: 0x222222 }));
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.08, 6), batteryMat);
+      const body = new THREE.Mesh(_batBodyGeo, _batDarkMat);
+      const cap = new THREE.Mesh(_batCapGeo, batteryMat);
       cap.position.y = 0.09; g.add(body, cap);
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,230,120,0.45)'), depthWrite: false, transparent: true }));
+      const glow = new THREE.Sprite(_batGlowMat);
       glow.scale.set(0.9, 0.9, 1); g.add(glow);
       g.position.set(x, y, z); W.root.add(g);
-      W.pickups.push({ type: 'battery', mesh: g, pos: g.position, baseY: y, taken: false });
+      W.pickups.push({ type: 'battery', mesh: g, pos: g.position, baseY: y, taken: false, _vis: true });
     }
 
     // remodeled multi-tier pine & gnarled dead tree geometries (shared across park & forest instances)
@@ -3784,10 +3827,7 @@
           beaconOrb.position.set(mastX, mastTop + 0.22, mastZ);
           beaconOrb.userData.keepDynamic = true;
           W.root.add(beaconOrb);
-          const beaconLight = new THREE.PointLight(0xff241a, 1.5, 36, 1.4);
-          beaconLight.position.copy(beaconOrb.position);
-          beaconLight.userData.keepDynamic = true;
-          W.root.add(beaconLight);
+          const beaconLight = { color: { setHex() {} }, intensity: 0 };
           const beaconGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,48,32,0.85)'), depthWrite: false, transparent: true }));
           beaconGlow.scale.set(3.2, 3.2, 1);
           beaconGlow.position.copy(beaconOrb.position);
@@ -4045,9 +4085,7 @@
             edges.position.set(px, py, pz);
             hlGroup.add(edges);
           });
-          const haloLight = new THREE.PointLight(0xffffff, 3.2, 34, 1.3);
-          haloLight.position.set(0, 2.2, 0);
-          hlGroup.add(haloLight);
+          const haloLight = { intensity: 0 };
           evacGroup.add(hlGroup);
           evacGroup.visible = false;
           const evacCol = collider(ex - 1.25, ex + 1.25, ez - 2.35, ez + 2.35, 1.75, 0);
@@ -4726,6 +4764,7 @@
         f.broken = true;
         f.mesh.visible = false;
         if (f.collider) f.collider.disabled = true;
+        W._fencesDirty = true;
 
         // leave jagged snapped timber stumps at the fence's post positions
         const alongX = f.axis === 'x';
@@ -4836,6 +4875,7 @@
         }
       }
       W._gridVersion++;
+      W._fencesDirty = true;
     };
 
     // =========================================================
@@ -4857,29 +4897,54 @@
       pts.frustumCulled = false;
       scene.add(pts);
       const phase = new Float32Array(N).map(() => rand() * 10);
-      W.dust = { pts, pos, phase, N, BOX, H };
+      W.dust = { pts, pos, phase, N, BOX, H, settled: false, lastCamX: 1e9, lastCamZ: 1e9 };
     }
     W.windDir = new THREE.Vector3(1, 0, 0.45).normalize();
     // strength 0..1; at 0 everything settles to the ground and goes still
     W.updateWind = function (dt, strength, cam, time) {
       const D = W.dust, p = D.pos, half = D.BOX / 2;
+      if (strength <= 0.05 && D.settled) {
+        const cdx = cam.x - D.lastCamX, cdz = cam.z - D.lastCamZ;
+        if (cdx * cdx + cdz * cdz < 16) return;
+        D.lastCamX = cam.x; D.lastCamZ = cam.z;
+        for (let i = 0; i < D.N; i++) {
+          const k = i * 3;
+          let x = p[k] - cam.x, z = p[k + 2] - cam.z;
+          if (x > half) p[k] -= D.BOX; else if (x < -half) p[k] += D.BOX;
+          if (z > half) p[k + 2] -= D.BOX; else if (z < -half) p[k + 2] += D.BOX;
+        }
+        D.pts.geometry.attributes.position.needsUpdate = true;
+        return;
+      }
       const sp = 9 * strength;
+      const active = strength > 0.05;
+      let anyUnsettled = false;
+      const t3 = time * 3, t23 = time * 2.3;
+      const wxSp = W.windDir.x * sp, wzSp = W.windDir.z * sp;
+      const str06 = 0.6 * strength, str09 = 0.9 * strength;
       for (let i = 0; i < D.N; i++) {
         const k = i * 3;
-        if (strength > 0.05) {
-          const flutter = Math.sin(time * 3 + D.phase[i]);
-          p[k] += (W.windDir.x * sp + flutter * 0.6 * strength) * dt;
-          p[k + 2] += (W.windDir.z * sp + Math.cos(time * 2.3 + D.phase[i]) * 0.6 * strength) * dt;
-          p[k + 1] += (flutter * 0.9 * strength - 0.25) * dt;
+        if (active) {
+          const ph = D.phase[i];
+          const flutter = SIN_LUT[((t3 + ph) * LUT_SCALE) & LUT_MASK];
+          const flutterZ = COS_LUT[((t23 + ph) * LUT_SCALE) & LUT_MASK];
+          p[k] += (wxSp + flutter * str06) * dt;
+          p[k + 2] += (wzSp + flutterZ * str06) * dt;
+          p[k + 1] += (flutter * str09 - 0.25) * dt;
           if (p[k + 1] < 0.03) p[k + 1] = D.H * Math.random();
+          anyUnsettled = true;
         } else if (p[k + 1] > 0.03) {
-          p[k + 1] = Math.max(0.03, p[k + 1] - dt * 1.2); // drifts down and stays
+          const ny = p[k + 1] - dt * 1.2;
+          p[k + 1] = ny > 0.03 ? ny : 0.03;
+          if (ny > 0.03) anyUnsettled = true;
         }
         // keep the particle box centred on the camera
         let x = p[k] - cam.x, z = p[k + 2] - cam.z;
         if (x > half) p[k] -= D.BOX; else if (x < -half) p[k] += D.BOX;
         if (z > half) p[k + 2] -= D.BOX; else if (z < -half) p[k + 2] += D.BOX;
       }
+      D.settled = !active && !anyUnsettled;
+      D.lastCamX = cam.x; D.lastCamZ = cam.z;
       D.pts.geometry.attributes.position.needsUpdate = true;
     };
 
@@ -4926,21 +4991,30 @@
       const t = time || 0;
 
       // Evaluate cluster-level flock scattering from player proximity, loud noise, broken fences, or stalking entities
-      if (W.birdClusters) {
+      W._birdClusterT -= dt;
+      if (disturbed !== W._lastBirdDisturbed || still !== W._lastBirdStill || W._fencesDirty) {
+        W._birdClusterT = 0;
+        W._lastBirdDisturbed = disturbed;
+        W._lastBirdStill = still;
+      }
+      if (W.birdClusters && W._birdClusterT <= 0) {
+        W._birdClusterT = 0.12;
+        const pThresh2 = disturbed ? (34 * 34) : (14 * 14);
         for (let ci = 0; ci < W.birdClusters.length; ci++) {
           const cl = W.birdClusters[ci];
           let trig = false;
           if (cl.fence && cl.fence.broken) trig = true;
-          if (!still && pPos) {
-            const pd = Math.hypot(pPos.x - cl.x, pPos.z - cl.z);
-            if (pd < 14 || (disturbed && pd < 34)) trig = true;
+          if (!trig && !still && pPos) {
+            const pdx = pPos.x - cl.x, pdz = pPos.z - cl.z;
+            if (pdx * pdx + pdz * pdz < pThresh2) trig = true;
           }
-          if (!still && threats) {
+          if (!trig && !still && threats) {
             for (let ti = 0; ti < threats.length; ti++) {
               const th = threats[ti];
               if (!th || !th.pos) continue;
-              const td = Math.hypot(th.pos.x - cl.x, th.pos.z - cl.z);
-              if (td < (th.radius || 22)) { trig = true; break; }
+              const tr = th.radius || 22;
+              const tdx = th.pos.x - cl.x, tdz = th.pos.z - cl.z;
+              if (tdx * tdx + tdz * tdz < tr * tr) { trig = true; break; }
             }
           }
           if (trig) {
@@ -5072,6 +5146,7 @@
     };
 
     W.setStreetlightBlackout = function (mode) {
+      W._lampsDirty = true;
       if (!mode || mode === 'normal') {
         W.powerBlackout = false;
         W.blackoutT = 0;
@@ -5085,6 +5160,8 @@
           if (f.light) f.light.intensity = f.intensity;
           if (f.head) f.head.material = f.on ? M.lampOn : M.lampOff;
           if (f.glow) f.glow.visible = f.on;
+          f._lastMatOn = f.on;
+          f._lastGlowVis = f.on;
         }
       } else if (mode === 'berserk') {
         W.powerBlackout = 'berserk';
@@ -5092,7 +5169,11 @@
         W.blackoutEnd = 3.0;
         W.blackoutSparkCd = 0;
         W._lampsDeadSynced = false;
-        for (let i = 0; i < W.flickers.length; i++) W.flickers[i].t = 0.02 + rand() * 0.08;
+        for (let i = 0; i < W.flickers.length; i++) {
+          W.flickers[i].t = 0.02 + rand() * 0.08;
+          W.flickers[i]._lastMatOn = undefined;
+          W.flickers[i]._lastGlowVis = undefined;
+        }
       } else {
         W.powerBlackout = 'dead';
         W.blackoutT = W.blackoutEnd || 3.0;
@@ -5105,9 +5186,12 @@
           if (f.light) f.light.intensity = 0;
           if (f.head) f.head.material = M.lampOff;
           if (f.glow) f.glow.visible = false;
+          f._lastMatOn = false;
+          f._lastGlowVis = false;
         }
         for (let pi = 0; pi < W.streetLampPool.length; pi++) {
           W.streetLampPool[pi].intensity = 0;
+          W.streetLampPool[pi]._lamp = null;
         }
       }
     };
@@ -5118,13 +5202,21 @@
       const stillAudio = !!(birdCtx && birdCtx.still);
       const noFog = !!(LO.admin && LO.admin.noFog);
       if (W.fences && !(birdCtx && birdCtx.skipFenceCull)) {
-        const fenceCullR = (!pPos || noFog) ? 9999 : (S.viewDistance === 'near' ? 88 : S.viewDistance === 'far' ? 175 : 118);
-        const fenceCullR2 = fenceCullR * fenceCullR;
-        for (let i = 0; i < W.fences.length; i++) {
-          const f = W.fences[i];
-          if (f.broken || !f.mesh) continue;
-          const vis = (!pPos || noFog) ? true : ((pPos.x - f.pos.x) * (pPos.x - f.pos.x) + (pPos.z - f.pos.z) * (pPos.z - f.pos.z) <= fenceCullR2);
-          if (f.mesh.visible !== vis) f.mesh.visible = vis;
+        const px = pPos ? pPos.x : 0, pz = pPos ? pPos.z : 0;
+        const dMoved2 = pPos ? ((px - W._lastFenceCullX) * (px - W._lastFenceCullX) + (pz - W._lastFenceCullZ) * (pz - W._lastFenceCullZ)) : 9e9;
+        if (W._fencesDirty || W._lastNoFogFence !== noFog || (!pPos && W._lastFenceCullX !== 0) || (pPos && dMoved2 >= 9.0)) {
+          W._fencesDirty = false;
+          W._lastNoFogFence = noFog;
+          W._lastFenceCullX = px;
+          W._lastFenceCullZ = pz;
+          const fenceCullR = (!pPos || noFog) ? 9999 : (S.viewDistance === 'near' ? 88 : S.viewDistance === 'far' ? 175 : 118);
+          const fenceCullR2 = fenceCullR * fenceCullR;
+          for (let i = 0; i < W.fences.length; i++) {
+            const f = W.fences[i];
+            if (f.broken || !f.mesh) continue;
+            const vis = (!pPos || noFog) ? true : ((px - f.pos.x) * (px - f.pos.x) + (pz - f.pos.z) * (pz - f.pos.z) <= fenceCullR2);
+            if (f.mesh.visible !== vis) f.mesh.visible = vis;
+          }
         }
       }
 
@@ -5153,67 +5245,91 @@
             const surge = f.on ? f.base * (1.2 + rand() * 1.1) : 0;
             f.intensity = surge;
             if (f.light) f.light.intensity = surge;
-            if (f.head) f.head.material = f.on ? M.lampOn : M.lampOff;
-            if (f.glow) f.glow.visible = f.on;
+            if (f.head && f._lastMatOn !== f.on) { f._lastMatOn = f.on; f.head.material = f.on ? M.lampOn : M.lampOff; }
+            if (f.glow && f._lastGlowVis !== f.on) { f._lastGlowVis = f.on; f.glow.visible = f.on; }
           }
+          W._lampsDirty = true;
         }
       } else if (W.powerBlackout === 'dead') {
         if (!W._lampsDeadSynced) {
           W.setStreetlightBlackout('dead');
         }
       } else {
-        for (let i = 0; i < W.flickers.length; i++) {
-          const f = W.flickers[i];
+        for (let i = 0; i < W.dynamicFlickers.length; i++) {
+          const f = W.dynamicFlickers[i];
           f.t -= dt;
           if (f.mode === 'flicker') {
-            if (f.t <= 0) { f.on = !f.on; f.t = f.on ? R(0.05, 1.8) : R(0.03, 0.4); }
+            if (f.t <= 0) {
+              f.on = !f.on;
+              f.t = f.on ? R(0.05, 1.8) : R(0.03, 0.4);
+              W._lampsDirty = true;
+            }
             const v = f.on ? f.base : 0;
             f.intensity = v;
             if (f.light) f.light.intensity = v;
-            if (f.head) f.head.material = f.on ? M.lampOn : M.lampOff;
-            if (f.glow) f.glow.visible = f.on;
+            if (f.head && f._lastMatOn !== f.on) { f._lastMatOn = f.on; f.head.material = f.on ? M.lampOn : M.lampOff; }
+            if (f.glow && f._lastGlowVis !== f.on) { f._lastGlowVis = f.on; f.glow.visible = f.on; }
           } else if (f.mode === 'screen') {
             f.intensity = f.base * (0.8 + Math.random() * 0.3);
             if (f.light) f.light.intensity = f.intensity;
-          } else {
-            f.intensity = f.base;
-            if (f.light) f.light.intensity = f.base;
           }
         }
       }
 
-      // Assign fixed 4-light streetlamp pool to nearest active lit streetlamps
+      // Assign quality-scaled streetlamp pool to nearest active lit streetlamps
       if (W.streetLampPool.length) {
         if (W.powerBlackout === 'dead') {
-          for (let pi = 0; pi < W.streetLampPool.length; pi++) W.streetLampPool[pi].intensity = 0;
+          if (W._lampsDirty) {
+            for (let pi = 0; pi < W.streetLampPool.length; pi++) {
+              W.streetLampPool[pi].intensity = 0;
+              W.streetLampPool[pi]._lamp = null;
+            }
+            W._lampsDirty = false;
+            W._lastPoolBlackout = 'dead';
+          }
         } else {
           const rx = pPos ? pPos.x : 1.2, rz = pPos ? pPos.z : -104;
-          let sl0 = null, sd0 = 9e9, sl1 = null, sd1 = 9e9, sl2 = null, sd2 = 9e9, sl3 = null, sd3 = 9e9;
-          for (let i = 0; i < W.flickers.length; i++) {
-            const f = W.flickers[i];
-            if (f.intensity <= 0.02 || !f.wp) continue;
-            const dx = rx - f.x, dz = rz - f.z;
-            const d2 = dx * dx + dz * dz;
-            if (d2 > 82 * 82 && !noFog) continue;
-            if (d2 < sd0) {
-              sl3 = sl2; sd3 = sd2; sl2 = sl1; sd2 = sd1; sl1 = sl0; sd1 = sd0; sl0 = f; sd0 = d2;
-            } else if (d2 < sd1) {
-              sl3 = sl2; sd3 = sd2; sl2 = sl1; sd2 = sd1; sl1 = f; sd1 = d2;
-            } else if (d2 < sd2) {
-              sl3 = sl2; sd3 = sd2; sl2 = f; sd2 = d2;
-            } else if (d2 < sd3) {
-              sl3 = f; sd3 = d2;
+          const pMove2 = (rx - W._lastPoolX) * (rx - W._lastPoolX) + (rz - W._lastPoolZ) * (rz - W._lastPoolZ);
+          const needReassign = W._lampsDirty || pMove2 >= 2.25 || W._lastPoolBlackout !== W.powerBlackout || W._lastPoolNoFog !== noFog;
+          if (needReassign) {
+            W._lampsDirty = false;
+            W._lastPoolX = rx; W._lastPoolZ = rz;
+            W._lastPoolBlackout = W.powerBlackout;
+            W._lastPoolNoFog = noFog;
+            let sl0 = null, sd0 = 9e9, sl1 = null, sd1 = 9e9, sl2 = null, sd2 = 9e9, sl3 = null, sd3 = 9e9;
+            for (let i = 0; i < W.flickers.length; i++) {
+              const f = W.flickers[i];
+              if (f.intensity <= 0.02 || !f.wp) continue;
+              const dx = rx - f.x, dz = rz - f.z;
+              const d2 = dx * dx + dz * dz;
+              if (d2 > 82 * 82 && !noFog) continue;
+              if (d2 < sd0) {
+                sl3 = sl2; sd3 = sd2; sl2 = sl1; sd2 = sd1; sl1 = sl0; sd1 = sd0; sl0 = f; sd0 = d2;
+              } else if (d2 < sd1) {
+                sl3 = sl2; sd3 = sd2; sl2 = sl1; sd2 = sd1; sl1 = f; sd1 = d2;
+              } else if (d2 < sd2) {
+                sl3 = sl2; sd3 = sd2; sl2 = f; sd2 = d2;
+              } else if (d2 < sd3) {
+                sl3 = f; sd3 = d2;
+              }
             }
-          }
-          const topLamps = [sl0, sl1, sl2, sl3];
-          for (let pi = 0; pi < W.streetLampPool.length; pi++) {
-            const pl = W.streetLampPool[pi];
-            const f = topLamps[pi];
-            if (f) {
-              pl.position.copy(f.wp);
-              pl.intensity = f.intensity;
-            } else {
-              pl.intensity = 0;
+            const pool = W.streetLampPool;
+            for (let pi = 0; pi < pool.length; pi++) {
+              const pl = pool[pi];
+              const f = pi === 0 ? sl0 : pi === 1 ? sl1 : pi === 2 ? sl2 : sl3;
+              pl._lamp = f || null;
+              if (f) {
+                pl.position.copy(f.wp);
+                pl.intensity = f.intensity;
+              } else {
+                pl.intensity = 0;
+              }
+            }
+          } else {
+            const pool = W.streetLampPool;
+            for (let pi = 0; pi < pool.length; pi++) {
+              const pl = pool[pi];
+              pl.intensity = pl._lamp ? pl._lamp.intensity : 0;
             }
           }
         }
@@ -5225,16 +5341,16 @@
         const speed = ct.state === 'uploading' ? 8.5 : ct.state === 'done' ? 3.2 : 2.1;
         const pulse = 0.5 + 0.5 * Math.sin(time * speed);
         const on = ct.state === 'uploading' ? (Math.sin(time * 12) > 0) : (pulse > 0.35);
-        ct.beaconMat.color.setHex(ct.state === 'done' ? 0x3aff9c : (on ? 0xff2b1f : 0x4a0b08));
-        ct.beaconLight.color.setHex(ct.state === 'done' ? 0x3aff9c : 0xff241a);
-        ct.beaconLight.intensity = ct.state === 'done' ? 2.2 : (on ? 2.0 : 0.15);
-        ct.beaconGlow.visible = on || ct.state === 'done';
+        const wantHex = ct.state === 'done' ? 0x3aff9c : (on ? 0xff2b1f : 0x4a0b08);
+        if (ct._bHex !== wantHex) { ct._bHex = wantHex; ct.beaconMat.color.setHex(wantHex); }
+        const wantVis = on || ct.state === 'done';
+        if (ct._bVis !== wantVis) { ct._bVis = wantVis; ct.beaconGlow.visible = wantVis; }
         if (ct.state === 'uploading' && ct.consoleGlow) {
           ct.consoleGlow.material.opacity = 0.6 + 0.35 * Math.sin(time * 16);
         }
       }
+      let nearG = null, nearGD2 = 48 * 48;
       if (W.generators && W.generators.length) {
-        let nearG = null, nearGD2 = 48 * 48;
         for (let i = 0; i < W.generators.length; i++) {
           const g = W.generators[i];
           const gd2 = pPos ? ((pPos.x - g.pos.x) * (pPos.x - g.pos.x) + (pPos.z - g.pos.z) * (pPos.z - g.pos.z)) : 9e9;
@@ -5243,23 +5359,14 @@
               const chug = Math.sin(time * 42 + i * 2.1) * 0.006;
               g.eng.position.y = 0.56 + Math.abs(chug);
               g.intensity = 1.35 + 0.3 * Math.sin(time * 7 + i);
-              g.glow.visible = true;
+              if (!g.glow.visible) g.glow.visible = true;
             } else {
               const blink = Math.sin(time * 3.1 + i * 1.4) > 0.15;
               g.intensity = blink ? 0.95 : 0.1;
-              g.glow.visible = blink;
+              if (g.glow.visible !== blink) g.glow.visible = blink;
             }
           }
           if (pPos && gd2 < nearGD2) { nearGD2 = gd2; nearG = g; }
-        }
-        if (W.generatorLight) {
-          if (nearG) {
-            W.generatorLight.position.copy(nearG.lightPos);
-            W.generatorLight.color.setHex(nearG.active ? 0x3cff88 : 0xff3020);
-            W.generatorLight.intensity = nearG.intensity;
-          } else {
-            W.generatorLight.intensity = 0;
-          }
         }
       }
       if (W.fuelCans && W.fuelCans.length) {
@@ -5274,16 +5381,43 @@
           c.glow.scale.set(1.15 * p, 1.15 * p, 1);
         }
       }
-      if (W.evacCar && W.evacCar.active) {
+      const evacActive = !!(W.evacCar && W.evacCar.active);
+      let evacD2 = 9e9;
+      if (evacActive) {
         const ec = W.evacCar;
+        if (pPos) {
+          const edx = pPos.x - ec.pos.x, edz = pPos.z - ec.pos.z;
+          evacD2 = edx * edx + edz * edz;
+        }
         const pulse = 0.5 + 0.5 * Math.sin(time * 6.5);
         ec.shellMat.opacity = 0.72 + 0.26 * pulse;
         ec.edgeMat.opacity = 0.8 + 0.2 * pulse;
         ec.haloLight.intensity = 2.6 + 1.6 * pulse;
         if (ec.group.userData && ec.group.userData.red && ec.group.userData.blue) {
           const flip = ((time * 8) | 0) % 2 === 0;
-          ec.group.userData.red.material.color.setHex(flip ? 0xff2020 : 0x350808);
-          ec.group.userData.blue.material.color.setHex(!flip ? 0x2070ff : 0x081535);
+          if (ec._lastFlip !== flip) {
+            ec._lastFlip = flip;
+            ec.group.userData.red.material.color.setHex(flip ? 0xff2020 : 0x350808);
+            ec.group.userData.blue.material.color.setHex(!flip ? 0x2070ff : 0x081535);
+          }
+        }
+      }
+      if (W.generatorLight) {
+        if (evacActive && (!pPos || evacD2 < 46 * 46 || !nearG || evacD2 < nearGD2)) {
+          const ec = W.evacCar;
+          W.generatorLight.position.set(ec.pos.x, 2.2, ec.pos.z);
+          W.generatorLight.color.setHex(0xffffff);
+          W.generatorLight.distance = 34;
+          W.generatorLight.decay = 1.3;
+          W.generatorLight.intensity = ec.haloLight.intensity;
+        } else if (nearG) {
+          W.generatorLight.position.copy(nearG.lightPos);
+          W.generatorLight.color.setHex(nearG.active ? 0x3cff88 : 0xff3020);
+          W.generatorLight.distance = 12;
+          W.generatorLight.decay = 1.6;
+          W.generatorLight.intensity = nearG.intensity;
+        } else {
+          W.generatorLight.intensity = 0;
         }
       }
 
@@ -5311,11 +5445,15 @@
             if (lamp.level > 0.005) {
               lamp.level = Math.max(0, lamp.level - dt * 5.5);
               const isFl = lamp.style === 'fluoro';
-              lamp.mesh.material = lamp.level > 0.5 ? (isFl ? M.lampFluoro : M.lampOn) : lamp.level > 0.08 ? (isFl ? M.lampFluoroDim : M.lampEmber) : M.lampOff;
+              const wantIdx = lamp.level > 0.5 ? 2 : lamp.level > 0.08 ? 1 : 0;
+              if (lamp._matIdx !== wantIdx) {
+                lamp._matIdx = wantIdx;
+                lamp.mesh.material = wantIdx === 2 ? (isFl ? M.lampFluoro : M.lampOn) : wantIdx === 1 ? (isFl ? M.lampFluoroDim : M.lampEmber) : M.lampOff;
+              }
             } else {
               lamp.level = 0;
               lamp.phase = 'pause';
-              if (lamp.mesh.material !== M.lampOff) lamp.mesh.material = M.lampOff;
+              if (lamp._matIdx !== 0) { lamp._matIdx = 0; lamp.mesh.material = M.lampOff; }
             }
             continue;
           }
@@ -5397,9 +5535,11 @@
           lamp.level += (lamp.target - lamp.level) * k;
 
           const isFl = lamp.style === 'fluoro';
-          if (lamp.level > 0.50) lamp.mesh.material = isFl ? M.lampFluoro : M.lampOn;
-          else if (lamp.level > 0.085) lamp.mesh.material = isFl ? M.lampFluoroDim : M.lampEmber;
-          else lamp.mesh.material = M.lampOff;
+          const wantIdx = lamp.level > 0.50 ? 2 : lamp.level > 0.085 ? 1 : 0;
+          if (lamp._matIdx !== wantIdx) {
+            lamp._matIdx = wantIdx;
+            lamp.mesh.material = wantIdx === 2 ? (isFl ? M.lampFluoro : M.lampOn) : wantIdx === 1 ? (isFl ? M.lampFluoroDim : M.lampEmber) : M.lampOff;
+          }
 
           if (lamp.level > 0.025) {
             if (d2 < t0D2) {
@@ -5434,16 +5574,31 @@
           }
         }
       }
-      const pkCullR = (!pPos || noFog) ? 9999 : (S.viewDistance === 'near' ? 68 : S.viewDistance === 'far' ? 140 : 92);
-      const pkCullR2 = pkCullR * pkCullR;
-      for (let i = 0; i < W.pickups.length; i++) {
-        const p = W.pickups[i];
-        if (p.taken) continue;
-        const vis = (!pPos || noFog) ? true : ((pPos.x - p.pos.x) * (pPos.x - p.pos.x) + (pPos.z - p.pos.z) * (pPos.z - p.pos.z) <= pkCullR2);
-        if (p.mesh.visible !== vis) p.mesh.visible = vis;
-        if (!vis || p.type === 'rock') continue;
-        p.mesh.position.y = p.baseY + Math.sin(time * 2 + p.pos.x) * 0.06;
-        p.mesh.rotation.y += dt;
+      {
+        const px = pPos ? pPos.x : 0, pz = pPos ? pPos.z : 0;
+        const pkMoved2 = pPos ? ((px - W._lastPkCullX) * (px - W._lastPkCullX) + (pz - W._lastPkCullZ) * (pz - W._lastPkCullZ)) : 9e9;
+        if (W._pickupsDirty || W._lastPkCount !== W.pickups.length || W._lastNoFogPk !== noFog || (!pPos && W._lastPkCullX !== 0) || (pPos && pkMoved2 >= 9.0)) {
+          W._pickupsDirty = false;
+          W._lastPkCount = W.pickups.length;
+          W._lastNoFogPk = noFog;
+          W._lastPkCullX = px;
+          W._lastPkCullZ = pz;
+          const pkCullR = (!pPos || noFog) ? 9999 : (S.viewDistance === 'near' ? 68 : S.viewDistance === 'far' ? 140 : 92);
+          const pkCullR2 = pkCullR * pkCullR;
+          for (let i = 0; i < W.pickups.length; i++) {
+            const p = W.pickups[i];
+            if (p.taken) continue;
+            const vis = (!pPos || noFog) ? true : ((px - p.pos.x) * (px - p.pos.x) + (pz - p.pos.z) * (pz - p.pos.z) <= pkCullR2);
+            if (p.mesh.visible !== vis) p.mesh.visible = vis;
+          }
+        }
+        const bobList = W._bobbingPickups || W.pickups;
+        for (let i = 0; i < bobList.length; i++) {
+          const p = bobList[i];
+          if (p.taken || p.type === 'rock' || !p.mesh.visible) continue;
+          p.mesh.position.y = p.baseY + Math.sin(time * 2 + p.pos.x) * 0.06;
+          p.mesh.rotation.y += dt;
+        }
       }
       for (let i = W.flyingDebris.length - 1; i >= 0; i--) {
         const d = W.flyingDebris[i];
@@ -5888,9 +6043,8 @@
         bGlow.position.y = 0.60;
         bGlow.scale.set(3.2, 3.2, 1);
         bGlow.visible = false;
-        const bLight = new THREE.PointLight(0xff241c, 0, 52, 1.6);
-        bLight.position.y = 0.72;
-        beaconGroup.add(bMast, bBulb, bGlow, bLight);
+        const bLight = { intensity: 0 };
+        beaconGroup.add(bMast, bBulb, bGlow);
         beaconGroup.position.copy(apexPos);
         W.root.add(beaconGroup);
         W.waterTowerBeacon = {
@@ -5979,6 +6133,7 @@
     }
 
     W.placeEvidence(opts.evSeed);
+    W._bobbingPickups = W.pickups.filter(p => p.type !== 'rock');
     for (let i = 0; i < W.fences.length; i++) W.fences[i].idx = i;
     for (let i = 0; i < W.hideSpots.length; i++) W.hideSpots[i].idx = i;
     for (let i = 0; i < W.pickups.length; i++) W.pickups[i].idx = i;
@@ -5994,6 +6149,111 @@
         obj.updateMatrix();
       }
     })(W.root);
+
+    W.dispose = function () {
+      const seenG = new Set(), seenM = new Set(), seenT = new Set();
+      const collectMat = (m) => {
+        if (!m || seenM.has(m)) return;
+        seenM.add(m);
+        const texKeys = ['map', 'alphaMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'normalMap', 'bumpMap'];
+        for (let k = 0; k < texKeys.length; k++) {
+          const tx = m[texKeys[k]];
+          if (tx && (!tx.userData || !tx.userData._cachedTex)) seenT.add(tx);
+        }
+      };
+      const collectObj = (obj) => {
+        if (!obj || !obj.traverse) return;
+        obj.traverse(o => {
+          if (o.geometry) seenG.add(o.geometry);
+          if (Array.isArray(o.material)) {
+            for (let i = 0; i < o.material.length; i++) collectMat(o.material[i]);
+          } else if (o.material) {
+            collectMat(o.material);
+          }
+        });
+      };
+      collectObj(W.root);
+      collectObj(W.sky);
+      collectObj(W.stars);
+      collectObj(W.moon);
+      collectObj(W.moonHalo);
+      if (W.dust && W.dust.pts) collectObj(W.dust.pts);
+      if (W._keepStaticGeos) W._keepStaticGeos.forEach(g => { if (g) seenG.add(g); });
+      if (W._evOwnedGeos) {
+        for (let i = 0; i < W._evOwnedGeos.length; i++) seenG.add(W._evOwnedGeos[i]);
+        W._evOwnedGeos.length = 0;
+      }
+      if (KIT) {
+        Object.values(KIT).forEach(v => {
+          if (!v) return;
+          if (v.isBufferGeometry) seenG.add(v);
+          else if (v.isMaterial) collectMat(v);
+        });
+      }
+      collectMat(roadEWMat);
+      collectMat(W.skyMat);
+      Object.values(M).forEach(v => {
+        if (Array.isArray(v)) {
+          for (let i = 0; i < v.length; i++) collectMat(v[i]);
+        } else if (v && v.isMaterial) {
+          collectMat(v);
+        }
+      });
+      if (clawTex && (!clawTex.userData || !clawTex.userData._cachedTex)) seenT.add(clawTex);
+      if (sprayTex && (!sprayTex.userData || !sprayTex.userData._cachedTex)) seenT.add(sprayTex);
+      if (wallMapTex && (!wallMapTex.userData || !wallMapTex.userData._cachedTex)) seenT.add(wallMapTex);
+      _glowCache.forEach(tx => { if (tx && (!tx.userData || !tx.userData._cachedTex)) seenT.add(tx); });
+
+      const rmParent = o => { if (o && o.parent) o.parent.remove(o); };
+      rmParent(W.root);
+      rmParent(W.sky);
+      rmParent(W.stars);
+      rmParent(W.moon);
+      rmParent(W.moonHalo);
+      if (W.dust) rmParent(W.dust.pts);
+      rmParent(W.hemi);
+      if (W.moonLight) {
+        if (W.moonLight.shadow && W.moonLight.shadow.map) { W.moonLight.shadow.map.dispose(); W.moonLight.shadow.map = null; }
+        rmParent(W.moonLight.target);
+        rmParent(W.moonLight);
+      }
+
+      seenG.forEach(g => { if (g && g.dispose) g.dispose(); });
+      seenM.forEach(m => { if (m && m.dispose) m.dispose(); });
+      seenT.forEach(tx => { if (tx && tx.dispose) tx.dispose(); });
+
+      _glowCache.clear();
+      _discardedGeos.clear();
+      _colGrid.clear();
+      _occGrid.clear();
+      _treeGrid.clear();
+      RESERVED.length = 0;
+      _debrisPool.length = 0;
+      W.colliders.length = 0;
+      W.occluders.length = 0;
+      W.baseOccluders.length = 0;
+      W.evColliders.length = 0;
+      W.evOccluders.length = 0;
+      W.buildings.length = 0;
+      W.fences.length = 0;
+      W.hideSpots.length = 0;
+      W.pickups.length = 0;
+      if (W._bobbingPickups) W._bobbingPickups.length = 0;
+      W.flickers.length = 0;
+      W.dynamicFlickers.length = 0;
+      W.streetLampPool.length = 0;
+      W.interiorLamps.length = 0;
+      W.interiorPool.length = 0;
+      W.birds.length = 0;
+      if (W.birdClusters) W.birdClusters.length = 0;
+      W.flyingDebris.length = 0;
+      W.pineCoords = null;
+      W.pineOrigMatrices = null;
+      W._titleStaticCull = null;
+      W._titleSpecialRoots = null;
+      W._keepStaticGeos = null;
+      if (W.dust) { W.dust.pos = null; W.dust.phase = null; }
+    };
 
     W.spawn = new THREE.Vector3(1.2, 0, -HALF + 6);
     W.playerCarPos = new THREE.Vector3(-3, 0, -HALF + 5);

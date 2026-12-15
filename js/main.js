@@ -53,6 +53,7 @@
   const remotePlayers = new Map(); // id -> LO.RemotePlayer
   const remoteRocks = [];
   const _coopPlayers = [];
+  const _coopNames = [];
   const _rpList = [];
   const _specTarget = new THREE.Vector3();
   let lastWorldSnap = null;
@@ -2144,8 +2145,20 @@
     };
     if (LO.Map && LO.Map.resetCache) LO.Map.resetCache();
     disposeRemotePlayers();
-    if (siren) siren.dispose();
     withEffectiveSettings(useUltra, () => {
+      if (player && player.dispose) player.dispose();
+      player = null;
+      if (siren) siren.dispose();
+      if (moths) moths.dispose();
+      if (sneaky && sneaky.dispose) sneaky.dispose();
+      else if (sneaky && scene && sneaky.root && sneaky.root.parent) sneaky.root.parent.remove(sneaky.root);
+      if (fastone) fastone.dispose();
+      if (hazards && hazards.dispose) hazards.dispose();
+      if (entitiesV285 && entitiesV285.dispose) entitiesV285.dispose();
+      entitiesV285 = null;
+      if (world && world.dispose) world.dispose();
+      world = null;
+      carrionSpotCache = null;
       scene = new THREE.Scene();
       scene.background = new THREE.Color(0x05070a);
       scene.fog = new THREE.FogExp2(0x010102, S.viewDistance === 'far' ? 0.014 : 0.022);
@@ -2153,12 +2166,6 @@
       camera.children.slice().forEach(c => camera.remove(c));
       world = LO.World.build(scene, seed !== undefined ? { seed, evSeed } : undefined);
       siren = new LO.SirenHead(scene, world);
-      if (moths) moths.dispose();
-      if (sneaky) scene && sneaky.root.parent && sneaky.root.parent.remove(sneaky.root);
-      if (fastone) fastone.dispose();
-      if (hazards && hazards.dispose) hazards.dispose();
-      if (entitiesV285 && entitiesV285.dispose) entitiesV285.dispose();
-      entitiesV285 = null;
       LO.ambush = { active: null, gapUntil: 0, now: 0 };
       moths = new LO.Moths(scene, world);
       sneaky = new LO.Sneaky(scene, world);
@@ -2228,8 +2235,8 @@
         }
       };
     }
-    titleSpot = new THREE.SpotLight(0xfff1d6, 0, 90, 0.42, 0.5, 1.2);
-    scene.add(titleSpot, titleSpot.target);
+    titleSpot = useUltra ? new THREE.SpotLight(0xfff1d6, 0, 90, 0.42, 0.5, 1.2) : null;
+    if (titleSpot) scene.add(titleSpot, titleSpot.target);
     moths.onShriek = (pos, culprit) => {
       if (state !== 'play' && state !== 'spectate') return;
       if (state === 'play') {
@@ -2977,10 +2984,11 @@
       );
     } else if (id === 'mimic') {
       svg.append(
-        mk('ellipse', { cx: '24', cy: '15', rx: '5.5', ry: '7' }),
-        mk('path', { d: 'M15 24 L33 24 L35 40 L13 40 Z' }),
-        mk('path', { d: 'M36 12 C40 15, 40 20, 36 23' }),
-        mk('path', { d: 'M39 9 C44 14, 44 21, 39 26' })
+        mk('ellipse', { cx: '24', cy: '13', rx: '5.2', ry: '6.6' }),
+        mk('path', { d: 'M15 21 L33 21 L35 34 L29 32 L24 35 L19 32 L13 34 Z' }),
+        mk('line', { x1: '14', y1: '40', x2: '34', y2: '40' }),
+        mk('path', { d: 'M36 10 C40 13, 40 18, 36 21' }),
+        mk('path', { d: 'M39 7 C44 12, 44 19, 39 24' })
       );
     } else if (id === 'timber') {
       svg.append(
@@ -3826,7 +3834,6 @@
       if (entitiesV285.hound && entitiesV285.hound.group) entitiesV285.hound.group.visible = false;
       if (entitiesV285.mimic && entitiesV285.mimic.group) {
         entitiesV285.mimic.group.visible = false;
-        if (entitiesV285.mimic.voidGroup) entitiesV285.mimic.voidGroup.visible = false;
       }
       if (entitiesV285.timbers) {
         for (let i = 0; i < entitiesV285.timbers.length; i++) {
@@ -4162,7 +4169,6 @@
       if (entitiesV285) {
         if (entitiesV285.mimic && entitiesV285.mimic.group) {
           entitiesV285.mimic.group.visible = false;
-          if (entitiesV285.mimic.voidGroup) entitiesV285.mimic.voidGroup.visible = false;
         }
         if (shotId !== 'carrion_snares') {
           if (entitiesV285.snares && entitiesV285.snares[0]) {
@@ -4458,7 +4464,7 @@
     A.setFlashlightBuzz(false); A.setHeartbeat(0); A.setTenant(0); A.setSilentOne(0);
     A.setBreathing && A.setBreathing(0);
     A.setTrailhoundSniff && A.setTrailhoundSniff(false);
-    A.setMimicBlackhole && A.setMimicBlackhole(false);
+    A.setMimicPull && A.setMimicPull(false);
     A.setStillness(false); document.body.classList.remove('still'); A.setMothFlutter(0);
     A.setProximityAmbient && A.setProximityAmbient(0);
     A.updateBirdsong && A.updateBirdsong(0, null, true, 110, false);
@@ -4466,9 +4472,11 @@
     A.setEnvHum && A.setEnvHum(0);
     $('silent-one').style.opacity = 0;
     state = 'title';
-    if (!renderer) createRenderer(true);
+    withEffectiveSettings(true, () => {
+      if (!renderer || _builtRendererAntialias !== !!S.antialias) createRenderer(true);
+    });
     ensurePendingRunSeeds(true);
-    if (!world || worldDirty || !_worldPristine || _builtWorldQuality !== ultraQualitySig() || _builtWorldVer !== S.gameVersion || _builtWorldSeed !== pendingRunSeed) {
+    if (!world || worldDirty || !_worldPristine || _builtWorldQuality !== ultraQualitySig() || !titleSpot || _builtWorldVer !== S.gameVersion || _builtWorldSeed !== pendingRunSeed) {
       buildWorld(pendingRunSeed, pendingEvSeed, true);
     } else {
       restoreTitleSceneVisibility();
@@ -4520,7 +4528,7 @@
       Net.players.forEach(p => { p.alive = !p.hiddenAdmin; p.hidden = false; p.hideSpotIdx = -1; p.health = 100; });
       syncRemotePlayersRoster();
     }
-    titleSpot.intensity = 0; siren.root.visible = true; $('title-fade').style.opacity = 0;
+    if (titleSpot) titleSpot.intensity = 0; siren.root.visible = true; $('title-fade').style.opacity = 0;
     const showRocks = V().rocks;
     world.pickups.forEach(p => {
       p.taken = (p.type === 'rock' && !showRocks);
@@ -4584,7 +4592,9 @@
     A.stopVoices();
     hideAllScreens();
     state = 'loading';
-    if (!renderer) createRenderer(false);
+    withEffectiveSettings(false, () => {
+      if (!renderer || _builtRendererAntialias !== !!S.antialias) createRenderer(false);
+    });
     resetRun(seed, evSeed);
     applyDisplay();
     ui.fadeOut(0.8);
@@ -4731,7 +4741,7 @@
     A.setGeneratorHum && A.setGeneratorHum(null);
     A.setBreathing && A.setBreathing(0);
     A.setTrailhoundSniff && A.setTrailhoundSniff(false);
-    A.setMimicBlackhole && A.setMimicBlackhole(false);
+    A.setMimicPull && A.setMimicPull(false);
     A.setProximityAmbient && A.setProximityAmbient(0);
     A.updateBirdsong && A.updateBirdsong(0, null, true, 110, false);
     A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.15);
@@ -4957,7 +4967,7 @@
     A.setFlashlightBuzz(false); A.setHeartbeat(0);
     A.setBreathing && A.setBreathing(0);
     A.setTrailhoundSniff && A.setTrailhoundSniff(false);
-    A.setMimicBlackhole && A.setMimicBlackhole(false);
+    A.setMimicPull && A.setMimicPull(false);
     A.setProximityAmbient && A.setProximityAmbient(0);
     A.updateBirdsong && A.updateBirdsong(0, null, true, 110, false);
     A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.15);
@@ -5049,7 +5059,7 @@
       'Keep moving forward and avoid touching or backing into the Trailhound; Siren Head’s approach drives it off.',
     ] },
     mimic: { title: 'WRONG VOICE IN THE FOG', tips: [
-      'When The Mimic’s blackhole pull locks onto your vision, repeatedly flicker your flashlight ([F]) on and off to dispel it.',
+      'When The Mimic forces your vision toward it, repeatedly flicker your flashlight ([F]) on and off to dispel it.',
       'Do not let your gaze rest on it for too long (whether your light is on or off) or it will enrage and snap your neck.',
     ] },
     timber: { title: 'FALSE PINE IN THE TREES', tips: [
@@ -5071,13 +5081,16 @@
     if (gr) gr.style.filter = '';
     const vf = $('viewfinder');
     if (vf) vf.style.opacity = '';
+    _hc.vfOp = '';
     lastRootFilter = '';
   }
   function clearFallFx() {
     _hc.fallOp = '';
     _hc.fallScale = '';
+    _hc.fallDisp = 'none';
     const el = hudEl('fallFx', () => $('fall-fx'));
     if (el) {
+      el.style.display = 'none';
       el.style.opacity = '0';
       el.style.transform = '';
     }
@@ -5319,7 +5332,7 @@
     A.stopVoices();
     A.setBreathing && A.setBreathing(0);
     A.setTrailhoundSniff && A.setTrailhoundSniff(false);
-    A.setMimicBlackhole && A.setMimicBlackhole(false);
+    A.setMimicPull && A.setMimicPull(false);
     A.setTenant(0);
     if (document.pointerLockElement) document.exitPointerLock();
     A.playMusic(null, 0.5);
@@ -5364,7 +5377,7 @@
     A.stopVoices();
     A.setBreathing && A.setBreathing(0);
     A.setTrailhoundSniff && A.setTrailhoundSniff(false);
-    A.setMimicBlackhole && A.setMimicBlackhole(false);
+    A.setMimicPull && A.setMimicPull(false);
     if (document.pointerLockElement) document.exitPointerLock();
     if (!Net || !Net.isCoop()) {
       siren.scripted = true;
@@ -5675,8 +5688,13 @@
     hasMap: null, adminMap: null, mapOpen: null, noiseW: '', markLeft: '', stamW: '',
     stamTired: null, stamCrit: null, stamLow: null, batW: '', batLow: null,
     prompt: null, crossDisp: '', hpW: '', hpNum: '', hpLow: null, hpBeat: null,
-    vfOpen: null, vfLocked: null, vfInfo: '', vfFilm: '', vfFlareVis: null, subMode: '', fallOp: '', fallScale: ''
+    vfOpen: null, vfLocked: null, vfInfo: '', vfFilm: '', vfFlareVis: null, vfOp: '',
+    subMode: '', fallOp: '', fallScale: '', fallDisp: 'none',
+    hideView: null, hideRestless: null, hideText: '', tenantOp: '', tenantTf: '', tenantRed: '',
+    expoOp: '', expoS: '', expoB: '', expoTwitch: null,
+    soOp: '', soAttack: null, soK: '', soText: ''
   };
+  let _mapDrawAccum = 0;
   const _flPos = new THREE.Vector3(), _flDir = new THREE.Vector3(), _flCamDir = new THREE.Vector3();
   const _flProj = new THREE.Vector3(), _flBounceHit = new THREE.Vector3();
   const _flRay = new THREE.Raycaster();
@@ -5924,7 +5942,10 @@
   function resetHudCache() {
     for (const k in _hc) _hc[k] = null;
     for (const k in _mc) _mc[k] = undefined;
-    _hc.noiseW = _hc.markLeft = _hc.stamW = _hc.batW = _hc.crossDisp = _hc.hpW = _hc.hpNum = _hc.vfInfo = _hc.vfFilm = _hc.subMode = _hc.fallOp = _hc.fallScale = '';
+    _hc.noiseW = _hc.markLeft = _hc.stamW = _hc.batW = _hc.crossDisp = _hc.hpW = _hc.hpNum = _hc.vfInfo = _hc.vfFilm = _hc.vfOp = _hc.subMode = _hc.fallOp = _hc.fallScale = '';
+    _hc.hideText = _hc.tenantOp = _hc.tenantTf = _hc.tenantRed = _hc.expoOp = _hc.expoS = _hc.expoB = _hc.soOp = _hc.soK = _hc.soText = '';
+    _hc.fallDisp = 'none';
+    _mapDrawAccum = 0;
     lastStatus = ''; lastHideType = '';
     resetFlareState();
     clearFlashStrobe();
@@ -5953,6 +5974,7 @@
     const mapOpen = !!(player.mapOpen && hasMap);
     if (_hc.adminMap !== adminMap) {
       _hc.adminMap = adminMap;
+      _mapDrawAccum = 0;
       const badge = hudEl('badge', () => $('map-hud-badge'));
       if (badge) {
         badge.classList.toggle('admin-map', adminMap);
@@ -5971,36 +5993,42 @@
       const badge = hudEl('badge', () => $('map-hud-badge'));
       if (badge) badge.classList.toggle('show', hasMap);
     }
+    const mapToggledOpen = mapOpen && _hc.mapOpen !== true;
     if (_hc.mapOpen !== mapOpen) {
       _hc.mapOpen = mapOpen;
       document.body.classList.toggle('map-open', mapOpen);
       const badge = hudEl('badge', () => $('map-hud-badge'));
       if (badge) badge.classList.toggle('open', mapOpen);
       show('map-overlay', mapOpen);
+      if (!mapOpen) _mapDrawAccum = 0;
     }
     if (mapOpen && LO.Map) {
-      let rpList = null;
-      if (Net && Net.isCoop()) {
-        _rpList.length = 0;
-        remotePlayers.forEach(rp => _rpList.push(rp));
-        rpList = _rpList;
+      _mapDrawAccum -= dt;
+      if (mapToggledOpen || _mapDrawAccum <= 0) {
+        _mapDrawAccum = 0.05;
+        let rpList = null;
+        if (Net && Net.isCoop()) {
+          _rpList.length = 0;
+          remotePlayers.forEach(rp => _rpList.push(rp));
+          rpList = _rpList;
+        }
+        LO.Map.draw({
+          world,
+          player,
+          remotePlayers: rpList,
+          hintTarget,
+          evidenceCount,
+          evidenceNeeded: EVIDENCE_NEEDED,
+          forestRing: !!verNow.forestRing,
+          hazards: (hazards && verNow.hazards && !(LO.admin && LO.admin.noHazards)) ? hazards.list : null,
+          adminMap,
+          siren: adminMap ? siren : null,
+          fastone: adminMap ? fastone : null,
+          sneaky: adminMap ? sneaky : null,
+          moths: adminMap ? moths : null,
+          entitiesV285: adminMap ? entitiesV285 : null,
+        });
       }
-      LO.Map.draw({
-        world,
-        player,
-        remotePlayers: rpList,
-        hintTarget,
-        evidenceCount,
-        evidenceNeeded: EVIDENCE_NEEDED,
-        forestRing: !!verNow.forestRing,
-        hazards: (hazards && verNow.hazards && !(LO.admin && LO.admin.noHazards)) ? hazards.list : null,
-        adminMap,
-        siren: adminMap ? siren : null,
-        fastone: adminMap ? fastone : null,
-        sneaky: adminMap ? sneaky : null,
-        moths: adminMap ? moths : null,
-        entitiesV285: adminMap ? entitiesV285 : null,
-      });
     }
 
     const noiseW = Math.min(100, player.noiseRadius / 50 * 100).toFixed(1) + '%';
@@ -6054,8 +6082,12 @@
       hudEl('crosshair', () => $('crosshair')).style.display = crossDisp;
     }
     const hideEl = hudEl('hideEl', () => $('hide-overlay'));
-    show('hide-overlay', !!player.hideView);
-    const hideType = player.hideView ? (player.hideSpotType || 'locker') : '';
+    const hideVis = !!player.hideView;
+    if (hideVis !== _hc.hideView) {
+      _hc.hideView = hideVis;
+      show('hide-overlay', hideVis);
+    }
+    const hideType = hideVis ? (player.hideSpotType || 'locker') : '';
     if (hideType !== lastHideType) {
       lastHideType = hideType;
       hideEl.classList.toggle('type-locker', hideType === 'locker');
@@ -6068,11 +6100,16 @@
       // a red eye opens in the dark and keeps coming closer until it reaches you
       tenantEye = Math.max(0, (tf - 0.25) / 0.75);
       const ex = hudEl('tenantEye', () => $('tenant-eye'));
-      ex.style.opacity = tenantEye > 0 ? Math.min(1, 0.35 + tenantEye) : 0;
-      ex.style.transform = `translate(-50%, -50%) scale(${(0.18 + Math.pow(tenantEye, 1.6) * 3.6).toFixed(3)})`;
-      hudEl('tenantRed', () => $('tenant-red')).style.opacity = (Math.pow(tenantEye, 1.3) * 0.95).toFixed(3);
-      hudEl('hideText', () => $('hide-text')).textContent = tenantEye > 0 ? 'Get out of there' : 'HIDING — press E to leave';
-      hideEl.classList.toggle('restless', tenantEye > 0.6);
+      const tOp = tenantEye > 0 ? Math.min(1, 0.35 + tenantEye).toFixed(3) : '0';
+      const tTf = `translate(-50%, -50%) scale(${(0.18 + Math.pow(tenantEye, 1.6) * 3.6).toFixed(3)})`;
+      const tRed = (Math.pow(tenantEye, 1.3) * 0.95).toFixed(3);
+      const hTxt = tenantEye > 0 ? 'Get out of there' : 'HIDING — press E to leave';
+      const hRest = tenantEye > 0.6;
+      if (tOp !== _hc.tenantOp) { _hc.tenantOp = tOp; ex.style.opacity = tOp; }
+      if (tTf !== _hc.tenantTf) { _hc.tenantTf = tTf; ex.style.transform = tTf; }
+      if (tRed !== _hc.tenantRed) { _hc.tenantRed = tRed; hudEl('tenantRed', () => $('tenant-red')).style.opacity = tRed; }
+      if (hTxt !== _hc.hideText) { _hc.hideText = hTxt; hudEl('hideText', () => $('hide-text')).textContent = hTxt; }
+      if (hRest !== _hc.hideRestless) { _hc.hideRestless = hRest; hideEl.classList.toggle('restless', hRest); }
       A.setTenant(Math.max(0, (tf - 0.3) / 0.7));
       if (tenantEye > 0 && !A.still) {
         _tenantStepCd -= dt;
@@ -6092,10 +6129,14 @@
     const ex = hudEl('exposure', () => $('exposure'));
     const ek = Math.max(0, Math.min(1, (player.exposure - LO.EXPO.SHOW) / (LO.EXPO.LUNGE - LO.EXPO.SHOW)));
     if (player.zoom > 0.5 && player.exposure >= LO.EXPO.SHOW - 0.5) {
-      ex.style.opacity = 0.25 + ek * 0.75;
-      ex.style.setProperty('--s', (0.3 + ek * 1.2).toFixed(3));
-      ex.style.setProperty('--b', (6 - ek * 4).toFixed(1) + 'px');
-      ex.classList.toggle('twitch', ek > 0.6);
+      const eOp = (0.25 + ek * 0.75).toFixed(3);
+      const eS = (0.3 + ek * 1.2).toFixed(3);
+      const eB = (6 - ek * 4).toFixed(1) + 'px';
+      const eTw = ek > 0.6;
+      if (eOp !== _hc.expoOp) { _hc.expoOp = eOp; ex.style.opacity = eOp; }
+      if (eS !== _hc.expoS) { _hc.expoS = eS; ex.style.setProperty('--s', eS); }
+      if (eB !== _hc.expoB) { _hc.expoB = eB; ex.style.setProperty('--b', eB); }
+      if (eTw !== _hc.expoTwitch) { _hc.expoTwitch = eTw; ex.classList.toggle('twitch', eTw); }
       A.setExposure(0.2 + ek * 0.8);
       if (ek > 0.12 && !A.still) {
         _expoStepCd -= dt;
@@ -6107,8 +6148,8 @@
         _expoStepCd = 0.25;
       }
     } else {
-      if (ex.style.opacity !== '0') ex.style.opacity = 0;
-      ex.classList.remove('twitch');
+      if (_hc.expoOp !== '0') { _hc.expoOp = '0'; ex.style.opacity = '0'; }
+      if (_hc.expoTwitch !== false) { _hc.expoTwitch = false; ex.classList.remove('twitch'); }
       A.setExposure(0);
       _expoStepCd = 0.25;
     }
@@ -6151,10 +6192,13 @@
     if (st2 >= W2) {
       const k = Math.min(1, (st2 - W2) / (AT - W2));
       const attacking = st2 >= AT;
-      so.style.opacity = attacking ? 1 : 0.25 + k * 0.6;
-      so.classList.toggle('attack', attacking);
-      so.style.setProperty('--k', k);
-      hudEl('soText', () => $('so-text')).textContent = attacking ? 'MAKE A SOUND' : k < 0.5 ? 'it\'s too quiet...' : 'something is standing very close to you...';
+      const soOp = attacking ? '1' : (0.25 + k * 0.6).toFixed(3);
+      const soK = k.toFixed(3);
+      const soTxt = attacking ? 'MAKE A SOUND' : k < 0.5 ? 'it\'s too quiet...' : 'something is standing very close to you...';
+      if (soOp !== _hc.soOp) { _hc.soOp = soOp; so.style.opacity = soOp; }
+      if (attacking !== _hc.soAttack) { _hc.soAttack = attacking; so.classList.toggle('attack', attacking); }
+      if (soK !== _hc.soK) { _hc.soK = soK; so.style.setProperty('--k', soK); }
+      if (soTxt !== _hc.soText) { _hc.soText = soTxt; hudEl('soText', () => $('so-text')).textContent = soTxt; }
       A.setSilentOne(attacking ? 1 : 0.2 + k * 0.6);
       if (!A.still) {
         _silentStepCd -= dt;
@@ -6165,8 +6209,8 @@
         }
       }
     } else {
-      if (so.style.opacity !== '0') so.style.opacity = 0;
-      so.classList.remove('attack');
+      if (_hc.soOp !== '0') { _hc.soOp = '0'; so.style.opacity = '0'; }
+      if (_hc.soAttack !== false) { _hc.soAttack = false; so.classList.remove('attack'); }
       A.setSilentOne(0);
       _silentStepCd = 0.3;
     }
@@ -6175,7 +6219,8 @@
     // the Sneaky One makes your camera glitch too, and Siren Head smashes cause dizziness blur
     const glitch = !!(sneaky && sneaky.attacking && vfOpen);
     const vfEl = hudEl('viewfinder', () => $('viewfinder'));
-    vfEl.style.opacity = glitch ? (Math.random() < 0.4 ? 0.15 : 1) : '';
+    const vfOp = glitch ? (Math.random() < 0.4 ? '0.15' : '1') : '';
+    if (vfOp !== _hc.vfOp) { _hc.vfOp = vfOp; vfEl.style.opacity = vfOp; }
     const rootEl = hudEl('gameRoot', () => document.getElementById('game-root'));
     const nextFilter = (glitch && Math.random() < 0.3) ? 'brightness(0.15) contrast(1.6)' : '';
     if (nextFilter !== lastRootFilter) {
@@ -6268,9 +6313,11 @@
       const fImp = player.hidden ? 0 : (player.fallImpact || 0);
       const fInt = Math.min(1, Math.max(fAir * 0.85, fImp * 0.9));
       const fOp = fInt > 0.015 ? fInt.toFixed(2) : '0';
-      const fSc = fInt > 0.015 ? `scale(${(1.06 - fInt * 0.06).toFixed(3)})` : '';
+      const fDisp = fOp !== '0' ? 'block' : 'none';
+      const fSc = fOp !== '0' ? `scale(${(1.06 - fInt * 0.06).toFixed(3)})` : '';
+      if (fDisp !== _hc.fallDisp) { _hc.fallDisp = fDisp; fallEl.style.display = fDisp; }
       if (fOp !== _hc.fallOp) { _hc.fallOp = fOp; fallEl.style.opacity = fOp; }
-      if (fSc !== _hc.fallScale) { _hc.fallScale = fSc; fallEl.style.transform = fSc; }
+      if (fOp !== '0' && fSc !== _hc.fallScale) { _hc.fallScale = fSc; fallEl.style.transform = fSc; }
     }
   }
 
@@ -6520,9 +6567,15 @@
         if (state === 'play' && !entLock && fastone.update(simDt, player, camera, siren, gameTime) === 'kill') dieBy('fastone');
         if (state === 'play' && hazards) hazards.update(simDt, player, siren, gameTime);
         if (state === 'play' && !entLock && entitiesV285 && entitiesV285.update) {
-          const coopNames = isCoop && Net && Array.isArray(Net.players)
-            ? Net.players.filter(np => np && np.id !== Net.localId && !np.left && !np.hiddenAdmin && np.name).map(np => np.name)
-            : null;
+          let coopNames = null;
+          if (isCoop && Net && Array.isArray(Net.players)) {
+            _coopNames.length = 0;
+            for (let i = 0; i < Net.players.length; i++) {
+              const np = Net.players[i];
+              if (np && np.id !== Net.localId && !np.left && !np.hiddenAdmin && np.name) _coopNames.push(np.name);
+            }
+            coopNames = _coopNames;
+          }
           entitiesV285.update(simDt, player, camera, siren, gameTime, { endingQueued, coopNames });
         }
         if (state === 'play') {

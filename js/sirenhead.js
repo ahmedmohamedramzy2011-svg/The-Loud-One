@@ -50,6 +50,7 @@
     this.berserkTarget = null;
     this.berserkTargetTimer = 0;
     this.berserkChaseUntil = 0;
+    this._playersBuf = [];
     this.voice = LO.audio.createMonsterVoice();
     this.spawnFar();
   }
@@ -68,7 +69,7 @@
     const porcelain = Mat({ color: 0xd8d4c8, roughness: 0.3 });
     const wireMat = new THREE.MeshBasicMaterial({ color: 0x0a0a0a });
     const inside = new THREE.MeshBasicMaterial({ color: 0x050303, side: THREE.BackSide });
-    this.mats = { skin, darkSkin, metal };
+    this.mats = { skin, darkSkin, bone, metal, rust, porcelain, wireMat, inside };
     const V2 = THREE.Vector2;
 
     // a tapered, slightly muscled limb from a radius profile [[r, t], ...] (t: 0 = top, 1 = bottom)
@@ -308,9 +309,18 @@
   SirenHead.prototype.update = function (dt, playerOrList, time) {
     if (this.scripted || !playerOrList) { this.animate(dt); return; }
     if (LO.admin && (LO.admin.sirenFreeze || LO.admin.freezeAllEntities)) { this.speedNow = 0; this.animate(dt); return; }
-    const allPlayers = Array.isArray(playerOrList) ? playerOrList : [playerOrList];
-    const players = allPlayers.filter(p => p && p.alive !== false);
-    const player = players[0] || allPlayers[0];
+    const allPlayers = Array.isArray(playerOrList) ? playerOrList : null;
+    const players = this._playersBuf;
+    players.length = 0;
+    if (allPlayers) {
+      for (let i = 0; i < allPlayers.length; i++) {
+        const p = allPlayers[i];
+        if (p && p.alive !== false) players.push(p);
+      }
+    } else if (playerOrList && playerOrList.alive !== false) {
+      players.push(playerOrList);
+    }
+    const player = players[0] || (allPlayers ? allPlayers[0] : playerOrList);
     if (!player) { this.animate(dt); return; }
 
     this.stateTime += dt;
@@ -968,7 +978,8 @@
       }
     }
     // break through perimeter fences if touched (leaving persistent scattered wood planks)
-    if (W.fences) {
+    const fLim = (W.HALF || 110) - 5;
+    if (W.fences && (Math.abs(this.pos.x) > fLim || Math.abs(this.pos.z) > fLim)) {
       for (let i = 0; i < W.fences.length; i++) {
         const f = W.fences[i];
         if (f.broken) continue;
@@ -1004,13 +1015,14 @@
     const H = this.huntK;
 
     // ---- legs: long, heavy strides; knees fold during the swing, feet stay flat-ish
-    this.legs.forEach(L => {
+    for (let li = 0; li < this.legs.length; li++) {
+      const L = this.legs[li];
       const p = ph + (L.side > 0 ? Math.PI : 0);
       L.thigh.rotation.x = -Math.sin(p) * 0.55 * amp - 0.06;
       L.knee.rotation.x = 0.1 + (0.15 + Math.max(0, -Math.cos(p)) * 0.95) * amp;
       L.ankle.rotation.x = -(L.thigh.rotation.x + L.knee.rotation.x) * 0.75;
       L.thigh.rotation.z = L.side * 0.04;
-    });
+    }
     // footstep when a stride lands
     const sgn = Math.sign(Math.sin(ph));
     if (amp > 0.1 && sgn !== this.lastStepSign) {
@@ -1037,15 +1049,20 @@
     this.chest.scale.set(1 + breathe, 1 + breathe * 0.4, 1 + breathe);
 
     // ---- arms: dangle and swing with a lagging elbow; reach forward when hunting
-    this.arms.forEach(A => {
+    for (let ai = 0; ai < this.arms.length; ai++) {
+      const A = this.arms[ai];
       const p = ph + (A.side > 0 ? 0 : Math.PI);
       A.sh.rotation.x = Math.sin(p) * 0.34 * amp - this.lean * 0.85 + (this.armRaise || 0) - H * 0.35 - sp * 0.7;
       A.sh.rotation.z = A.side * (0.07 + H * 0.18 + sp * 0.22) + Math.sin(T * 0.7 + A.side) * 0.015;
       A.elbow.rotation.x = -(0.25 + Math.max(0, Math.sin(p - 0.7)) * 0.4 * amp) - H * 0.45;
       A.wrist.rotation.x = Math.sin(p - 1.3) * 0.25 * amp - 0.1;
       const curl = 0.25 + H * 0.55 + Math.max(0, Math.sin(T * 5 + A.side * 2)) * 0.06;
-      A.fingers.forEach((f, i) => { f.f1.rotation.x = curl + i * 0.03; f.f2.rotation.x = curl * 1.3; });
-    });
+      const fins = A.fingers;
+      for (let i = 0; i < fins.length; i++) {
+        fins[i].f1.rotation.x = curl + i * 0.03;
+        fins[i].f2.rotation.x = curl * 1.3;
+      }
+    }
 
     // ---- head: delayed bob, listening turns, and the odd twitch
     this.headTurnT = (this.headTurnT || 0) + dt;
@@ -1063,7 +1080,7 @@
     const g = this.glowOverride !== undefined ? this.glowOverride : this.anger / 100;
     this.glow += (g - this.glow) * Math.min(1, dt * 3);
     const flick = this.state === 'hunt' ? 0.75 + Math.random() * 0.25 : 1;
-    this.mouths.forEach(m => { m.material.opacity = this.glow * 0.9 * flick; });
+    for (let mi = 0; mi < this.mouths.length; mi++) this.mouths[mi].material.opacity = this.glow * 0.9 * flick;
     this.headGlow.intensity = this.glow * 3 * flick;
 
     // sound emitter follows the head
@@ -1124,7 +1141,39 @@
   };
 
   SirenHead.prototype.dispose = function () {
-    this.scene.remove(this.root);
+    if (this.root && this.root.parent) this.root.parent.remove(this.root);
+    else if (this.scene && this.root) this.scene.remove(this.root);
     if (this.voice) { try { this.voice.out.disconnect(); } catch (e) {} }
+    const seenG = new Set(), seenM = new Set();
+    if (this.root) {
+      this.root.traverse(o => {
+        if (o.geometry && !seenG.has(o.geometry)) {
+          seenG.add(o.geometry);
+          o.geometry.dispose();
+        }
+        const m = o.material;
+        if (m) {
+          const arr = Array.isArray(m) ? m : [m];
+          for (let i = 0; i < arr.length; i++) {
+            const mat = arr[i];
+            if (!mat || seenM.has(mat)) continue;
+            seenM.add(mat);
+            if (mat.map && (!mat.map.userData || !mat.map.userData._cachedTex) && mat.map.dispose) mat.map.dispose();
+            mat.dispose();
+          }
+        }
+      });
+    }
+    if (this.mats) {
+      const vals = Object.values(this.mats);
+      for (let i = 0; i < vals.length; i++) {
+        const mat = vals[i];
+        if (!mat || seenM.has(mat)) continue;
+        seenM.add(mat);
+        if (mat.map && (!mat.map.userData || !mat.map.userData._cachedTex) && mat.map.dispose) mat.map.dispose();
+        mat.dispose();
+      }
+    }
+    if (this._playersBuf) this._playersBuf.length = 0;
   };
 })();
