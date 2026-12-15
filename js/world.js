@@ -152,7 +152,7 @@
         label: 'N. Gate',
         grantsAdrenaline: true,
         tx: -10, tz: 126,
-        zipEndX: 14.0, zipEndZ: 52.0,
+        zipEndX: 2.2, zipEndZ: 54.0,
         mx: [0, 1], mz: [1, 0],
         mountYaw: -Math.PI / 2,
         screenRotY: -Math.PI / 2,
@@ -187,7 +187,22 @@
 
     reserveBox(-5.8, 3.6, -HALF + 0.5, -HALF + 9.5, 'spawn');
     if (!LO.ver || LO.ver().extendedMission) {
-      reserveBox(towerSite.zipEndX - 3.0, towerSite.zipEndX + 3.0, towerSite.zipEndZ - 3.0, towerSite.zipEndZ + 3.0, 'zipline');
+      const ts = towerSite;
+      reserveBox(ts.tx - 8.5, ts.tx + 8.5, ts.tz - 8.5, ts.tz + 8.5, 'celltower');
+      const zipStartX = ts.tx + ts.mx[0] * (-2.55);
+      const zipStartZ = ts.tz + ts.mz[0] * (-2.55);
+      const zipSpan = Math.hypot(ts.zipEndX - zipStartX, ts.zipEndZ - zipStartZ) || 1;
+      const zipSteps = Math.max(12, Math.ceil(zipSpan / 2.5));
+      for (let zs = 0; zs <= zipSteps; zs++) {
+        const zt = zs / zipSteps;
+        const zx = zipStartX + (ts.zipEndX - zipStartX) * zt;
+        const zz = zipStartZ + (ts.zipEndZ - zipStartZ) * zt;
+        const zy = 16.18 + (2.35 - 16.18) * zt;
+        if (Math.abs(zx) > HALF - 2.5 || Math.abs(zz) > HALF - 2.5 || zy < 9.2 || zt >= 0.82) {
+          reserveBox(zx - 2.8, zx + 2.8, zz - 2.8, zz + 2.8, 'zipline');
+        }
+      }
+      reserveBox(ts.zipEndX - 3.2, ts.zipEndX + 3.2, ts.zipEndZ - 3.2, ts.zipEndZ + 3.2, 'zipline');
     }
 
     // ---------- materials ----------
@@ -3540,20 +3555,6 @@
       reserveBox(-34.5, -19.5, 130.5, 145.5, 'landmark'); // Wrecked Ranger Truck clearing
       reserveBox(-14, 14, -520, -HALF, 'road');
       reserveBox(10, 25, -176, -162, 'hero');
-      if (!LO.ver || LO.ver().extendedMission) {
-        const ts = towerSite;
-        reserveBox(ts.tx - 8.5, ts.tx + 8.5, ts.tz - 8.5, ts.tz + 8.5, 'celltower');
-        const zipStartX = ts.tx + ts.mx[0] * (-2.55);
-        const zipStartZ = ts.tz + ts.mz[0] * (-2.55);
-        for (let zs = 1; zs <= 9; zs++) {
-          const zt = zs / 10;
-          const zx = zipStartX + (ts.zipEndX - zipStartX) * zt;
-          const zz = zipStartZ + (ts.zipEndZ - zipStartZ) * zt;
-          if (Math.abs(zx) > HALF - 2.5 || Math.abs(zz) > HALF - 2.5) {
-            reserveBox(zx - 2.6, zx + 2.6, zz - 2.6, zz + 2.6, 'zipline');
-          }
-        }
-      }
 
       // Outskirt buildings beyond the wooden fence: full town-styled models spaced with weaving paths between them
       const outskirtBoxes = [];

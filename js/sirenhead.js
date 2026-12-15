@@ -136,10 +136,10 @@
     });
 
     // ---------------- torso ----------------
-    const torso = new THREE.Group(); torso.position.y = 0.6; hip.add(torso); this.torso = torso;
-    const waist = lathe(1.3, [[0.3, 0], [0.26, 0.5], [0.4, 1]], skin, 10);
-    waist.rotation.x = Math.PI; waist.position.y = 1.3; waist.scale.z = 0.7; torso.add(waist);
-    const chest = new THREE.Group(); chest.position.y = 1.25; torso.add(chest); this.chest = chest;
+    const torso = new THREE.Group(); torso.position.y = 0.40; hip.add(torso); this.torso = torso;
+    const waist = lathe(1.8, [[0.44, 0], [0.33, 0.25], [0.27, 0.52], [0.34, 0.78], [0.42, 1]], skin, 12);
+    waist.position.y = 1.65; waist.scale.z = 0.65; torso.add(waist);
+    const chest = new THREE.Group(); chest.position.y = 1.45; torso.add(chest); this.chest = chest;
     const cage = lathe(2.4, [[0.42, 1], [0.72, 0.75], [0.8, 0.45], [0.72, 0.15], [0.45, 0]], skin, 14);
     cage.position.y = 2.4; cage.scale.z = 0.62; chest.add(cage);
     const chestBoneParts = [];
@@ -151,8 +151,9 @@
     const sternG = new THREE.BoxGeometry(0.1, 1.5, 0.08);
     chestBoneParts.push({ geo: sternG, x: 0, y: 1.4, z: 0.47, _dispose: sternG });
     const spineKnobG = knobGeo(0.09);
+    const spineZs = [-0.22, -0.18, -0.22, -0.28, -0.41, -0.47, -0.48, -0.45, -0.37];
     for (let i = 0; i < 9; i++) {                                    // spine knuckles down the back
-      chestBoneParts.push({ geo: spineKnobG, x: 0, y: -1.1 + i * 0.42, z: -0.48 + Math.abs(i - 4) * 0.02 });
+      chestBoneParts.push({ geo: spineKnobG, x: 0, y: -1.30 + i * 0.43, z: spineZs[i] });
     }
     const clavG = new THREE.CylinderGeometry(0.09, 0.09, 2.3, 6);
     chestBoneParts.push({ geo: clavG, x: 0, y: 2.38, z: 0.18, rz: Math.PI / 2, _dispose: clavG });
@@ -193,18 +194,18 @@
     });
 
     // ---------------- neck: a utility pole growing out of the body ----------------
-    const neck = new THREE.Group(); neck.position.y = 2.45; chest.add(neck); this.neck = neck;
-    const stump = lathe(1.2, [[0.2, 1], [0.32, 0.6], [0.5, 0.15], [0.62, 0]], skin, 10);
-    stump.rotation.x = Math.PI; stump.position.y = 1.2; neck.add(stump);
-    const sinewG = new THREE.LatheGeometry([[0.06, 0], [0.05, 0.7], [0.01, 1]].map(([r, t]) => new V2(r, -t * 1.4)), 5);
+    const neck = new THREE.Group(); neck.position.y = 2.40; chest.add(neck); this.neck = neck;
+    const stump = lathe(1.5, [[0.20, 0], [0.27, 0.32], [0.44, 0.62], [0.56, 0.85], [0.50, 1]], skin, 12);
+    stump.position.y = 1.05; stump.scale.z = 0.68; neck.add(stump);
+    const sinewG = new THREE.LatheGeometry([[0.055, 0], [0.05, 0.7], [0.015, 1]].map(([r, t]) => new V2(r, -t * 1.75)), 5);
     const sinewParts = [];
-    for (let i = 0; i < 5; i++) {                                    // sinew wrapping up the pole
+    for (let i = 0; i < 5; i++) {                                    // sinew wrapping up the pole from shoulders
       const a = i / 5 * Math.PI * 2;
-      sinewParts.push({ geo: sinewG, x: Math.cos(a) * 0.2, y: 1.9, z: Math.sin(a) * 0.2, rx: Math.sin(a) * 0.12, rz: -Math.cos(a) * 0.12 });
+      sinewParts.push({ geo: sinewG, x: Math.cos(a) * 0.15, y: 1.75, z: Math.sin(a) * 0.15, rx: -Math.sin(a) * 0.16, rz: Math.cos(a) * 0.16 });
     }
     neck.add(new THREE.Mesh(mergeParts(sinewParts), darkSkin));
     sinewG.dispose();
-    const poleG = new THREE.CylinderGeometry(0.13, 0.18, 3.8, 10); poleG.translate(0, 1.9 + 0.7, 0);
+    const poleG = new THREE.CylinderGeometry(0.13, 0.19, 4.9, 10); poleG.translate(0, 2.10, 0);
     const crossG = new THREE.BoxGeometry(1.5, 0.12, 0.12);
     neck.add(new THREE.Mesh(mergeParts([
       { geo: poleG, x: 0, y: 0, z: 0 },
@@ -216,7 +217,7 @@
     insG.dispose();
 
     // ---------------- head: two civil-defence sirens ----------------
-    const head = new THREE.Group(); head.position.y = 4.45; neck.add(head); this.head = head;
+    const head = new THREE.Group(); head.position.y = 4.50; neck.add(head); this.head = head;
     const brkG = new THREE.BoxGeometry(1.6, 0.14, 0.3);
     const mntG = new THREE.CylinderGeometry(0.16, 0.16, 0.5, 10);
     head.add(new THREE.Mesh(mergeParts([{ geo: brkG }, { geo: mntG, y: -0.25 }]), metal));
@@ -248,9 +249,9 @@
       this.mouths.push(mouth);
       head.add(s);
     });
-    // sagging cables from the cross-arm
-    const wireGeos = [[-0.6, -1.2], [0.6, 1.3], [-0.2, -0.5]].map(([x0, x1]) => {
-      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(x0, 3.8, 0), new THREE.Vector3((x0 + x1) / 2, 2.4, 0.3), new THREE.Vector3(x1, 1.3, 0.2)]);
+    // sagging cables from the cross-arm down to the shoulder collar
+    const wireGeos = [[-0.6, -0.78], [0.6, 0.82], [-0.2, -0.42]].map(([x0, x1]) => {
+      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(x0, 3.8, 0), new THREE.Vector3((x0 + x1) / 2, 2.1, 0.28), new THREE.Vector3(x1, 0.35, 0.16)]);
       return { geo: new THREE.TubeGeometry(curve, 12, 0.025, 4) };
     });
     neck.add(new THREE.Mesh(mergeParts(wireGeos), wireMat));
