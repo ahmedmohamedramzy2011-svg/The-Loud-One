@@ -75,6 +75,7 @@
     // a tapered, slightly muscled limb from a radius profile [[r, t], ...] (t: 0 = top, 1 = bottom)
     function lathe(len, prof, m, seg) {
       const pts = prof.map(([r, t]) => new V2(r, -t * len));
+      if (pts.length > 1 && pts[pts.length - 1].y < pts[0].y) pts.reverse();
       return new THREE.Mesh(new THREE.LatheGeometry(pts, seg || 10), m);
     }
     const knobGeo = r => new THREE.SphereGeometry(r, 10, 8);
@@ -195,13 +196,13 @@
 
     // ---------------- neck: a utility pole growing out of the body ----------------
     const neck = new THREE.Group(); neck.position.y = 2.40; chest.add(neck); this.neck = neck;
-    const stump = lathe(1.5, [[0.20, 0], [0.27, 0.32], [0.44, 0.62], [0.56, 0.85], [0.50, 1]], skin, 12);
-    stump.position.y = 1.05; stump.scale.z = 0.68; neck.add(stump);
-    const sinewG = new THREE.LatheGeometry([[0.055, 0], [0.05, 0.7], [0.015, 1]].map(([r, t]) => new V2(r, -t * 1.75)), 5);
+    const stump = lathe(1.05, [[0.20, 0], [0.27, 0.35], [0.46, 0.68], [0.55, 0.90], [0.50, 1]], skin, 12);
+    stump.position.y = 0.68; stump.scale.z = 0.68; neck.add(stump);
+    const sinewG = new THREE.LatheGeometry([[0.015, 1], [0.05, 0.7], [0.055, 0]].map(([r, t]) => new V2(r, -t * 1.40)), 5);
     const sinewParts = [];
     for (let i = 0; i < 5; i++) {                                    // sinew wrapping up the pole from shoulders
       const a = i / 5 * Math.PI * 2;
-      sinewParts.push({ geo: sinewG, x: Math.cos(a) * 0.15, y: 1.75, z: Math.sin(a) * 0.15, rx: -Math.sin(a) * 0.16, rz: Math.cos(a) * 0.16 });
+      sinewParts.push({ geo: sinewG, x: Math.cos(a) * 0.15, y: 1.40, z: Math.sin(a) * 0.15, rx: -Math.sin(a) * 0.19, rz: Math.cos(a) * 0.19 });
     }
     neck.add(new THREE.Mesh(mergeParts(sinewParts), darkSkin));
     sinewG.dispose();
