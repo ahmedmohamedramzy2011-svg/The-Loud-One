@@ -149,6 +149,7 @@
     this.mapOpen = false;
     this.adminFrozen = false;
     this.fuelCans = 0;
+    this.hasDish = false;
     this.onLadder = null;
     this.ladderCooldown = 0;
     this.ladderStepDist = 0;
@@ -803,6 +804,7 @@
         const zip = this.nearestZipline();
         const pickZipFirst = !!(zip && (!tc || Math.hypot(zip.mountPos.x - this.pos.x, zip.mountPos.z - this.pos.z) < Math.hypot(tc.consolePos.x - this.pos.x, tc.consolePos.z - this.pos.z)));
         const gen = this.nearestGenerator();
+        const sd = this.nearestSatelliteDish();
         const fc = this.nearestFuelCan();
         const sr = this.nearestSheriffRadio();
         const wm = this.nearestWallMap();
@@ -813,6 +815,7 @@
         else if (tc) this.prompt = this.getTowerPrompt ? this.getTowerPrompt() : '<kbd>E</kbd>Cell Tower Uplink';
         else if (zip) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
         else if (gen) this.prompt = gen.active ? 'Generator Online (Powering Grid)' : (this.fuelCans > 0 ? `<kbd>E</kbd>Fuel & Start Generator (${this.fuelCans}/3 Cans)` : 'Generator Offline — Need Fuel Can');
+        else if (sd) this.prompt = '<kbd>E</kbd>Pick Up Satellite Dish';
         else if (fc) this.prompt = this.fuelCans >= 3 ? 'Fuel Capacity Full (3/3 Cans)' : '<kbd>E</kbd>Take Fuel Can';
         else if (wm) this.prompt = '<kbd>E</kbd>Take Town Map';
         else if (lad) this.prompt = '<kbd>E</kbd>Climb Cell Tower Ladder';
@@ -1236,6 +1239,19 @@
     return best;
   };
 
+  Player.prototype.nearestSatelliteDish = function () {
+    const sd = this.world && this.world.satelliteDish;
+    if (!sd || sd.taken || this.hidden || this.onLadder || this.onZipline) return null;
+    if (Math.abs((sd.baseY || 0) - this.pos.y) > 1.8) return null;
+    const dx = sd.pos.x - this.pos.x, dz = sd.pos.z - this.pos.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 2.75 * 2.75) return null;
+    const d = Math.sqrt(d2);
+    _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
+    return (d < 1.55 || facing > 0.15) ? sd : null;
+  };
+
   Player.prototype.nearestGenerator = function () {
     const gens = this.world && this.world.generators;
     if (!gens || this.hidden || this.onLadder) return null;
@@ -1422,6 +1438,11 @@
     const gen = this.nearestGenerator();
     if (gen) {
       this.onGeneratorRestore && this.onGeneratorRestore(gen);
+      return;
+    }
+    const sd = this.nearestSatelliteDish();
+    if (sd) {
+      this.onDishPickup && this.onDishPickup(sd);
       return;
     }
     const fc = this.nearestFuelCan();

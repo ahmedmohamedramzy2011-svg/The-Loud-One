@@ -579,6 +579,18 @@ window.LO = window.LO || {};
       }
     }
 
+    // 4b. Rooftop Satellite Dish (Admin Intel)
+    if (w.satelliteDish && !w.satelliteDish.taken && w.satelliteDish.pos) {
+      const sx = toX(w.satelliteDish.pos.x), sy = toY(w.satelliteDish.pos.z);
+      g.fillStyle = '#5ee8ff';
+      g.strokeStyle = '#071b24';
+      g.lineWidth = 1.6;
+      g.beginPath(); g.arc(sx, sy, 5, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.textAlign = 'center';
+      g.font = 'bold 7.5px monospace';
+      drawOutlinedText(g, 'DISH', sx, sy - 8, '#a6f4ff', '#071b24', 2.4);
+    }
+
     // 5. Extra Generator Status Halos (highlight power readiness)
     if (w.generators && w.generators.length) {
       for (let i = 0; i < w.generators.length; i++) {
@@ -739,6 +751,7 @@ window.LO = window.LO || {};
     const fcs = w.fuelCans || [];
     for (let i = 0; i < fcs.length; i++) if (fcs[i] && !fcs[i].taken) fuelMask |= (1 << i);
     const wm = (w.wallMap && !w.wallMap.taken) ? 1 : 0;
+    const sd = (w.satelliteDish && !w.satelliteDish.taken) ? 1 : 0;
     const sh = opts.siren && opts.siren.pos ? `${opts.siren.pos.x.toFixed(1)},${opts.siren.pos.z.toFixed(1)},${opts.siren.state},${opts.siren.berserk ? 1 : 0}` : '-';
     const fo = opts.fastone && opts.fastone.state !== 'idle' && opts.fastone.pos ? `${opts.fastone.state}:${opts.fastone.pos.x.toFixed(1)},${opts.fastone.pos.z.toFixed(1)}` : '-';
     const sk = opts.sneaky && (opts.sneaky.attacking || (opts.sneaky.root && opts.sneaky.root.visible)) && opts.sneaky.root ? `${opts.sneaky.root.position.x.toFixed(1)},${opts.sneaky.root.position.z.toFixed(1)}` : '-';
@@ -756,7 +769,7 @@ window.LO = window.LO || {};
     if (opts.moths && opts.moths.moths) {
       for (let i = 0; i < opts.moths.moths.length; i++) if (opts.moths.moths[i].active) mCount++;
     }
-    return `ADM|ev${evMask}|f${fuelMask}|wm${wm}|sh(${sh})|fo(${fo})|sk(${sk})|hd(${hd})|mm(${mm})|tm(${tm})|m${mCount}`;
+    return `ADM|ev${evMask}|f${fuelMask}|wm${wm}|sd${sd}|sh(${sh})|fo(${fo})|sk(${sk})|hd(${hd})|mm(${mm})|tm(${tm})|m${mCount}`;
   }
 
   function drawTownMap(opts) {

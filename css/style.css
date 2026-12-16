@@ -2606,23 +2606,7 @@ body.replaying #touch {
   color: #ff7e70;
 }
 
-/* ---------- v2.9.0 Extended Mission, Tower Upload & Berserk Evacuation HUD ---------- */
-#obj-mission {
-  display: none;
-  margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11.5px;
-  letter-spacing: 1.4px;
-  line-height: 1.65;
-  color: var(--ink-dim);
-}
-#obj-mission.show { display: block; }
-.obj-sub-row b { color: #f2ead8; font-weight: 700; }
-.obj-sub-row.done b { color: #7fff9c; }
-.obj-sub-row.warn b { color: #ff584a; }
-
+/* ---------- v2.9.0 Extended Mission Tower Upload & Berserk Evacuation HUD ---------- */
 #upload-panel {
   position: fixed;
   top: 22px;

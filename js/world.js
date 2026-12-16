@@ -71,6 +71,7 @@
       generators: [],
       generatorLight: null,
       fuelCans: [],
+      satelliteDish: null,
       cellTower: null,
       evacCar: null,
       powerBlackout: false,
@@ -1615,6 +1616,9 @@
           ctx.addRoofWaterTank(2.6, 2.2);
           placeCrates(-2.2, -4.6, roofY);
           placeLocker(4.8, -4.4, -1, 0, roofY);
+          ctx.addRoofDishSpot(0.6, -1.8);
+          ctx.addRoofDishSpot(-1.2, 4.4);
+          ctx.addRoofDishSpot(3.8, -1.2);
           if (R() < 0.28 && !ctx.sheriff) {
             addBarricade((rStA0 + rStA1) * 0.5, -2.35, roofY, 0, -1, rStA1 - rStA0);
           } else if (R() < 0.55) {
@@ -1652,6 +1656,9 @@
           ctx.addRoofChimney(0.4, 4.4);
           ctx.addRoofAntenna(-0.4, -4.6);
           placeLocker(-5.0, -0.4, 1, 0, roofY);
+          ctx.addRoofDishSpot(1.4, -0.4);
+          ctx.addRoofDishSpot(1.8, -4.2);
+          ctx.addRoofDishSpot(1.6, 3.4);
           if (R() < 0.28 && !ctx.sheriff) {
             addBarricade((rStA0 + rStA1) * 0.5, 2.95, roofY, 0, 1, rStA1 - rStA0);
           } else if (R() < 0.55) {
@@ -1732,6 +1739,9 @@
         ctx.addRoofHVAC(3.4, 3.6);
         placeLocker(5.2, 0.2, -1, 0, roofY);
         placeBattery(4.2, -1.8, roofY + 0.45);
+        ctx.addRoofDishSpot(0.2, 0.8);
+        ctx.addRoofDishSpot(-1.2, 4.4);
+        ctx.addRoofDishSpot(0.0, -2.2);
         void add; void R;
       },
     };
@@ -1785,7 +1795,7 @@
         group: new THREE.Group(), deco: new Map(), colliders: [], occluders: [], hideSpots: [], walkSurfaces: [],
         interior: null, debrisGroup: null, debrisColliders: [], debrisOccluders: [],
         smashed: false, hasEvidence: !!(opts && opts.sheriff),
-        safeWallSpots: [], safeDeskSpots: [], mapWallSpots: [],
+        safeWallSpots: [], safeDeskSpots: [], mapWallSpots: [], roofDishSpots: [],
       };
       W.root.add(b.group);
       W.buildings.push(b);
@@ -2177,6 +2187,9 @@
             decoBox(M.amberBeacon, 0.18, 0.18, 0.18, p.x, roofY + 6.85, p.z);
             collider(p.x - 0.75, p.x + 0.75, p.z - 0.75, p.z + 0.75, roofY + 4.8, roofY);
             W.noisyObjects.push({ x: p.x, y: roofY + 1.5, z: p.z, radius: 7.5, strength: 1.0, kind: 'tower' });
+          },
+          addRoofDishSpot(a, bPos) {
+            b.roofDishSpots.push({ p: F.point(a, bPos), y: roofY });
           },
         };
 
@@ -3789,17 +3802,108 @@
           boxAtLocal(2.44, 2.52, deckY + 0.50, deckY + 0.56, -2.5, 2.5, beamMat, { collide: false });
           boxAtLocal(-2.52, -0.90, deckY + 1.0, deckY + 1.08, -2.54, -2.42, beamMat, { collide: true, minY: deckY });
           boxAtLocal(0.90, 2.52, deckY + 1.0, deckY + 1.08, -2.54, -2.42, beamMat, { collide: true, minY: deckY });
-          // antenna mast + microwave drum + blinking aviation beacon
+          // antenna mast + satellite dish post (dish starts missing on a random roof) + aviation beacon
+          const buildSatelliteDishMesh = (dishOpts) => {
+            dishOpts = dishOpts || {};
+            const standalone = !!dishOpts.standalone;
+            const dishRoot = new THREE.Group();
+            dishRoot.userData.keepDynamic = true;
+
+            const dishMat = mat({ color: 0xd6d4cc, roughness: 0.48, metalness: 0.25, side: THREE.DoubleSide });
+            const backMat = mat({ color: 0x8b9096, roughness: 0.62, metalness: 0.45 });
+            const mountMat = mat({ color: 0x3b4148, roughness: 0.50, metalness: 0.62 });
+            const feedMat = mat({ color: 0x262b31, roughness: 0.42, metalness: 0.68 });
+            const accentMat = mat({ color: 0xc26c2b, roughness: 0.46, metalness: 0.35 });
+
+            if (standalone) {
+              const palletMat = mat({ color: 0x5c4732, roughness: 0.88, metalness: 0.04 });
+              const skid = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.08, 1.05), palletMat);
+              skid.position.y = 0.04;
+              dishRoot.add(skid);
+              const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.20, 0.24, 10), mountMat);
+              collar.position.y = 0.20;
+              dishRoot.add(collar);
+            }
+
+            const pivot = new THREE.Group();
+            pivot.position.y = standalone ? 0.36 : 0;
+            pivot.rotation.x = dishOpts.tilt !== undefined ? dishOpts.tilt : 0.78;
+            dishRoot.add(pivot);
+
+            const R_DISH = 0.92, D_DISH = 0.34, THICK = 0.04;
+            const pts = [];
+            for (let i = 0; i <= 8; i++) {
+              const r = (i / 8) * R_DISH;
+              const y = THICK + D_DISH * (r / R_DISH) * (r / R_DISH);
+              pts.push(new THREE.Vector2(r, y));
+            }
+            pts.push(new THREE.Vector2(R_DISH + 0.025, THICK + D_DISH - 0.004));
+            pts.push(new THREE.Vector2(R_DISH + 0.025, D_DISH - 0.01));
+            for (let i = 7; i >= 0; i--) {
+              const r = (i / 8) * R_DISH;
+              const y = D_DISH * (r / R_DISH) * (r / R_DISH);
+              pts.push(new THREE.Vector2(r, y));
+            }
+            const bowl = new THREE.Mesh(new THREE.LatheGeometry(pts, 22), dishMat);
+            pivot.add(bowl);
+
+            const rim = new THREE.Mesh(new THREE.TorusGeometry(R_DISH + 0.012, 0.032, 7, 24), backMat);
+            rim.rotation.x = Math.PI / 2;
+            rim.position.y = THICK + D_DISH - 0.012;
+            pivot.add(rim);
+
+            const rearHub = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.27, 0.22, 12), backMat);
+            rearHub.position.y = -0.10;
+            pivot.add(rearHub);
+
+            const gimbal = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.24), mountMat);
+            gimbal.position.y = -0.24;
+            pivot.add(gimbal);
+
+            const focalY = 0.90;
+            const upVec = new THREE.Vector3(0, 1, 0);
+            const baseR = 0.76, baseY = THICK + D_DISH * (baseR / R_DISH) * (baseR / R_DISH);
+            for (let s = 0; s < 3; s++) {
+              const ang = (s * Math.PI * 2) / 3 + 0.3;
+              const bx = Math.cos(ang) * baseR, bz = Math.sin(ang) * baseR;
+              const endX = Math.cos(ang) * 0.05, endZ = Math.sin(ang) * 0.05;
+              const dx = endX - bx, dy = focalY - baseY, dz = endZ - bz;
+              const len = Math.hypot(dx, dy, dz);
+              const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.021, len, 6), mountMat);
+              strut.position.set((bx + endX) * 0.5, (baseY + focalY) * 0.5, (bz + endZ) * 0.5);
+              strut.quaternion.setFromUnitVectors(upVec, new THREE.Vector3(dx, dy, dz).normalize());
+              pivot.add(strut);
+            }
+
+            const lnbCap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.15), feedMat);
+            lnbCap.position.y = focalY + 0.06;
+            pivot.add(lnbCap);
+            const lnbRing = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.045, 10), accentMat);
+            lnbRing.position.y = focalY - 0.01;
+            pivot.add(lnbRing);
+            const lnbHorn = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.088, 0.14, 10), feedMat);
+            lnbHorn.position.y = focalY - 0.095;
+            pivot.add(lnbHorn);
+
+            return dishRoot;
+          };
+
           const [mastX, mastZ] = twP(1.45, 1.45);
           decoBoxLocal(steelMat, 0.24, mastTop - deckY, 0.24, 1.45, deckY + (mastTop - deckY) * 0.5, 1.45);
           [0, 2.1, -2.1].forEach(ang => {
             const sx = mastX + Math.cos(ang) * 0.52, sz = mastZ + Math.sin(ang) * 0.52;
             box(0.24, 1.55, 0.42, mat({ color: 0xc2c6ca, roughness: 0.45, metalness: 0.3 }), sx, mastTop - 1.8, sz, { ry: -ang, collide: false });
           });
-          const [drumX, drumZ] = twP(-1.45, 1.45);
           const [drumPostX, drumPostZ] = twP(-1.65, 1.45);
-          decoCyl(mat({ color: 0xcac6be, roughness: 0.4 }), 0.65, 0.65, 0.45, drumX, deckY + 2.6, drumZ, 10, { rz: Math.PI / 2 });
           decoBox(steelMat, 0.14, 2.8, 0.14, drumPostX, deckY + 1.4, drumPostZ);
+          decoBox(beamMat, 0.24, 0.20, 0.24, drumPostX, deckY + 2.75, drumPostZ);
+          decoBox(steelMat, 0.10, 0.16, 0.28, drumPostX, deckY + 2.88, drumPostZ);
+          const towerDishGroup = buildSatelliteDishMesh({ standalone: false, tilt: 0.82 });
+          towerDishGroup.position.set(drumPostX, deckY + 2.94, drumPostZ);
+          towerDishGroup.rotation.y = Math.atan2(drumPostX - tx, drumPostZ - tz);
+          if (shadows) towerDishGroup.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+          towerDishGroup.visible = false;
+          W.root.add(towerDishGroup);
           // Uplink Terminal Console on local +Z deck edge
           boxLocal(1.35, 1.25, 0.68, 0, deckY + 0.625, 1.55, beamMat, { collide: true, minY: deckY });
           decoBoxLocal(M.dark, 1.15, 0.65, 0.08, 0, deckY + 0.88, 1.20);
@@ -4007,6 +4111,12 @@
               },
             },
             state: 'locked',
+            dishInstalled: false,
+            dishGroup: towerDishGroup,
+            setDishInstalled(installed) {
+              this.dishInstalled = !!installed;
+              if (this.dishGroup) this.dishGroup.visible = this.dishInstalled;
+            },
             emSystem: {
               group: emGroup,
               waves: emWaves,
@@ -4176,6 +4286,123 @@
             W.root.add(cg);
             W.fuelCans.push({ idx, pos: new THREE.Vector3(fx, 0, fz), baseY: 0, taken: false, mesh: cg, glow });
           });
+
+          // 3b. Missing Cell Tower Satellite Dish (single dish placed on one random accessible building roof)
+          const roofEnts = W.enterables.filter(e => e.hasRoof && e.building && !e.building.smashed && e.building.interior && typeof e.building.interior.roofY === 'number');
+          if (roofEnts.length && W.cellTower) {
+            const chosen = roofEnts[(rand() * roofEnts.length) | 0];
+            const roofY = chosen.building.interior.roofY;
+            const spots = (chosen.building.roofDishSpots && chosen.building.roofDishSpots.length)
+              ? chosen.building.roofDishSpots
+              : [{ p: { x: chosen.cx, z: chosen.cz }, y: roofY }];
+            let dx = spots[0].p.x, dz = spots[0].p.z;
+            for (let si = 0; si < spots.length; si++) {
+              const sp = spots[si].p;
+              const hitCol = W.colliders.some(c => !c.disabled && c.minY < roofY + 1.3 && c.maxY > roofY + 0.05 && sp.x + 0.85 > c.minX && sp.x - 0.85 < c.maxX && sp.z + 0.85 > c.minZ && sp.z - 0.85 < c.maxZ);
+              if (!hitCol) { dx = sp.x; dz = sp.z; break; }
+            }
+            const buildRoofDish = () => {
+              const dishRoot = new THREE.Group();
+              dishRoot.userData.keepDynamic = true;
+              const dishMat = mat({ color: 0xd6d4cc, roughness: 0.48, metalness: 0.25, side: THREE.DoubleSide });
+              const backMat = mat({ color: 0x8b9096, roughness: 0.62, metalness: 0.45 });
+              const mountMat = mat({ color: 0x3b4148, roughness: 0.50, metalness: 0.62 });
+              const feedMat = mat({ color: 0x262b31, roughness: 0.42, metalness: 0.68 });
+              const accentMat = mat({ color: 0xc26c2b, roughness: 0.46, metalness: 0.35 });
+              const palletMat = mat({ color: 0x5c4732, roughness: 0.88, metalness: 0.04 });
+
+              const skid = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.08, 1.05), palletMat);
+              skid.position.y = 0.04;
+              dishRoot.add(skid);
+              const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.20, 0.24, 10), mountMat);
+              collar.position.y = 0.20;
+              dishRoot.add(collar);
+
+              const pivot = new THREE.Group();
+              pivot.position.y = 0.36;
+              pivot.rotation.x = 0.64;
+              dishRoot.add(pivot);
+
+              const R_DISH = 0.92, D_DISH = 0.34, THICK = 0.04;
+              const pts = [];
+              for (let i = 0; i <= 8; i++) {
+                const r = (i / 8) * R_DISH;
+                const y = THICK + D_DISH * (r / R_DISH) * (r / R_DISH);
+                pts.push(new THREE.Vector2(r, y));
+              }
+              pts.push(new THREE.Vector2(R_DISH + 0.025, THICK + D_DISH - 0.004));
+              pts.push(new THREE.Vector2(R_DISH + 0.025, D_DISH - 0.01));
+              for (let i = 7; i >= 0; i--) {
+                const r = (i / 8) * R_DISH;
+                const y = D_DISH * (r / R_DISH) * (r / R_DISH);
+                pts.push(new THREE.Vector2(r, y));
+              }
+              pivot.add(new THREE.Mesh(new THREE.LatheGeometry(pts, 22), dishMat));
+
+              const rim = new THREE.Mesh(new THREE.TorusGeometry(R_DISH + 0.012, 0.032, 7, 24), backMat);
+              rim.rotation.x = Math.PI / 2;
+              rim.position.y = THICK + D_DISH - 0.012;
+              pivot.add(rim);
+
+              const rearHub = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.27, 0.22, 12), backMat);
+              rearHub.position.y = -0.10;
+              pivot.add(rearHub);
+
+              const gimbal = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.24), mountMat);
+              gimbal.position.y = -0.24;
+              pivot.add(gimbal);
+
+              const focalY = 0.90;
+              const upVec = new THREE.Vector3(0, 1, 0);
+              const baseR = 0.76, baseY = THICK + D_DISH * (baseR / R_DISH) * (baseR / R_DISH);
+              for (let s = 0; s < 3; s++) {
+                const ang = (s * Math.PI * 2) / 3 + 0.3;
+                const bx = Math.cos(ang) * baseR, bz = Math.sin(ang) * baseR;
+                const endX = Math.cos(ang) * 0.05, endZ = Math.sin(ang) * 0.05;
+                const dxS = endX - bx, dyS = focalY - baseY, dzS = endZ - bz;
+                const len = Math.hypot(dxS, dyS, dzS);
+                const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.021, len, 6), mountMat);
+                strut.position.set((bx + endX) * 0.5, (baseY + focalY) * 0.5, (bz + endZ) * 0.5);
+                strut.quaternion.setFromUnitVectors(upVec, new THREE.Vector3(dxS, dyS, dzS).normalize());
+                pivot.add(strut);
+              }
+
+              const lnbCap = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.12, 0.15), feedMat);
+              lnbCap.position.y = focalY + 0.06;
+              pivot.add(lnbCap);
+              const lnbRing = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.045, 10), accentMat);
+              lnbRing.position.y = focalY - 0.01;
+              pivot.add(lnbRing);
+              const lnbHorn = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.088, 0.14, 10), feedMat);
+              lnbHorn.position.y = focalY - 0.095;
+              pivot.add(lnbHorn);
+
+              return dishRoot;
+            };
+            const dishGroup = buildRoofDish();
+            const dishGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+              map: glowTex('rgba(115, 224, 255, 0.62)'),
+              depthWrite: false,
+              transparent: true,
+            }));
+            dishGlow.scale.set(2.0, 2.0, 1);
+            dishGlow.position.set(0, 0.85, 0);
+            dishGroup.add(dishGlow);
+            dishGroup.position.set(dx, roofY, dz);
+            dishGroup.rotation.y = rand() * Math.PI * 2;
+            if (shadows) dishGroup.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+            W.root.add(dishGroup);
+            W.satelliteDish = {
+              pos: new THREE.Vector3(dx, roofY, dz),
+              baseY: roofY,
+              roofLabel: chosen.poiShort || chosen.poiLabel || 'ROOF',
+              building: chosen.building,
+              ent: chosen,
+              taken: false,
+              mesh: dishGroup,
+              glow: dishGlow,
+            };
+          }
         }
 
         // 4. White-Highlighted Evacuation Car at South Highway Gate (hidden until upload finishes)
@@ -4689,7 +4916,8 @@
         const b = W.buildings[i];
         if (b.smashed) continue;
         const guardMap = !!(b.hasMap && W.wallMap && !W.wallMap.taken);
-        if (!forceAll && (b.hasEvidence || guardMap || b.outskirt)) continue;
+        const guardDish = !!(W.satelliteDish && !W.satelliteDish.taken && b === W.satelliteDish.building);
+        if (!forceAll && (b.hasEvidence || guardMap || guardDish || b.outskirt)) continue;
         if (x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad) return b;
       }
       return null;
@@ -4700,7 +4928,8 @@
       const forceAll = !!(opts && opts.forceAll);
       const skipSync = !!(opts && opts.skipSync);
       const guardMap = !!(b && b.hasMap && W.wallMap && !W.wallMap.taken);
-      if (!b || b.smashed || (!forceAll && (b.hasEvidence || guardMap))) return false;
+      const guardDish = !!(b && W.satelliteDish && !W.satelliteDish.taken && b === W.satelliteDish.building);
+      if (!b || b.smashed || (!forceAll && (b.hasEvidence || guardMap || guardDish))) return false;
       b.smashed = true;
       W._gridVersion++;
       b.group.visible = false;
@@ -5829,6 +6058,18 @@
           }
           const p = 0.72 + 0.28 * Math.sin(time * 3.6 + i);
           c.glow.scale.set(1.15 * p, 1.15 * p, 1);
+        }
+      }
+      if (W.satelliteDish && !W.satelliteDish.taken && W.satelliteDish.glow) {
+        const sd = W.satelliteDish;
+        let pulse = true;
+        if (pPos && !noFog) {
+          const dd2 = (pPos.x - sd.pos.x) * (pPos.x - sd.pos.x) + (pPos.z - sd.pos.z) * (pPos.z - sd.pos.z);
+          if (dd2 > 46 * 46) pulse = false;
+        }
+        if (pulse) {
+          const s = 0.78 + 0.24 * Math.sin(time * 3.0);
+          sd.glow.scale.set(2.0 * s, 2.0 * s, 1);
         }
       }
       const evacActive = !!(W.evacCar && W.evacCar.active);

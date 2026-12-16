@@ -574,6 +574,13 @@
           tm.position.set(ct.pos.x, 21, ct.pos.z);
           dbgObjectivesGroup.add(tm);
         }
+        if (world.satelliteDish) {
+          const sd = world.satelliteDish;
+          const dm = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 32, 8), new THREE.MeshBasicMaterial({ color: 0x5ee8ff, transparent: true, opacity: 0.52, depthWrite: false }));
+          dm.position.set(sd.pos.x, (sd.baseY || 0) + 16, sd.pos.z);
+          dbgObjectivesGroup._dish = dm;
+          dbgObjectivesGroup.add(dm);
+        }
         if (world.evacCar) {
           const ec = world.evacCar;
           const em = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 40, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65, depthWrite: false }));
@@ -589,6 +596,9 @@
         if (!m._gen) return;
         m.material.color.setHex(m._gen.active ? 0x44ee66 : 0xffb830);
       });
+      if (dbgObjectivesGroup._dish) {
+        dbgObjectivesGroup._dish.visible = !!(world.satelliteDish && !world.satelliteDish.taken);
+      }
       if (dbgObjectivesGroup._evac) {
         dbgObjectivesGroup._evac.visible = !!(world.evacCar && world.evacCar.active);
       }
@@ -1343,6 +1353,27 @@
         setStatus(`All ${cnt} / 3 Generators powered online!`);
         break;
       }
+      case 'm-tp-dish': {
+        if (!ensurePlayContext() || !world || !world.satelliteDish) {
+          setStatus('No rooftop Satellite Dish in this game version.'); break;
+        }
+        const sd = world.satelliteDish;
+        safeTeleport({ x: sd.pos.x + 1.4, y: sd.baseY || 0, z: sd.pos.z + 1.4 }, sd.pos);
+        setStatus(`Teleported to rooftop Satellite Dish (${sd.roofLabel || 'ROOF'}).`);
+        break;
+      }
+      case 'm-give-dish': {
+        if (!ensurePlayContext() || !H.giveDish) return;
+        H.giveDish();
+        setStatus('Satellite Dish placed in inventory.');
+        break;
+      }
+      case 'm-install-dish': {
+        if (!ensurePlayContext() || !H.installDish) return;
+        H.installDish();
+        setStatus('Satellite Dish installed on Cell Tower.');
+        break;
+      }
       case 'm-tp-tower': {
         if (!ensurePlayContext() || !world || !world.cellTower) { setStatus('Cell Tower not spawned in this build.'); break; }
         const lad = world.ladders && world.ladders[0];
@@ -1941,13 +1972,16 @@
       const mh = document.createElement('div');
       mh.className = 'adm-card-title';
       mh.textContent = ms
-        ? `v2.9.0 MISSION LOOP — ${String(ms.phase).toUpperCase()} · GEN ${ms.gensCount}/3 · FUEL ${ms.fuelCans}/3 · EVAC ${Math.ceil(ms.evacTimer)}s`
+        ? `v2.9.0 MISSION LOOP — ${String(ms.phase).toUpperCase()} · GEN ${ms.gensCount}/3 · FUEL ${ms.fuelCans}/3 · DISH ${ms.dishInstalled ? 'INSTALLED' : (ms.dishTaken ? 'CARRIED' : 'ROOF')} · EVAC ${Math.ceil(ms.evacTimer)}s`
         : 'v2.9.0 MISSION LOOP (POWER · CELL TOWER · 30s EVACUATION)';
       const mGrid = document.createElement('div');
       mGrid.className = 'adm-grid';
       mGrid.append(
         btn('Give +1 Fuel Can', 'm-give-fuel', null, 'primary'),
         btn('TP Red Fuel Can', 'm-tp-fuel'),
+        btn('TP Satellite Dish (Roof)', 'm-tp-dish'),
+        btn('Give Satellite Dish', 'm-give-dish', null, 'primary'),
+        btn('Install Dish on Tower', 'm-install-dish', null, 'primary'),
         btn('Power Next Generator', 'm-gen-one', null, 'primary'),
         btn('Power All 3 Generators', 'm-gen-all', null, 'primary'),
         btn('TP Nearest Generator', 'm-tp-gen'),
