@@ -107,15 +107,6 @@
   };
   const _projVec = new THREE.Vector3();
   const _mc = {};
-  const _missionVoiceCd = Object.create(null);
-  function sayPlayerMission(key, text, cdSec) {
-    if (!A || !A.say) return;
-    const now = gameTime || 0;
-    const prev = _missionVoiceCd[key];
-    if (cdSec && prev !== undefined && (now - prev) < cdSec) return;
-    _missionVoiceCd[key] = now;
-    A.say('player', text);
-  }
   function projectWorldToScreenUV(pos) {
     if (!pos || !camera) return { nx: 0.5, ny: 0.48 };
     _projVec.set(pos.x || 0, (pos.y || 0) + 1.5, pos.z || 0);
@@ -339,7 +330,6 @@
     mission.berserkT = 0;
     mission.ziplineGrace = false;
     mission.ziplineWarnShown = false;
-    for (const k in _missionVoiceCd) delete _missionVoiceCd[k];
     releaseEntityLockout();
     stopMissionAudioAndOverlays();
     if (player) player.hasDish = false;
@@ -2360,12 +2350,6 @@
       A.fuelPickup && A.fuelPickup();
       const gc = gensCount();
       showHint(`Fuel Can (${player.fuelCans}/3 carried) · Generators: ${gc}/3 online`, 3800);
-      if (!seenHints._vFuel) {
-        seenHints._vFuel = true;
-        sayPlayerMission('fuel1', 'Diesel fuel. Need all three generators running around town to power the cell tower.', 2);
-      } else if (player.fuelCans >= 3) {
-        sayPlayerMission('fuelFull', 'Carrying three fuel cans now. Time to get those generators running.', 8);
-      }
       if (Net && Net.isClient()) Net.sendToHost({ type: 'fuel_pickup', idx: can.idx });
       else if (Net && Net.isHost()) broadcastMissionSync();
       updateMissionUI();
@@ -2383,7 +2367,6 @@
       showHint(needParts.length
         ? `Satellite Dish picked up! Mount it atop the Cell Tower (still need ${needParts.join(' & ')}).`
         : 'Satellite Dish picked up! Carry it up the Cell Tower to install & transmit!', 4800);
-      sayPlayerMission('dishPickup', 'Found the cell tower\'s satellite dish up here. Better haul it back to the tower.', 2);
       if (Net && Net.isClient()) Net.sendToHost({ type: 'dish_pickup' });
       else if (Net && Net.isHost()) broadcastMissionSync();
       updateMissionUI();
@@ -2393,7 +2376,6 @@
       if ((player.fuelCans || 0) <= 0) {
         const gcNow = gensCount();
         showHint(`Generator offline (${gcNow}/3) — Need a Red Fuel Can first!`, 3600);
-        sayPlayerMission('dryGen', 'Dry tank. There have to be red fuel cans in garages, alleys, or out near the lookout.', 10);
         A.click && A.click(false);
         return;
       }
@@ -2414,21 +2396,14 @@
           showHint(player.hasDish
             ? 'All 3/3 Generators online! Bring the Satellite Dish up the Cell Tower!'
             : 'All 3/3 Generators online! Find the missing Satellite Dish on a town roof.', 5000);
-          sayPlayerMission('genDone', player.hasDish
-            ? 'All three generators are running. Now I just have to mount this dish up on the cell tower.'
-            : 'All three generators are running. Now I still have to find the cell tower\'s missing satellite dish on one of those roofs.', 2);
         } else if (evidenceCount >= EVIDENCE_NEEDED) {
           showHint('3/3 Generators, Dish & 5/5 Evidence Ready! Climb the Cell Tower to transmit!', 5200);
-          sayPlayerMission('genDone', 'All three generators are live, dish is set, and I\'ve got all five photos. Up the Cell Tower—now!', 2);
+          A.say('player', 'Got all five and power is up. Up the Cell Tower—now.');
         } else {
           showHint(`3/3 Generators Online! Photograph ${EVIDENCE_NEEDED - evidenceCount} more Evidence.`, 4800);
-          sayPlayerMission('genDone', 'All three generators are humming. Just need the rest of the evidence photos now.', 2);
         }
       } else {
         showHint(`Generator ${gen.idx + 1} online (${gc}/3 powered) — ${3 - gc} left!`, 4200);
-        sayPlayerMission('genProg' + gc, gc === 1
-          ? 'That\'s one generator running. Two more around town to power up.'
-          : 'Two generators online. Only one left now.', 2);
       }
       syncTowerState();
       updateMissionUI();
@@ -2482,32 +2457,20 @@
           updateMissionUI();
           if (gc >= 3 && evidenceCount >= EVIDENCE_NEEDED) {
             showHint('Satellite Dish installed! Press [E] to boost signal & transmit evidence!', 4800);
-            sayPlayerMission('dishInstall', 'Satellite dish is locked in! Console is green—ready to transmit!', 2);
           } else {
             const needParts = [];
             if (evidenceCount < EVIDENCE_NEEDED) needParts.push(`${EVIDENCE_NEEDED - evidenceCount} Evidence`);
             if (gc < 3) needParts.push(`${3 - gc} Generator${3 - gc > 1 ? 's' : ''}`);
             showHint(`Satellite Dish installed! Still need ${needParts.join(' & ')}.`, 4600);
-            sayPlayerMission('dishInstall', gc < 3 && evidenceCount < EVIDENCE_NEEDED
-              ? 'Dish is bolted on. Still need power from the generators and more evidence photos.'
-              : gc < 3
-                ? 'Dish is bolted on. Still gotta get the rest of those generators running.'
-                : 'Dish is mounted. Just need the rest of the evidence photos now.', 2);
           }
           return;
         }
         showHint(`Uplink Locked — Satellite Dish missing! Search a town roof (${evidenceCount}/${EVIDENCE_NEEDED} Evidence, ${gc}/3 Generators).`, 4600);
-        sayPlayerMission('dishMissing', 'The satellite dish is torn right off the mount... Better check the rooftops in town for it.', 9);
         A.click && A.click(false);
         return;
       }
       if (gc < 3 || evidenceCount < EVIDENCE_NEEDED) {
         showHint(`Uplink Locked — Dish Installed · ${evidenceCount}/${EVIDENCE_NEEDED} Evidence · ${gc}/3 Generators`, 4000);
-        sayPlayerMission('towerLocked', gc < 3 && evidenceCount < EVIDENCE_NEEDED
-          ? 'Dish is up, but the grid\'s still dark and I need more evidence.'
-          : gc < 3
-            ? 'Dish is ready, just waiting on power from all three generators.'
-            : 'Power\'s up and dish is mounted—just need the rest of the evidence photos.', 9);
         A.click && A.click(false);
         return;
       }
@@ -4998,22 +4961,18 @@
       if (gc >= 3 && mission.dishInstalled) {
         const siteName = (world && world.cellTower && world.cellTower.siteLabel) ? world.cellTower.siteLabel : '';
         showHint(`5/5 Evidence, 3/3 Generators & Dish Ready! Climb the ${siteName ? siteName + ' ' : ''}Cell Tower to transmit!`, 5500);
-        A.say('player', 'Got all five, power is up, and the dish is set. Up the Cell Tower—now.');
+        A.say('player', 'Got all five and power is up. Up the Cell Tower—now.');
       } else if (gc >= 3 && !mission.dishInstalled) {
         showHint(player && player.hasDish
           ? '5/5 Evidence & 3/3 Generators Ready! Bring the Satellite Dish up the Cell Tower!'
           : '5/5 Evidence & 3/3 Generators done! Find the missing Satellite Dish on a town roof!', 5500);
-        A.say('player', (player && player.hasDish)
-          ? 'That\'s five, and the generators are up. Just need to mount this satellite dish on the cell tower.'
-          : 'That\'s five, and power is up. Still gotta find that missing satellite dish on one of the roofs.');
-      } else if (!mission.dishInstalled) {
-        showHint(`5/5 Evidence photographed! Power ${3 - gc} Generator(s) & ${player && player.hasDish ? 'mount the Satellite Dish on the Cell Tower' : 'find the Satellite Dish on a town roof'}.`, 5500);
-        A.say('player', (player && player.hasDish)
-          ? 'That\'s five. Now I just need the generators running and this dish bolted to the cell tower.'
-          : 'That\'s five. Now I need all three generators running and the missing satellite dish off a rooftop.');
       } else {
-        showHint(`5/5 Evidence & Dish ready! Power ${3 - gc} more Generator(s) before climbing the Cell Tower.`, 5500);
-        A.say('player', 'That\'s five, and the dish is already up. Just need all three generators running.');
+        if (!mission.dishInstalled) {
+          showHint(`5/5 Evidence photographed! Power ${3 - gc} Generator(s) & ${player && player.hasDish ? 'mount the Satellite Dish on the Cell Tower' : 'find the Satellite Dish on a town roof'}.`, 5500);
+        } else {
+          showHint(`5/5 Evidence & Dish ready! Power ${3 - gc} more Generator(s) before climbing the Cell Tower.`, 5500);
+        }
+        A.say('player', 'That\'s five. Now I need all three generators running so the Cell Tower can send them.');
       }
       return;
     }
