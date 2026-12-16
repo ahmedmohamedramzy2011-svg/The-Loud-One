@@ -131,6 +131,25 @@
       pencil(g, [[x, y], [x + Math.cos(ang) * 14, y + Math.sin(ang) * 14]], 1, 1.5);
     }
   }
+  function fitTextFont(g, text, startPx, minPx, maxW, bold) {
+    let sz = startPx;
+    const prefix = bold ? 'bold ' : '';
+    while (sz > minPx) {
+      g.font = `${prefix}${sz}px ${HAND}`;
+      if (g.measureText(text).width <= maxW) break;
+      sz -= 2;
+    }
+    g.font = `${prefix}${sz}px ${HAND}`;
+    return sz;
+  }
+  function drawBoundedSketchText(g, text, x, y, px, maxRight, bold) {
+    const rightLim = maxRight !== undefined ? maxRight : 464;
+    const avail = Math.max(40, rightLim - x);
+    fitTextFont(g, text, px, 14, avail, bold);
+    const wTxt = g.measureText(text).width;
+    const drawX = (x + wTxt > rightLim) ? Math.max(8, rightLim - wTxt) : x;
+    g.fillText(text, drawX, y);
+  }
 
   const SKETCH = {
     siren(g, w, h) {
@@ -155,11 +174,11 @@
       ellipse(g, w * 0.15, h * 0.82, 10, 14, 2);
       pencil(g, [[w * 0.1, h * 0.77], [w * 0.2, h * 0.87]], 2, 1.5);
       g.save();
-      g.fillStyle = '#2d2924'; g.font = `26px ${HAND}`;
-      g.fillText('he hears', w * 0.06, h * 0.08);
-      g.fillText('everything...', w * 0.06, h * 0.13);
-      g.fillStyle = '#9e1c16'; g.font = `24px ${HAND}`;
-      g.fillText('crouch!', w * 0.06, h * 0.93);
+      g.fillStyle = '#2d2924';
+      drawBoundedSketchText(g, 'he hears', w * 0.06, h * 0.08, 26, w - 8);
+      drawBoundedSketchText(g, 'everything...', w * 0.06, h * 0.13, 26, w - 8);
+      g.fillStyle = '#9e1c16';
+      drawBoundedSketchText(g, 'crouch!', w * 0.06, h * 0.93, 24, w - 8);
       g.restore();
     },
     tenant(g, w, h) {
@@ -177,11 +196,11 @@
       pencil(g, [[w * 0.77, h * 0.42], [w * 0.86, h * 0.42]], 1, 1);
       pencil(g, [[w * 0.77, h * 0.47], [w * 0.85, h * 0.50]], 1, 1);
       g.save();
-      g.fillStyle = '#9e1c16'; g.font = `28px ${HAND}`; g.fillText('14s...', w * 0.06, h * 0.22);
-      g.fillStyle = '#333'; g.font = `24px ${HAND}`;
-      g.fillText('get out!', w * 0.05, h * 0.30);
-      g.fillText('F = blind', w * 0.73, h * 0.60);
-      g.fillText('(-90% bat)', w * 0.72, h * 0.66);
+      g.fillStyle = '#9e1c16'; drawBoundedSketchText(g, '14s...', w * 0.06, h * 0.22, 28, w * 0.29);
+      g.fillStyle = '#333';
+      drawBoundedSketchText(g, 'get out!', w * 0.05, h * 0.30, 24, w * 0.29);
+      drawBoundedSketchText(g, 'F = blind', w * 0.72, h * 0.60, 23, w + 4);
+      drawBoundedSketchText(g, '(-90% bat)', w * 0.71, h * 0.66, 23, w + 4);
       g.restore();
     },
     silent(g, w, h) {
@@ -196,10 +215,10 @@
       pencil(g, [[w * 0.74, h * 0.18], [w * 0.80, h * 0.18], [w * 0.86, h * 0.13], [w * 0.86, h * 0.27], [w * 0.80, h * 0.22], [w * 0.74, h * 0.22]], 2, 1.5, true);
       pencil(g, [[w * 0.72, h * 0.12], [w * 0.90, h * 0.29]], 2, 1.5);
       g.save();
-      g.fillStyle = '#333'; g.font = `28px ${HAND}`; g.fillText('shh...', w * 0.08, h * 0.2);
-      g.font = `23px ${HAND}`; g.fillText('wind stops?', w * 0.66, h * 0.37);
-      g.fillStyle = '#9e1c16'; g.fillText('make noise!', w * 0.64, h * 0.43);
-      g.fillStyle = '#444'; g.fillText('30s...', w * 0.08, h * 0.28);
+      g.fillStyle = '#333'; drawBoundedSketchText(g, 'shh...', w * 0.08, h * 0.2, 28, w * 0.4);
+      drawBoundedSketchText(g, 'wind stops?', w * 0.65, h * 0.37, 23, w + 4);
+      g.fillStyle = '#9e1c16'; drawBoundedSketchText(g, 'make noise!', w * 0.63, h * 0.43, 23, w + 4);
+      g.fillStyle = '#444'; drawBoundedSketchText(g, '30s...', w * 0.08, h * 0.28, 23, w * 0.4);
       g.restore();
     },
     moth(g, w, h) {
@@ -235,9 +254,9 @@
       pencil(g, [[w * 0.15, h * 0.85], [w * 0.34, h * 0.72]], 1, 1.5);
       pencil(g, [[w * 0.16, h * 0.88], [w * 0.36, h * 0.86]], 1, 1.5);
       g.save();
-      g.fillStyle = '#9e1c16'; g.font = `24px ${HAND}`; g.fillText("don't stare!", w * 0.06, h * 0.73);
-      g.fillStyle = '#333'; g.font = `22px ${HAND}`; g.fillText('keep moving', w * 0.62, h * 0.82);
-      g.fillText('dark only...', w * 0.64, h * 0.88);
+      g.fillStyle = '#9e1c16'; drawBoundedSketchText(g, "don't stare!", w * 0.06, h * 0.73, 24, w * 0.46);
+      g.fillStyle = '#333'; drawBoundedSketchText(g, 'keep moving', w * 0.62, h * 0.82, 22, w + 4);
+      drawBoundedSketchText(g, 'dark only...', w * 0.64, h * 0.88, 22, w + 4);
       g.restore();
     },
     exposure(g, w, h) {
@@ -254,11 +273,11 @@
       pencil(g, [[w * 0.77, h * 0.66], [w * 0.77, h * 0.79]], 2, 1.5);
       pencil(g, [[w * 0.73, h * 0.74], [w * 0.77, h * 0.80], [w * 0.81, h * 0.74]], 2, 1.5);
       g.save();
-      g.fillStyle = '#b22'; g.font = `24px ${HAND}`; g.fillText('REC', w * 0.16, h * 0.18);
-      g.fillText('10s!', w * 0.70, h * 0.22);
-      g.fillStyle = '#333'; g.font = `23px ${HAND}`;
-      g.fillText('lower cam!', w * 0.61, h * 0.62);
-      g.fillText('use light', w * 0.15, h * 0.84);
+      g.fillStyle = '#b22'; drawBoundedSketchText(g, 'REC', w * 0.16, h * 0.18, 24, w * 0.45);
+      drawBoundedSketchText(g, '10s!', w * 0.70, h * 0.22, 24, w + 4);
+      g.fillStyle = '#333';
+      drawBoundedSketchText(g, 'lower cam!', w * 0.61, h * 0.62, 23, w + 4);
+      drawBoundedSketchText(g, 'use light', w * 0.15, h * 0.84, 23, w * 0.55);
       g.restore();
     },
     sneaky(g, w, h) {
@@ -288,9 +307,9 @@
       pencil(g, [[w * 0.76, h * 0.14], [w * 0.85, h * 0.12], [w * 0.88, h * 0.20], [w * 0.80, h * 0.23]], 2, 1.5);
       pencil(g, [[w * 0.84, h * 0.19], [w * 0.79, h * 0.24], [w * 0.85, h * 0.26]], 2, 1.5);
       g.save();
-      g.fillStyle = '#333'; g.font = `24px ${HAND}`; g.fillText('light flickers...', w * 0.07, h * 0.14);
-      g.fillStyle = '#9e1c16'; g.font = `26px ${HAND}`; g.fillText('turn around!', w * 0.45, h * 0.89);
-      g.fillStyle = '#333'; g.font = `22px ${HAND}`; g.fillText('2.5s...', w * 0.10, h * 0.89);
+      g.fillStyle = '#333'; drawBoundedSketchText(g, 'light flickers...', w * 0.07, h * 0.14, 24, w * 0.72);
+      g.fillStyle = '#9e1c16'; drawBoundedSketchText(g, 'turn around!', w * 0.45, h * 0.89, 26, w + 4);
+      g.fillStyle = '#333'; drawBoundedSketchText(g, '2.5s...', w * 0.10, h * 0.89, 22, w * 0.42);
       g.restore();
     },
     fastone(g, w, h) {
@@ -335,10 +354,10 @@
       pencil(g, [[w * 0.74, h * 0.12], [w * 0.88, h * 0.12], [w * 0.88, h * 0.28], [w * 0.74, h * 0.28]], 2, 1.5, true);
       pencil(g, [[w * 0.77, h * 0.16], [w * 0.85, h * 0.16]], 1, 1);
       pencil(g, [[w * 0.77, h * 0.19], [w * 0.85, h * 0.19]], 1, 1);
-      g.fillStyle = '#1f5b99'; g.font = `26px ${HAND}`; g.fillText('6s!', w * 0.08, h * 0.16);
-      g.font = `23px ${HAND}`; g.fillText('hide!', w * 0.61, h * 0.22);
-      g.fillStyle = '#333'; g.fillText('broken fence...', w * 0.07, h * 0.24);
-      g.fillStyle = '#9e1c16'; g.fillText('adrenaline x2', w * 0.50, h * 0.91);
+      g.fillStyle = '#1f5b99'; drawBoundedSketchText(g, '6s!', w * 0.08, h * 0.16, 26, w * 0.55);
+      drawBoundedSketchText(g, 'hide!', w * 0.61, h * 0.22, 23, w * 0.73);
+      g.fillStyle = '#333'; drawBoundedSketchText(g, 'broken fence...', w * 0.07, h * 0.24, 23, w * 0.58);
+      g.fillStyle = '#9e1c16'; drawBoundedSketchText(g, 'adrenaline x2', w * 0.50, h * 0.91, 23, w + 4);
       g.restore();
     },
     powerline(g, w, h) {
@@ -351,7 +370,7 @@
       g.save();
       g.strokeStyle = '#b45a15'; g.lineWidth = 3;
       pencil(g, [[w * 0.56, h * 0.34], [w * 0.48, h * 0.50], [w * 0.60, h * 0.50], [w * 0.52, h * 0.66]], 2, 2);
-      g.fillStyle = '#9e1c16'; g.font = `28px ${HAND}`; g.fillText('wait for idle!', w * 0.48, h * 0.24);
+      g.fillStyle = '#9e1c16'; drawBoundedSketchText(g, 'wait for idle!', w * 0.48, h * 0.24, 28, w + 4);
       g.restore();
     },
     beartrap(g, w, h) {
@@ -367,7 +386,7 @@
       g.strokeStyle = '#1f5b99'; g.lineWidth = 3;
       pencil(g, [[w * 0.16, h * 0.24], [w * 0.34, h * 0.38], [w * 0.46, h * 0.52]], 2, 2);
       ellipse(g, w * 0.14, h * 0.22, 16, 12, 2);
-      g.fillStyle = '#1f5b99'; g.font = `27px ${HAND}`; g.fillText('throw rock!', w * 0.18, h * 0.16);
+      g.fillStyle = '#1f5b99'; drawBoundedSketchText(g, 'throw rock!', w * 0.18, h * 0.16, 27, w + 4);
       g.restore();
     },
     steam(g, w, h) {
@@ -380,7 +399,7 @@
       }
       ellipse(g, w * 0.72, h * 0.44, 72, 48, 2);
       g.save();
-      g.fillStyle = '#9e1c16'; g.font = `26px ${HAND}`; g.fillText('hiss = RUN', w * 0.44, h * 0.22);
+      g.fillStyle = '#9e1c16'; drawBoundedSketchText(g, 'hiss = RUN', w * 0.44, h * 0.22, 26, w + 4);
       g.restore();
     },
     fall(g, w, h) {
@@ -405,9 +424,9 @@
       g.strokeStyle = '#1f5b99'; g.lineWidth = 3;
       pencil(g, [[w * 0.48, h * 0.28], [w * 0.36, h * 0.24], [w * 0.22, h * 0.28]], 2, 1.5);
       pencil(g, [[w * 0.26, h * 0.24], [w * 0.21, h * 0.28], [w * 0.27, h * 0.32]], 2, 1.5);
-      g.fillStyle = '#9e1c16'; g.font = `26px ${HAND}`; g.fillText('no railing!', w * 0.54, h * 0.28);
-      g.fillStyle = '#1f5b99'; g.font = `24px ${HAND}`; g.fillText('take stairs', w * 0.14, h * 0.19);
-      g.fillStyle = '#333'; g.font = `22px ${HAND}`; g.fillText('>2.5m hurts!', w * 0.57, h * 0.57);
+      g.fillStyle = '#9e1c16'; drawBoundedSketchText(g, 'no railing!', w * 0.54, h * 0.28, 26, w + 4);
+      g.fillStyle = '#1f5b99'; drawBoundedSketchText(g, 'take stairs', w * 0.14, h * 0.19, 24, w * 0.55);
+      g.fillStyle = '#333'; drawBoundedSketchText(g, '>2.5m hurts!', w * 0.57, h * 0.57, 22, w + 4);
       g.restore();
     },
     trailhound(g, w, h) {
@@ -1108,17 +1127,20 @@
     g.save(); g.translate(26, 60); (SKETCH[this.cause] || SKETCH.siren)(g, 460, 560); g.restore();
     g.fillStyle = '#333'; g.font = `34px ${HAND}`; g.fillText('fig. 1', 30, 650);
     this.sketchTex.needsUpdate = true;
-    // tips page (auto-fit font size so long tip blocks never clip past bottom margin)
+    // tips page (auto-fit title width & wrapped bullet lines inside margins so nothing clips off the page)
     g = this.tipsCanvas.getContext('2d');
     paper(g, 512, 680);
-    g.fillStyle = '#1b1b1b'; g.font = `bold 58px ${HAND}`; g.fillText(E.name, 34, 92);
-    g.strokeStyle = '#1b1b1b'; g.lineWidth = 3; g.beginPath(); g.moveTo(34, 104); g.lineTo(34 + g.measureText(E.name).width, 106); g.stroke();
+    g.fillStyle = '#1b1b1b';
+    fitTextFont(g, E.name, 58, 28, 444, true);
+    const titleW = Math.min(444, g.measureText(E.name).width);
+    g.fillText(E.name, 34, 92);
+    g.strokeStyle = '#1b1b1b'; g.lineWidth = 3; g.beginPath(); g.moveTo(34, 104); g.lineTo(34 + titleW, 106); g.stroke();
     let tipSize = 44, lineH = 44, paraGap = 18, tipBlocks = null;
-    while (tipSize >= 32) {
+    while (tipSize >= 26) {
       g.font = `bold ${tipSize}px ${HAND}`;
       lineH = tipSize;
       paraGap = Math.round(tipSize * 0.41);
-      tipBlocks = E.tips.map(t => wrap(g, '- ' + t, 440));
+      tipBlocks = E.tips.map(t => wrap(g, '- ' + t, 442, 418));
       let totalLines = 0;
       for (let i = 0; i < tipBlocks.length; i++) totalLines += tipBlocks[i].length;
       const endY = 175 + totalLines * lineH + Math.max(0, tipBlocks.length - 1) * paraGap;
@@ -1142,9 +1164,15 @@
     const gr = g.createLinearGradient(0, 0, 30, 0); gr.addColorStop(0, 'rgba(0,0,0,0.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = gr; g.fillRect(0, 0, 30, h);
   }
-  function wrap(g, text, maxW) {
+  function wrap(g, text, firstMaxW, contMaxW) {
     const words = text.split(' '), out = []; let line = '';
-    words.forEach(w => { const t = line ? line + ' ' + w : w; if (g.measureText(t).width > maxW && line) { out.push(line); line = w; } else line = t; });
+    const nextLim = () => (out.length === 0 ? firstMaxW : (contMaxW || firstMaxW));
+    words.forEach(w => {
+      const lim = nextLim();
+      const t = line ? line + ' ' + w : w;
+      if (g.measureText(t).width > lim && line) { out.push(line); line = w; }
+      else line = t;
+    });
     if (line) out.push(line);
     return out;
   }

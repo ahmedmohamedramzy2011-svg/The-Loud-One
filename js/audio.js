@@ -8,7 +8,7 @@
   const A = {};
   LO.audio = A;
 
-  let ctx = null, master, musicBus, sfxBus, voiceBus, worldBus, comp;
+  let ctx = null, master, musicBus, sfxBus, voiceBus, worldBus, worldMuffle = null, comp;
   let reverbSend = null, worldReverbTap = null, voiceReverbTap = null, sfxReverbTap = null;
   let reverbZones = null, curReverbZone = '';
   A.still = false; // true while the wind has died: the whole world goes silent
@@ -99,7 +99,12 @@
     master = ctx.createGain();
     musicBus = ctx.createGain(); sfxBus = ctx.createGain(); voiceBus = ctx.createGain();
     worldBus = ctx.createGain();
-    musicBus.connect(master); sfxBus.connect(master); voiceBus.connect(master); worldBus.connect(sfxBus);
+    worldMuffle = ctx.createBiquadFilter();
+    worldMuffle.type = 'lowpass';
+    worldMuffle.frequency.value = 18000;
+    worldMuffle.Q.value = 0.5;
+    musicBus.connect(master); sfxBus.connect(master); voiceBus.connect(master);
+    worldBus.connect(worldMuffle); worldMuffle.connect(sfxBus);
     master.connect(comp); comp.connect(ctx.destination);
     initReverb();
     applyVolumes();
@@ -3451,5 +3456,131 @@
     const cg = ctx.createGain(); env(cg, cutAt, 0.001, 0.28, 0.022, 0.0001);
     cutClick.connect(cg); cg.connect(sfxBus);
     cutClick.start(cutAt); cutClick.stop(cutAt + 0.028);
+  };
+
+  // ---------- dynamic rain storm bed, world sound-muffling, thunder & tower EM discharge ----------
+  let rainBed = null;
+  A.setRain = function (intensity, indoor, tc) {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const r = Math.max(0, Math.min(1, intensity || 0));
+    const smoothT = tc || 0.75;
+    if (worldMuffle) {
+      const muffleCut = (A.still || A.worldMuted || r <= 0.01)
+        ? 18000
+        : (18000 - r * (indoor ? 15600 : 13800));
+      worldMuffle.frequency.setTargetAtTime(Math.max(900, muffleCut), t, 0.35);
+    }
+    if (A.worldMuted || A.still || r <= 0.008) {
+      if (rainBed) {
+        rainBed.pg.gain.setTargetAtTime(0, t, A.still ? 0.05 : 0.45);
+        rainBed.wg.gain.setTargetAtTime(0, t, A.still ? 0.05 : 0.45);
+      }
+      return;
+    }
+    if (!rainBed) {
+      const n1 = noiseSrc(false, true);
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1850; bp.Q.value = 0.8;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6500;
+      const pg = ctx.createGain(); pg.gain.value = 0;
+      n1.connect(bp); bp.connect(lp); lp.connect(pg); pg.connect(worldBus);
+      n1.start();
+
+      const n2 = noiseSrc(true, true);
+      const wlp = ctx.createBiquadFilter(); wlp.type = 'lowpass'; wlp.frequency.value = 420;
+      const wg = ctx.createGain(); wg.gain.value = 0;
+      n2.connect(wlp); wlp.connect(wg); wg.connect(worldBus);
+      n2.start();
+
+      rainBed = { lp, pg, wlp, wg };
+    }
+    const inScale = indoor ? 0.36 : 1.0;
+    rainBed.lp.frequency.setTargetAtTime(indoor ? 620 : 6200, t, 0.25);
+    rainBed.wlp.frequency.setTargetAtTime(indoor ? 220 : (360 + r * 140), t, 0.25);
+    rainBed.pg.gain.setTargetAtTime(r * r * 0.145 * inScale, t, smoothT);
+    rainBed.wg.gain.setTargetAtTime(r * 0.165 * (indoor ? 0.58 : 1.0), t, smoothT);
+  };
+
+  A.playThunder = function (strength, azX, azZ, indoor) {
+    if (!ctx || A.still || A.worldMuted) return;
+    const t = ctx.currentTime;
+    const str = Math.max(0.25, Math.min(1.2, strength || 0.75));
+    const inMul = indoor ? 0.55 : 1.0;
+
+    let dest = worldBus;
+    if (ctx.createStereoPanner && azX !== undefined && azZ !== undefined) {
+      const sp = ctx.createStereoPanner();
+      const dotR = (azX || 0) * subCamRight.x + (azZ || 0) * subCamRight.z;
+      sp.pan.value = Math.max(-0.85, Math.min(0.85, dotR * 0.85));
+      sp.connect(worldBus);
+      dest = sp;
+    }
+
+    // Crisp initial crack on closer lightning
+    if (str > 0.52) {
+      const crack = noiseSrc(false, true);
+      const cbp = ctx.createBiquadFilter(); cbp.type = 'bandpass';
+      cbp.frequency.setValueAtTime(1450, t);
+      cbp.frequency.exponentialRampToValueAtTime(220, t + 0.35);
+      cbp.Q.value = 0.9;
+      const cg = ctx.createGain();
+      env(cg, t, 0.004, 0.34 * str * inMul, 0.26, 0.0001);
+      crack.connect(cbp); cbp.connect(cg); cg.connect(dest);
+      crack.start(t); crack.stop(t + 0.38);
+    }
+
+    // Deep multi-layered rolling thunder
+    const dur = 3.2 + str * 2.1;
+    const rumb = noiseSrc(true, true);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(185 + str * 110, t);
+    lp.frequency.exponentialRampToValueAtTime(52, t + dur);
+    const rg = ctx.createGain();
+    rg.gain.setValueAtTime(0.0001, t);
+    rg.gain.linearRampToValueAtTime(0.56 * str * inMul, t + 0.08);
+    rg.gain.linearRampToValueAtTime(0.32 * str * inMul, t + 0.75);
+    rg.gain.linearRampToValueAtTime(0.40 * str * inMul, t + 1.15);
+    rg.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    rumb.connect(lp); lp.connect(rg); rg.connect(dest);
+    rumb.start(t); rumb.stop(t + dur + 0.08);
+
+    const sub = ctx.createOscillator(); sub.type = 'sine';
+    sub.frequency.setValueAtTime(62, t);
+    sub.frequency.exponentialRampToValueAtTime(29, t + 1.4);
+    const sg = ctx.createGain();
+    env(sg, t, 0.02, 0.32 * str * inMul, 1.35, 0.0001);
+    sub.connect(sg); sg.connect(dest);
+    sub.start(t); sub.stop(t + 1.45);
+  };
+
+  A.playTowerEmSurge = function (pos) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime;
+    const dest = pos ? hazardBus(pos, 55) : worldBus;
+
+    const sub = ctx.createOscillator(); sub.type = 'sawtooth';
+    sub.frequency.setValueAtTime(110, t);
+    sub.frequency.exponentialRampToValueAtTime(28, t + 1.35);
+    const slp = ctx.createBiquadFilter(); slp.type = 'lowpass'; slp.frequency.value = 340;
+    const sg = ctx.createGain(); env(sg, t, 0.015, 0.55, 1.35, 0.0001);
+    sub.connect(slp); slp.connect(sg); sg.connect(sfxBus);
+    sub.start(t); sub.stop(t + 1.4);
+
+    const rf = ctx.createOscillator(); rf.type = 'sawtooth';
+    rf.frequency.setValueAtTime(1750, t);
+    rf.frequency.exponentialRampToValueAtTime(160, t + 1.5);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1800, t);
+    bp.frequency.exponentialRampToValueAtTime(260, t + 1.5);
+    bp.Q.value = 3.2;
+    const rg = ctx.createGain(); env(rg, t, 0.01, 0.32, 1.48, 0.0001);
+    rf.connect(bp); bp.connect(rg); rg.connect(dest);
+    rf.start(t); rf.stop(t + 1.55);
+
+    const arc = noiseSrc(false, true);
+    const abp = ctx.createBiquadFilter(); abp.type = 'bandpass'; abp.frequency.value = 3100; abp.Q.value = 2.0;
+    const ag = ctx.createGain(); env(ag, t, 0.005, 0.28, 0.55, 0.0001);
+    arc.connect(abp); abp.connect(ag); ag.connect(dest);
+    arc.start(t); arc.stop(t + 0.62);
   };
 })();

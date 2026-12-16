@@ -708,6 +708,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
     this.trailTimer = 0;
     this.trailFade = v2 ? 0 : 1;
     LO.ambush.active = 'fastone';
+    LO.ambush.lastSpawnAt = LO.ambush.now;
 
     const nearest = this.findClosestHideSpot(player, v2);
     let needAdrenaline = false;
@@ -816,6 +817,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
     this.trailTimer = 0;
     this.trailFade = 0.65;
     LO.ambush.active = 'fastone';
+    LO.ambush.lastSpawnAt = LO.ambush.now;
     LO.audio.fastHowl(this.pos);
     this.onEvent && this.onEvent({ kind: 'howl', x: this.pos.x, z: this.pos.z });
   };
@@ -1147,7 +1149,8 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         for (let ci = 0; ci < this.clones.length; ci++) this.clones[ci].g.visible = false;
         if (LO.ambush.active === 'fastone') {
           LO.ambush.active = null;
-          LO.ambush.gapUntil = LO.ambush.now + 10 + Math.random() * 10;
+          LO.ambush.lastEndAt = LO.ambush.now;
+          LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + 10 + Math.random() * 10);
         }
         this.state = 'idle';
         this.targetPlayerId = null;
@@ -1380,7 +1383,8 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
     this.timer = nextTime();
     if (LO.ambush.active === 'fastone') {
       LO.ambush.active = null;
-      LO.ambush.gapUntil = LO.ambush.now + 10 + Math.random() * 10;
+      LO.ambush.lastEndAt = LO.ambush.now;
+      LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + 10 + Math.random() * 10);
     }
   };
 

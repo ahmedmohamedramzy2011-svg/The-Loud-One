@@ -3835,6 +3835,89 @@
           beaconGlow.userData.keepDynamic = true;
           W.root.add(beaconGlow);
 
+          // Visible electromagnetic wave/signal emitter at antenna mast apex (erupts on 100% uplink)
+          const emGroup = new THREE.Group();
+          emGroup.position.set(mastX, mastTop - 0.1, mastZ);
+          emGroup.userData.keepDynamic = true;
+          W.root.add(emGroup);
+          const emRingGeo = new THREE.RingGeometry(0.90, 1.0, 48);
+          emRingGeo.rotateX(-Math.PI / 2);
+          const emSphereGeo = new THREE.SphereGeometry(1, 20, 14);
+          const emArcGeo = new THREE.TorusGeometry(0.75, 0.045, 6, 28);
+          const emWaves = [];
+          for (let wi = 0; wi < 6; wi++) {
+            const wMat = new THREE.MeshBasicMaterial({
+              color: wi % 2 === 0 ? 0x4be8ff : 0x9ef4ff,
+              transparent: true,
+              opacity: 0,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+              fog: false,
+            });
+            const wMesh = new THREE.Mesh(emRingGeo, wMat);
+            wMesh.visible = false;
+            emGroup.add(wMesh);
+            // Vertical harmonic band on alternating waves so waves read clearly from street level & horizon
+            const vMat = new THREE.MeshBasicMaterial({
+              color: wi % 2 === 0 ? 0x3ad8ff : 0xc6fbff,
+              transparent: true,
+              opacity: 0,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+              fog: false,
+            });
+            const vMesh = new THREE.Mesh(emRingGeo, vMat);
+            vMesh.rotation.x = Math.PI * 0.5;
+            vMesh.visible = false;
+            emGroup.add(vMesh);
+            emWaves.push({
+              mesh: wMesh, mat: wMat,
+              vMesh, vMat,
+              active: false, age: 0, dur: 2.2, maxR: 120, peakOp: 0.72, startY: 0, riseY: 0, tilt: 0,
+            });
+          }
+          const emDomeMat = new THREE.MeshBasicMaterial({
+            color: 0x52ebff,
+            transparent: true,
+            opacity: 0,
+            side: THREE.BackSide,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+            wireframe: true,
+            fog: false,
+          });
+          const emDome = new THREE.Mesh(emSphereGeo, emDomeMat);
+          emDome.visible = false;
+          emGroup.add(emDome);
+          const emCorona = new THREE.Sprite(new THREE.SpriteMaterial({
+            map: glowTex('rgba(110,245,255,0.95)'),
+            color: 0x7df2ff,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          }));
+          emCorona.scale.set(5.5, 5.5, 1);
+          emCorona.visible = false;
+          emGroup.add(emCorona);
+          const emArcs = [];
+          for (let ai = 0; ai < 2; ai++) {
+            const aMat = new THREE.MeshBasicMaterial({
+              color: ai === 0 ? 0x56eeff : 0xffffff,
+              transparent: true,
+              opacity: 0,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            });
+            const aMesh = new THREE.Mesh(emArcGeo, aMat);
+            aMesh.rotation.set(ai * 1.1, ai * 0.7, 0);
+            aMesh.visible = false;
+            emGroup.add(aMesh);
+            emArcs.push({ mesh: aMesh, mat: aMat });
+          }
+
           // Silent Escape Zipline (tower deck anchor -> town street landing stanchion)
           const [zsAx, zsAz] = twP(-2.55, 0);
           const zipStartAnchor = new THREE.Vector3(zsAx, deckY + 2.18, zsAz);
@@ -3924,6 +4007,24 @@
               },
             },
             state: 'locked',
+            emSystem: {
+              group: emGroup,
+              waves: emWaves,
+              dome: emDome, domeMat: emDomeMat, domeAge: -1, domeDur: 1.95, domeMaxR: 155,
+              corona: emCorona, arcs: emArcs,
+              pulseCd: 0, surgeQueue: 0, surgeStepCd: 0,
+            },
+            triggerEmSurge() {
+              const em = this.emSystem;
+              if (!em) return;
+              em.domeAge = 0;
+              em.dome.visible = true;
+              em.dome.scale.setScalar(1);
+              em.domeMat.opacity = 0.55;
+              em.surgeQueue = 4;
+              em.surgeStepCd = 0;
+              em.pulseCd = 0.9;
+            },
             setTerminalState(st) {
               this.state = st;
               if (st === 'ready') {
@@ -3946,6 +4047,20 @@
                 ledMat.color.setHex(0xff2b2b);
                 consoleGlow.material.color.setHex(0xff2b2b);
                 consoleGlow.material.opacity = 0.45;
+                if (this.emSystem) {
+                  const em = this.emSystem;
+                  em.surgeQueue = 0;
+                  em.pulseCd = 0;
+                  em.domeAge = -1;
+                  em.dome.visible = false;
+                  em.corona.visible = false;
+                  for (let i = 0; i < em.arcs.length; i++) em.arcs[i].mesh.visible = false;
+                  for (let i = 0; i < em.waves.length; i++) {
+                    em.waves[i].active = false;
+                    em.waves[i].mesh.visible = false;
+                    em.waves[i].vMesh.visible = false;
+                  }
+                }
               }
             },
           };
@@ -4949,6 +5064,235 @@
       D.pts.geometry.attributes.position.needsUpdate = true;
     };
 
+    // ---------- periodic rain & lightning storm visuals around the camera ----------
+    {
+      const RN = S.quality === 'low' ? 320 : (S.quality === 'high' || S.quality === 'ultra' ? 760 : 520);
+      const RBOX = 34, RH = 22;
+      const pos = new Float32Array(RN * 6);
+      const bx = new Float32Array(RN);
+      const by = new Float32Array(RN);
+      const bz = new Float32Array(RN);
+      const spd = new Float32Array(RN);
+      for (let i = 0; i < RN; i++) {
+        bx[i] = (rand() - 0.5) * RBOX;
+        by[i] = rand() * RH;
+        bz[i] = (rand() - 0.5) * RBOX;
+        spd[i] = 21 + rand() * 7.5;
+      }
+      const rg = new THREE.BufferGeometry();
+      const posAttr = new THREE.BufferAttribute(pos, 3);
+      posAttr.setUsage(THREE.DynamicDrawUsage);
+      rg.setAttribute('position', posAttr);
+      const rMat = new THREE.LineBasicMaterial({
+        color: 0x9ab0cc,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const lines = new THREE.LineSegments(rg, rMat);
+      lines.frustumCulled = false;
+      lines.visible = false;
+      scene.add(lines);
+      W.rain = {
+        lines, mat: rMat, pos, bx, by, bz, spd, N: RN, BOX: RBOX, H: RH,
+        _nearRoofs: [], _lastRoofX: 1e9, _lastRoofZ: 1e9, _lastInit: false,
+      };
+
+      const BOLT_SEGS = 12;
+      const bolts = [];
+      for (let bi = 0; bi < 2; bi++) {
+        const bPos = new Float32Array((BOLT_SEGS + 1) * 3);
+        const bg = new THREE.BufferGeometry();
+        bg.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
+        const bMat = new THREE.LineBasicMaterial({
+          color: bi === 0 ? 0xeaf5ff : 0xaad4ff,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          fog: false,
+        });
+        const line = new THREE.Line(bg, bMat);
+        line.frustumCulled = false;
+        line.visible = false;
+        scene.add(line);
+        bolts.push({ line, mat: bMat, pos: bPos, segs: BOLT_SEGS, life: 0, maxLife: 0.22 });
+      }
+      W.bolts = bolts;
+    }
+
+    W.spawnLightningBolt = function (camPos, azX, azZ, strength) {
+      if (!W.bolts || !camPos) return;
+      const str = Math.max(0.25, Math.min(1.2, strength || 0.8));
+      const b = W.bolts[0];
+      const dist = 125 + (1 - str) * 75;
+      const topX = camPos.x + azX * dist + (Math.random() - 0.5) * 18;
+      const topZ = camPos.z + azZ * dist + (Math.random() - 0.5) * 18;
+      const topY = 92 + Math.random() * 26;
+      const botY = 12 + Math.random() * 14;
+      const segs = b.segs;
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const jag = (i === 0 || i === segs) ? 0 : (1 - Math.abs(t - 0.5)) * 11;
+        b.pos[i * 3] = topX + (Math.random() - 0.5) * jag;
+        b.pos[i * 3 + 1] = topY + (botY - topY) * t;
+        b.pos[i * 3 + 2] = topZ + (Math.random() - 0.5) * jag;
+      }
+      b.line.geometry.attributes.position.needsUpdate = true;
+      b.life = b.maxLife = 0.20 + str * 0.08;
+      b.line.visible = true;
+      b.mat.opacity = 0.95;
+
+      // Secondary fork branch on stronger bolts
+      const fk = W.bolts[1];
+      if (str > 0.55) {
+        const startIdx = 3 + ((Math.random() * 4) | 0);
+        const sx = b.pos[startIdx * 3], sy = b.pos[startIdx * 3 + 1], sz = b.pos[startIdx * 3 + 2];
+        const sideX = (Math.random() - 0.5) * 26, sideZ = (Math.random() - 0.5) * 26;
+        for (let i = 0; i <= fk.segs; i++) {
+          const t = i / fk.segs;
+          const jag = i === 0 ? 0 : 4.5 * t;
+          fk.pos[i * 3] = sx + sideX * t + (Math.random() - 0.5) * jag;
+          fk.pos[i * 3 + 1] = sy - t * 34;
+          fk.pos[i * 3 + 2] = sz + sideZ * t + (Math.random() - 0.5) * jag;
+        }
+        fk.line.geometry.attributes.position.needsUpdate = true;
+        fk.life = fk.maxLife = 0.16;
+        fk.line.visible = true;
+        fk.mat.opacity = 0.72;
+      } else {
+        fk.life = 0;
+        fk.line.visible = false;
+      }
+    };
+
+    W.updateStorm = function (dt, cam, rainInt, flashVal, boltX, boltZ) {
+      const rInt = Math.max(0, Math.min(1, rainInt || 0));
+      const fl = Math.max(0, Math.min(1.2, flashVal || 0));
+      const fullbright = !!(LO.admin && LO.admin.fullbright);
+
+      if (W.stars && W.stars.material) {
+        W.stars.material.opacity = 0.45 * (1 - rInt * 0.85);
+      }
+      if (W.moonHalo && W.moonHalo.material) {
+        W.moonHalo.material.opacity = 1 - rInt * 0.72;
+      }
+      if (W.skyMat) {
+        if (fl > 0.01 && !fullbright) {
+          W.skyMat.color.setRGB(1 + fl * 4.2, 1 + fl * 5.0, 1 + fl * 7.2);
+        } else {
+          W.skyMat.color.setRGB(1, 1, 1);
+        }
+      }
+      if (W.hemi && W.moonLight && W.baseLight && !fullbright) {
+        const lightBoost = (!LO.ver || LO.ver().darkLight) ? 1 : 1.45;
+        W.hemi.intensity = W.baseLight.hemi * lightBoost * (1 - rInt * 0.22) + fl * 1.35;
+        W.moonLight.intensity = W.baseLight.moon * lightBoost * (1 - rInt * 0.65) + fl * 2.15;
+        if (fl > 0.02) {
+          W.moonLight.position.set((boltX || -0.45) * 110, 128, (boltZ || 0.85) * 110);
+        } else {
+          W.moonLight.position.set(-60, 120, 110);
+        }
+      }
+
+      if (W.bolts) {
+        for (let bi = 0; bi < W.bolts.length; bi++) {
+          const b = W.bolts[bi];
+          if (b.life > 0) {
+            b.life = Math.max(0, b.life - dt);
+            const u = b.life / Math.max(0.01, b.maxLife);
+            const flicker = u > 0.55 ? 1 : (u > 0.35 ? 0.35 : u * 2.2);
+            b.mat.opacity = Math.min(1, flicker * (bi === 0 ? 0.95 : 0.7));
+            if (b.life <= 0) b.line.visible = false;
+          }
+        }
+      }
+
+      const R = W.rain;
+      if (!R || !cam) return;
+      if (rInt <= 0.01) {
+        if (R.lines.visible) R.lines.visible = false;
+        R._lastInit = false;
+        return;
+      }
+      const activeN = Math.max(40, Math.floor(R.N * Math.pow(rInt, 0.72)));
+      R.lines.visible = true;
+      R.lines.geometry.setDrawRange(0, activeN * 2);
+      R.mat.opacity = 0.14 + rInt * 0.38 + fl * 0.18;
+
+      const half = R.BOX * 0.5;
+      if (!R._lastInit) {
+        R._lastInit = true;
+        for (let i = 0; i < R.N; i++) {
+          R.bx[i] = cam.x + (Math.random() - 0.5) * R.BOX;
+          R.by[i] = (cam.y || 1.6) - 2 + Math.random() * R.H;
+          R.bz[i] = cam.z + (Math.random() - 0.5) * R.BOX;
+        }
+      }
+
+      if ((cam.x - R._lastRoofX) * (cam.x - R._lastRoofX) + (cam.z - R._lastRoofZ) * (cam.z - R._lastRoofZ) > 9) {
+        R._lastRoofX = cam.x; R._lastRoofZ = cam.z;
+        R._nearRoofs.length = 0;
+        const ents = W.enterables || [];
+        const reach = half + 16;
+        for (let ei = 0; ei < ents.length; ei++) {
+          const b = ents[ei].building;
+          if (!b || b.smashed) continue;
+          if (b.maxX >= cam.x - reach && b.minX <= cam.x + reach && b.maxZ >= cam.z - reach && b.minZ <= cam.z + reach) {
+            R._nearRoofs.push(b);
+          }
+        }
+      }
+
+      const wx = W.windDir.x * (2.6 + rInt * 3.8);
+      const wz = W.windDir.z * (2.6 + rInt * 3.8);
+      const streakDt = 0.032 + rInt * 0.012;
+      const minFloorY = Math.max(-0.2, (cam.y || 1.6) - 4.5);
+      const topCeilY = (cam.y || 1.6) + (R.H - 4.5);
+      const roofs = R._nearRoofs;
+      const roofLen = roofs.length;
+      const pos = R.pos;
+
+      for (let i = 0; i < activeN; i++) {
+        const vy = R.spd[i];
+        let x = R.bx[i] + wx * dt;
+        let y = R.by[i] - vy * dt;
+        let z = R.bz[i] + wz * dt;
+        if (y < minFloorY) {
+          y = topCeilY - Math.random() * 2.5;
+          x = cam.x + (Math.random() - 0.5) * R.BOX;
+          z = cam.z + (Math.random() - 0.5) * R.BOX;
+        }
+        let dx = x - cam.x, dz = z - cam.z;
+        if (dx > half) x -= R.BOX; else if (dx < -half) x += R.BOX;
+        if (dz > half) z -= R.BOX; else if (dz < -half) z += R.BOX;
+        R.bx[i] = x; R.by[i] = y; R.bz[i] = z;
+
+        let hidden = false;
+        if (roofLen > 0) {
+          for (let ri = 0; ri < roofLen; ri++) {
+            const b = roofs[ri];
+            if (x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ && y < (b.H || 10)) {
+              hidden = true;
+              break;
+            }
+          }
+        }
+        const k = i * 6;
+        if (hidden) {
+          pos[k] = x; pos[k + 1] = -80; pos[k + 2] = z;
+          pos[k + 3] = x; pos[k + 4] = -80; pos[k + 5] = z;
+        } else {
+          pos[k] = x;
+          pos[k + 1] = y + vy * streakDt;
+          pos[k + 2] = z;
+          pos[k + 3] = x + wx * streakDt;
+          pos[k + 4] = y;
+          pos[k + 5] = z + wz * streakDt;
+        }
+      }
+      R.lines.geometry.attributes.position.needsUpdate = true;
+    };
+
     W.scatterBirdsAt = function (pos, radius, time) {
       if (!W.birdClusters || !pos) return 0;
       const rad = radius || 30, r2 = rad * rad;
@@ -5348,6 +5692,111 @@
         if (ct._bVis !== wantVis) { ct._bVis = wantVis; ct.beaconGlow.visible = wantVis; }
         if (ct.state === 'uploading' && ct.consoleGlow) {
           ct.consoleGlow.material.opacity = 0.6 + 0.35 * Math.sin(time * 16);
+        }
+        // Cell tower electromagnetic waves / signal rings (erupt across Hollow Creek at 100% uplink)
+        if (ct.emSystem) {
+          const em = ct.emSystem;
+          const spawnEmWave = (maxR, dur, peakOp, tilt) => {
+            for (let wi = 0; wi < em.waves.length; wi++) {
+              const w = em.waves[wi];
+              if (!w.active) {
+                w.active = true;
+                w.age = 0;
+                w.dur = dur;
+                w.maxR = maxR;
+                w.peakOp = peakOp;
+                w.tilt = tilt || 0;
+                w.mesh.visible = true;
+                w.mesh.rotation.set(w.tilt, (wi * 1.1) % 3.14, 0);
+                w.mesh.scale.setScalar(1.2);
+                w.mat.opacity = peakOp;
+                w.vMesh.visible = maxR > 30;
+                w.vMesh.rotation.set(Math.PI * 0.5, (wi * 0.85 + time) % 6.28, 0);
+                w.vMesh.scale.setScalar(1.2);
+                w.vMat.opacity = peakOp * 0.45;
+                return;
+              }
+            }
+          };
+          if (em.surgeQueue > 0) {
+            em.surgeStepCd -= dt;
+            if (em.surgeStepCd <= 0) {
+              const idx = em.surgeQueue--;
+              em.surgeStepCd = 0.22;
+              spawnEmWave(155, 2.35, 0.85, (idx % 2 ? 0.14 : -0.10));
+            }
+          } else if (ct.state === 'done') {
+            em.pulseCd -= dt;
+            if (em.pulseCd <= 0) {
+              em.pulseCd = 1.05;
+              spawnEmWave(140, 2.2, 0.68, Math.sin(time * 1.7) * 0.18);
+            }
+          } else if (ct.state === 'uploading') {
+            em.pulseCd -= dt;
+            if (em.pulseCd <= 0) {
+              em.pulseCd = 1.15;
+              spawnEmWave(14, 1.05, 0.34, 0);
+            }
+          }
+
+          if (em.domeAge >= 0) {
+            em.domeAge += dt;
+            const u = em.domeAge / em.domeDur;
+            if (u >= 1) {
+              em.domeAge = -1;
+              em.dome.visible = false;
+            } else {
+              const r = 1.2 + Math.pow(u, 0.72) * em.domeMaxR;
+              em.dome.scale.setScalar(r);
+              em.domeMat.opacity = Math.pow(1 - u, 1.5) * 0.42;
+            }
+          }
+
+          const showMastFx = ct.state === 'done' || ct.state === 'uploading' || em.domeAge >= 0;
+          em.corona.visible = showMastFx;
+          if (showMastFx) {
+            const doneBoost = (ct.state === 'done' || em.domeAge >= 0) ? 1.0 : 0.42;
+            const flicker = 0.72 + 0.28 * Math.sin(time * 24) * Math.cos(time * 15);
+            em.corona.material.opacity = Math.min(0.95, flicker * doneBoost);
+            const cs = (ct.state === 'done' ? 7.2 : 3.2) * (0.88 + 0.24 * Math.sin(time * 18));
+            em.corona.scale.set(cs, cs, 1);
+            for (let ai = 0; ai < em.arcs.length; ai++) {
+              const ar = em.arcs[ai];
+              ar.mesh.visible = ct.state === 'done' || em.domeAge >= 0;
+              if (ar.mesh.visible) {
+                ar.mesh.rotation.y += dt * (ai === 0 ? 5.2 : -6.4);
+                ar.mesh.rotation.x += dt * (ai === 0 ? 2.8 : -3.5);
+                const as = 1.05 + 0.45 * Math.sin(time * 11 + ai * 2.1);
+                ar.mesh.scale.setScalar(as);
+                ar.mat.opacity = 0.48 + 0.42 * Math.abs(Math.sin(time * 17 + ai));
+              }
+            }
+          } else {
+            for (let ai = 0; ai < em.arcs.length; ai++) em.arcs[ai].mesh.visible = false;
+          }
+
+          for (let wi = 0; wi < em.waves.length; wi++) {
+            const w = em.waves[wi];
+            if (!w.active) continue;
+            w.age += dt;
+            const u = w.age / Math.max(0.1, w.dur);
+            if (u >= 1) {
+              w.active = false;
+              w.mesh.visible = false;
+              w.vMesh.visible = false;
+              continue;
+            }
+            const r = 1.2 + Math.pow(u, 0.78) * w.maxR;
+            const fade = Math.sin(Math.min(1, u * 4) * Math.PI * 0.5) * Math.pow(1 - u, 1.35);
+            w.mesh.scale.setScalar(r);
+            w.mesh.position.y = -u * (w.maxR > 30 ? 8.5 : 1.5);
+            w.mat.opacity = w.peakOp * fade;
+            if (w.vMesh.visible) {
+              w.vMesh.scale.setScalar(r * 0.85);
+              w.vMesh.position.y = w.mesh.position.y;
+              w.vMat.opacity = w.peakOp * 0.36 * fade;
+            }
+          }
         }
       }
       let nearG = null, nearGD2 = 48 * 48;
@@ -6179,6 +6628,8 @@
       collectObj(W.moon);
       collectObj(W.moonHalo);
       if (W.dust && W.dust.pts) collectObj(W.dust.pts);
+      if (W.rain && W.rain.lines) collectObj(W.rain.lines);
+      if (W.bolts) { for (let bi = 0; bi < W.bolts.length; bi++) collectObj(W.bolts[bi].line); }
       if (W._keepStaticGeos) W._keepStaticGeos.forEach(g => { if (g) seenG.add(g); });
       if (W._evOwnedGeos) {
         for (let i = 0; i < W._evOwnedGeos.length; i++) seenG.add(W._evOwnedGeos[i]);
@@ -6212,6 +6663,8 @@
       rmParent(W.moon);
       rmParent(W.moonHalo);
       if (W.dust) rmParent(W.dust.pts);
+      if (W.rain) rmParent(W.rain.lines);
+      if (W.bolts) { for (let bi = 0; bi < W.bolts.length; bi++) rmParent(W.bolts[bi].line); }
       rmParent(W.hemi);
       if (W.moonLight) {
         if (W.moonLight.shadow && W.moonLight.shadow.map) { W.moonLight.shadow.map.dispose(); W.moonLight.shadow.map = null; }

@@ -339,6 +339,7 @@
     let nearestP = player, minDist = Infinity, localDist = Infinity;
     let directSpotClose = false, directP = null;
     const HEAR = 1.3;
+    const weatherMuffle = (LO.storm && typeof LO.storm.muffle === 'number') ? LO.storm.muffle : 1;
     let heard = false, strength = 0, heardP = null;
 
     for (let i = 0; i < players.length; i++) {
@@ -352,7 +353,7 @@
         directSpotClose = true;
         directP = p;
       }
-      const pRad = (p.noiseRadius || 0) * HEAR;
+      const pRad = (p.noiseRadius || 0) * HEAR * weatherMuffle;
       if (!adminIgnore && !p.hidden && pRad > 0 && pd < pRad) {
         const st = 1 - pd / pRad;
         if (!heard || st > strength) {
@@ -404,7 +405,7 @@
           const pdx = p.pos.x - this.pos.x, pdz = p.pos.z - this.pos.z;
           const pd = Math.hypot(pdx, pdz);
           const dot = pd > 0.01 ? ((pdx / pd) * sinY + (pdz / pd) * cosY) : 1;
-          const bRad = (p.noiseRadius || 0) * HEAR * 0.78;
+          const bRad = (p.noiseRadius || 0) * HEAR * 0.78 * weatherMuffle;
           const heardHere = bRad > 0 && pd < bRad;
           const sightCone = (!p.indoor || pd < 14) && ((pd < 24 && dot > 0.05) || (p.flashOn && pd < 42 && dot > 0.25));
           const seenHere = sightCone && !losBlocked(p);
@@ -673,7 +674,9 @@
       return false;
     }
     const d = Math.hypot(pos.x - this.pos.x, pos.z - this.pos.z);
-    if (d > radius * (this.berserk ? 1.35 : 1.3)) return false;
+    const weatherMuffle = (LO.storm && typeof LO.storm.muffle === 'number') ? LO.storm.muffle : 1;
+    const hearMul = (this.berserk ? 1.35 : 1.3) * (radius >= 95 ? 1 : (0.65 + 0.35 * weatherMuffle));
+    if (d > radius * hearMul) return false;
     this.lastHeard.set(pos.x, 0, pos.z);
     this.lastHeardTime = now;
     this.echoApproach = false;

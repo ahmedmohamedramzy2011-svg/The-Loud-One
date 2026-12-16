@@ -11,6 +11,9 @@ window.LO = window.LO || {};
 
 (function () {
   const V3 = THREE.Vector3;
+  const AMBUSH_MIN_T = 90;
+  const AMBUSH_MAX_T = 300;
+  const AMBUSH_MIN_GAP = 20;
 
   const _crowPose = {
     fold: 1, flap: 0, wristLag: 0, tailFan: 0.12, legTuck: 0,
@@ -67,6 +70,37 @@ window.LO = window.LO || {};
     this.reset();
   }
   LO.EntitiesV285 = EntitiesV285;
+
+  EntitiesV285.prototype._nextAmbushTime = function () {
+    return AMBUSH_MIN_T + this._rand() * (AMBUSH_MAX_T - AMBUSH_MIN_T);
+  };
+
+  EntitiesV285.prototype._canStartAmbush = function () {
+    const amb = LO.ambush;
+    if (!amb) return true;
+    const now = amb.now || 0;
+    const lastSpawn = amb.lastSpawnAt !== undefined ? amb.lastSpawnAt : -999;
+    const lastEnd = amb.lastEndAt !== undefined ? amb.lastEndAt : -999;
+    const minReady = Math.max(amb.gapUntil || 0, lastSpawn + AMBUSH_MIN_GAP, lastEnd + AMBUSH_MIN_GAP);
+    return !amb.active && now >= minReady;
+  };
+
+  EntitiesV285.prototype._claimAmbush = function (tag) {
+    LO.ambush = LO.ambush || { active: null, gapUntil: 0, now: 0 };
+    LO.ambush.active = tag;
+    LO.ambush.lastSpawnAt = LO.ambush.now || 0;
+  };
+
+  EntitiesV285.prototype._releaseAmbush = function (tag, applyGap) {
+    const amb = LO.ambush;
+    if (!amb || (tag && amb.active !== tag)) return;
+    amb.active = null;
+    if (applyGap !== false) {
+      const now = amb.now || 0;
+      amb.lastEndAt = now;
+      amb.gapUntil = Math.max(amb.gapUntil || 0, now + AMBUSH_MIN_GAP);
+    }
+  };
 
   EntitiesV285.prototype._initMaterials = function () {
     const simple = LO.settings && LO.settings.lighting === 'simple';
@@ -158,7 +192,7 @@ window.LO = window.LO || {};
       pos: g.position,
       yaw: 0,
       state: 'cooldown', // 'cooldown' | 'scent_lock' | 'lunge' | 'flee'
-      timer: 38,
+      timer: AMBUSH_MIN_T,
       scentLeft: 0,
       scentDuration: 12,
       backtrack: 0,
@@ -255,7 +289,7 @@ window.LO = window.LO || {};
       pos: g.position,
       yaw: 0,
       state: 'cooldown', // 'cooldown' | 'lurk' | 'gaze_lock' | 'surge'
-      timer: 44,
+      timer: AMBUSH_MIN_T,
       windowLeft: 0,
       decoyCd: 0,
       reveal: 0,
@@ -791,7 +825,7 @@ window.LO = window.LO || {};
     const h = this.hound;
     if (h) {
       h.state = 'cooldown';
-      h.timer = 34 + this._rand() * 14;
+      h.timer = this._nextAmbushTime();
       h.scentLeft = 0;
       h.backtrack = 0;
       h.touchCd = 0;
@@ -800,7 +834,7 @@ window.LO = window.LO || {};
     const m = this.mimic;
     if (m) {
       m.state = 'cooldown';
-      m.timer = 40 + this._rand() * 16;
+      m.timer = this._nextAmbushTime();
       m.windowLeft = 0;
       m.decoyCd = 0;
       m.reveal = 0;
@@ -811,6 +845,8 @@ window.LO = window.LO || {};
       if (m.body) { m.body.position.set(0, 0, 0); m.body.rotation.set(0, 0, 0); }
       m.group.visible = false;
     }
+    this._releaseAmbush('trailhound', false);
+    this._releaseAmbush('mimic', false);
     LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
     LO.audio.setMimicPull && LO.audio.setMimicPull(false);
     (this.timbers || []).forEach(t => {
@@ -1057,11 +1093,12 @@ window.LO = window.LO || {};
       LO.audio.mimicVanish && LO.audio.mimicVanish(m.pos);
       LO.audio.setMimicPull && LO.audio.setMimicPull(false);
       m.state = 'cooldown';
-      m.timer = 46 + this._rand() * 14;
+      m.timer = this._nextAmbushTime();
       m.gazeTime = 0;
       m.flickerCount = 0;
       m.flickerDisrupt = 0;
       m.group.visible = false;
+      this._releaseAmbush('mimic', true);
       this.onInvestigate && this.onInvestigate('mimic');
       return true;
     }
@@ -1086,6 +1123,7 @@ window.LO = window.LO || {};
     h.backtrack = 0;
     h.touchCd = 0;
     h.group.visible = true;
+    this._claimAmbush('trailhound');
     this.onDiscover && this.onDiscover('trailhound');
     LO.audio.trailhoundCue && LO.audio.trailhoundCue(h.pos);
     return true;
@@ -1108,6 +1146,7 @@ window.LO = window.LO || {};
       m.flickerTarget = 6;
       m.flickerDisrupt = 0;
       m.group.visible = true;
+      this._claimAmbush('mimic');
       this.onDiscover && this.onDiscover('mimic');
       this._emitMimicDecoy(m, player, ctx);
       return true;
@@ -1120,6 +1159,7 @@ window.LO = window.LO || {};
     m.decoyCd = 0.4;
     m.reveal = 0;
     m.group.visible = true;
+    this._claimAmbush('mimic');
     this.onDiscover && this.onDiscover('mimic');
     this._emitMimicDecoy(m, player, ctx);
     return true;
@@ -1179,10 +1219,11 @@ window.LO = window.LO || {};
     const h = this.hound;
     if (!h) return false;
     h.state = 'cooldown';
-    h.timer = 40;
+    h.timer = this._nextAmbushTime();
     h.backtrack = 0;
     h.touchCd = 0;
     h.group.visible = false;
+    this._releaseAmbush('trailhound', false);
     LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
     return true;
   };
@@ -1215,6 +1256,7 @@ window.LO = window.LO || {};
       m.reveal = 0;
     }
     m.group.visible = true;
+    this._claimAmbush('mimic');
     return true;
   };
 
@@ -1222,12 +1264,13 @@ window.LO = window.LO || {};
     const m = this.mimic;
     if (!m) return false;
     m.state = 'cooldown';
-    m.timer = 40;
+    m.timer = this._nextAmbushTime();
     m.reveal = 0;
     m.gazeTime = 0;
     m.flickerCount = 0;
     m.flickerDisrupt = 0;
     m.group.visible = false;
+    this._releaseAmbush('mimic', false);
     LO.audio.setMimicPull && LO.audio.setMimicPull(false);
     return true;
   };
@@ -1349,9 +1392,10 @@ window.LO = window.LO || {};
       h.scentLeft = 0;
       h.backtrack = 0;
       h.touchCd = 0;
-      h.timer = Math.max(h.timer || 0, 18);
+      h.timer = Math.max(h.timer || 0, this._nextAmbushTime());
       h.group.visible = false;
     }
+    this._releaseAmbush('trailhound', false);
     LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
     const m = this.mimic;
     if (m && m.state !== 'cooldown') {
@@ -1361,9 +1405,10 @@ window.LO = window.LO || {};
       m.gazeTime = 0;
       m.flickerCount = 0;
       m.flickerDisrupt = 0;
-      m.timer = Math.max(m.timer || 0, 20);
+      m.timer = Math.max(m.timer || 0, this._nextAmbushTime());
       m.group.visible = false;
     }
+    this._releaseAmbush('mimic', false);
     LO.audio.setMimicPull && LO.audio.setMimicPull(false);
     const timbers = this.timbers || [];
     for (let i = 0; i < timbers.length; i++) {
@@ -1452,17 +1497,27 @@ window.LO = window.LO || {};
 
     // ---- 1. TRAILHOUND ----
     const h = this.hound;
-    if (h && !adm.noTrailhound) {
-      h.touchCd = Math.max(0, (h.touchCd || 0) - dt);
-      if (ending) {
+    if (h && adm.noTrailhound) {
+      if (h.state !== 'cooldown') {
         h.state = 'cooldown';
         h.group.visible = false;
         LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
+        this._releaseAmbush('trailhound', false);
+      }
+    } else if (h && !adm.noTrailhound) {
+      h.touchCd = Math.max(0, (h.touchCd || 0) - dt);
+      if (ending) {
+        if (h.state !== 'cooldown') {
+          h.state = 'cooldown';
+          h.group.visible = false;
+          LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
+          this._releaseAmbush('trailhound', false);
+        }
       } else if (h.state === 'cooldown') {
         h.group.visible = false;
         LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
         h.timer -= dt * (adm.chaosMode ? 2.2 : 1);
-        if (h.timer <= 0 && !player.hidden && !sirenDanger && (player.posHistory && player.posHistory.length >= 6)) {
+        if (h.timer <= 0 && !player.hidden && !player.hideAnim && !sirenDanger && (player.posHistory && player.posHistory.length >= 6) && this._canStartAmbush()) {
           const hist = player.posHistory;
           const anchor = hist[Math.max(0, hist.length - (V.v291 ? 6 : 8))];
           h.pos.set(anchor.x, 0, anchor.z);
@@ -1472,11 +1527,12 @@ window.LO = window.LO || {};
           h.backtrack = 0;
           h.touchCd = 0.25;
           h.group.visible = true;
+          this._claimAmbush('trailhound');
           this.onDiscover && this.onDiscover('trailhound');
           if (!V.v291) LO.audio.trailhoundCue && LO.audio.trailhoundCue(h.pos);
           else LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(true, h.pos, 0.85);
         } else if (h.timer <= 0) {
-          h.timer = 6;
+          h.timer = 0;
         }
       } else if (h.state === 'scent_lock' || h.state === 'lunge') {
         if (sirenDanger) {
@@ -1546,25 +1602,27 @@ window.LO = window.LO || {};
           if (V.v291 && !player.hidden && !player.hideAnim && h.touchCd <= 0 && contactDist < 2.15) {
             h.touchCd = 1.35;
             LO.audio.trailhoundAttack && LO.audio.trailhoundAttack();
+            LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
             player.shake = Math.max(player.shake, 0.8);
             player.damage(36, 'trailhound');
-            if (player.alive !== false) {
-              const bLen = curDist || 1;
-              h.pos.x -= (dx / bLen) * 2.8;
-              h.pos.z -= (dz / bLen) * 2.8;
-            } else {
-              LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
-            }
+            h.state = 'cooldown';
+            h.timer = this._nextAmbushTime();
+            h.scentLeft = 0;
+            h.backtrack = 0;
+            h.group.visible = false;
+            if (h.head) h.head.rotation.x = 0;
+            this._releaseAmbush('trailhound', true);
           } else if (h.backtrack >= 1.0) {
             h.state = 'lunge';
             h.timer = 2.6;
             if (!V.v291) LO.audio.trailhoundCue && LO.audio.trailhoundCue(h.pos);
           } else if (h.scentLeft <= 0 || (V.v291 && player.hidden)) {
             h.state = 'cooldown';
-            h.timer = 42 + this._rand() * 14;
+            h.timer = this._nextAmbushTime();
             h.group.visible = false;
             if (h.head) h.head.rotation.x = 0;
             LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
+            this._releaseAmbush('trailhound', true);
             this.onInvestigate && this.onInvestigate('trailhound');
           }
         } else {
@@ -1589,15 +1647,19 @@ window.LO = window.LO || {};
             player.shake = Math.max(player.shake, 0.78);
             player.damage(V.v291 ? 36 : 34, 'trailhound');
             h.state = 'cooldown';
-            h.timer = 46 + this._rand() * 14;
+            h.timer = this._nextAmbushTime();
+            h.scentLeft = 0;
+            h.backtrack = 0;
             h.group.visible = false;
             if (h.head) h.head.rotation.x = 0;
+            this._releaseAmbush('trailhound', true);
           } else if (h.timer <= 0 || player.hidden) {
             h.state = 'cooldown';
-            h.timer = 42 + this._rand() * 12;
+            h.timer = this._nextAmbushTime();
             h.group.visible = false;
             if (h.head) h.head.rotation.x = 0;
             LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
+            this._releaseAmbush('trailhound', true);
           }
         }
       } else if (h.state === 'flee') {
@@ -1612,24 +1674,35 @@ window.LO = window.LO || {};
         }
         if (h.timer <= 0) {
           h.state = 'cooldown';
-          h.timer = 48 + this._rand() * 14;
+          h.timer = this._nextAmbushTime();
           h.group.visible = false;
+          this._releaseAmbush('trailhound', true);
         }
       }
     }
 
     // ---- 2. THE MIMIC (Phenomenon-255) ----
     const m = this.mimic;
-    if (m && !adm.noMimic) {
-      if (ending) {
+    if (m && adm.noMimic) {
+      if (m.state !== 'cooldown') {
         m.state = 'cooldown';
         m.group.visible = false;
         LO.audio.setMimicPull && LO.audio.setMimicPull(false);
+        this._releaseAmbush('mimic', false);
+      }
+    } else if (m && !adm.noMimic) {
+      if (ending) {
+        if (m.state !== 'cooldown') {
+          m.state = 'cooldown';
+          m.group.visible = false;
+          LO.audio.setMimicPull && LO.audio.setMimicPull(false);
+          this._releaseAmbush('mimic', false);
+        }
       } else if (m.state === 'cooldown') {
         m.group.visible = false;
         LO.audio.setMimicPull && LO.audio.setMimicPull(false);
         m.timer -= dt * (adm.chaosMode ? 2.0 : 1);
-        if (m.timer <= 0 && !player.hidden && !player.hideAnim && !(LO.ambush && LO.ambush.active)) {
+        if (m.timer <= 0 && !player.hidden && !player.hideAnim && this._canStartAmbush()) {
           if (V.v291) {
             const angOff = (this._rand() < 0.5 ? 1 : -1) * (0.35 + this._rand() * 0.75);
             const r = 10.5 + this._rand() * 3.5;
@@ -1645,6 +1718,7 @@ window.LO = window.LO || {};
             m.flickerTarget = 6;
             m.flickerDisrupt = 0;
             m.group.visible = true;
+            this._claimAmbush('mimic');
             this.onDiscover && this.onDiscover('mimic');
             this._emitMimicDecoy(m, player, ctx);
           } else {
@@ -1658,18 +1732,20 @@ window.LO = window.LO || {};
             m.decoyCd = 0.6;
             m.reveal = 0;
             m.group.visible = true;
+            this._claimAmbush('mimic');
             this.onDiscover && this.onDiscover('mimic');
           }
         } else if (m.timer <= 0) {
-          m.timer = 7;
+          m.timer = 0;
         }
       } else if (m.state === 'gaze_lock') {
         if (player.hidden || player.hideAnim) {
           m.state = 'cooldown';
-          m.timer = 38 + this._rand() * 12;
+          m.timer = this._nextAmbushTime();
           m.gazeTime = 0;
           m.flickerCount = 0;
           m.group.visible = false;
+          this._releaseAmbush('mimic', true);
           LO.audio.setMimicPull && LO.audio.setMimicPull(false);
         } else {
           m.windowLeft -= dt;
@@ -1742,19 +1818,21 @@ window.LO = window.LO || {};
             LO.audio.mimicScreech && LO.audio.mimicScreech(m.pos);
             LO.audio.mimicNeckSnap && LO.audio.mimicNeckSnap();
             m.state = 'cooldown';
-            m.timer = 48 + this._rand() * 14;
+            m.timer = this._nextAmbushTime();
             m.gazeTime = 0;
             m.flickerCount = 0;
             m.flickerDisrupt = 0;
             m.group.visible = false;
+            this._releaseAmbush('mimic', true);
             player.damage(9999, 'mimic');
           } else if (m.windowLeft <= 0) {
             LO.audio.setMimicPull && LO.audio.setMimicPull(false);
             m.state = 'cooldown';
-            m.timer = 40 + this._rand() * 12;
+            m.timer = this._nextAmbushTime();
             m.gazeTime = 0;
             m.flickerCount = 0;
             m.group.visible = false;
+            this._releaseAmbush('mimic', true);
           }
         }
       } else if (m.state === 'lurk' || m.state === 'surge') {
@@ -1792,26 +1870,31 @@ window.LO = window.LO || {};
         if (m.reveal >= 0.85) {
           LO.audio.mimicVanish && LO.audio.mimicVanish(m.pos);
           m.state = 'cooldown';
-          m.timer = 44 + this._rand() * 14;
+          m.timer = this._nextAmbushTime();
           m.group.visible = false;
+          this._releaseAmbush('mimic', true);
           this.onInvestigate && this.onInvestigate('mimic');
         } else if (dist < 3.8 && !player.hidden) {
           LO.audio.mimicScreech && LO.audio.mimicScreech(m.pos);
           player.shake = Math.max(player.shake, 0.8);
           player.damage(28, 'mimic');
           m.state = 'cooldown';
-          m.timer = 48 + this._rand() * 14;
+          m.timer = this._nextAmbushTime();
           m.group.visible = false;
+          this._releaseAmbush('mimic', true);
         } else if (m.windowLeft <= 0 || player.hidden) {
           m.state = 'cooldown';
-          m.timer = 40 + this._rand() * 12;
+          m.timer = this._nextAmbushTime();
           m.group.visible = false;
+          this._releaseAmbush('mimic', true);
         }
       }
     }
 
     // ---- 3. THE TIMBER MIMIC (False Pine) ----
+    const weatherMuffle = (LO.storm && typeof LO.storm.muffle === 'number') ? LO.storm.muffle : 1;
     if (this.timbers && !adm.noTimber) {
+      const timberHearR = 19 * (0.72 + 0.28 * weatherMuffle);
       for (let i = 0; i < this.timbers.length; i++) {
         const t = this.timbers[i];
         if (ending) { t.state = 'dormant'; t.facePanel.visible = false; t.armL.visible = false; t.armR.visible = false; continue; }
@@ -1822,7 +1905,7 @@ window.LO = window.LO || {};
         if (t.state === 'dormant') {
           t.isWatched = false;
           t.stareTime = 0;
-          if (t.cooldown <= 0 && !player.hidden && dist2 < 19 * 19 && (player.sprinting || player.noiseRadius >= 22)) {
+          if (t.cooldown <= 0 && !player.hidden && dist2 < timberHearR * timberHearR && (player.sprinting || (player.noiseRadius || 0) * weatherMuffle >= 22)) {
             t.state = 'stalk';
             t.facePanel.visible = true;
             t.armL.visible = true;
@@ -1975,7 +2058,9 @@ window.LO = window.LO || {};
 
         const dot = (dx / d) * this._camDir.x + (dz / d) * this._camDir.z;
         const beamHit = player.flashOn && d < 15.5 && dot > 0.78;
-        const noisyClose = !player.hidden && ((player.sprinting && d < 13) || (player.noiseRadius >= 18 && d < 11) || (d < 5.5 && player.crouch <= 0.5));
+        const crowSprintR = 13 * (0.7 + 0.3 * weatherMuffle);
+        const crowNoiseR = 11 * (0.7 + 0.3 * weatherMuffle);
+        const noisyClose = !player.hidden && ((player.sprinting && d < crowSprintR) || ((player.noiseRadius || 0) * weatherMuffle >= 18 && d < crowNoiseR) || (d < 5.5 && player.crouch <= 0.5));
         if ((beamHit || noisyClose) && !ending) {
           const rate = (player.sprinting ? 1.45 : 0.9) + (beamHit ? 0.65 : 0);
           f.agitation = Math.min(1, f.agitation + dt * rate);

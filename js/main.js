@@ -366,10 +366,12 @@
     lockOutNonSirenEntities();
     if (world) {
       if (world.cellTower && world.cellTower.setTerminalState) world.cellTower.setTerminalState('done');
+      if (world.cellTower && world.cellTower.triggerEmSurge && !already) world.cellTower.triggerEmSurge();
       if (world.setEvacCarActive) world.setEvacCarActive(true);
       if (world.setStreetlightBlackout && !already) world.setStreetlightBlackout('berserk');
     }
     if (siren && siren.setBerserk) siren.setBerserk(true);
+    if (!already && A.playTowerEmSurge) A.playTowerEmSurge(world && world.cellTower ? world.cellTower.pos : null);
     const grantsAdr = !!(world && world.cellTower && world.cellTower.grantsAdrenaline);
     if (player) {
       player.noSilent = true;
@@ -1973,6 +1975,14 @@
     applyDisplay();
   }
 
+  function getBaseFogDensity() {
+    return (LO.admin && LO.admin.noFog)
+      ? 0.0001
+      : (LO.admin && LO.admin.fullbright)
+        ? 0.0035
+        : ({ near: 0.034, medium: 0.022, far: 0.014 }[S.viewDistance] || 0.022);
+  }
+
   function applyDisplay() {
     if (!renderer) return;
     const isTitleUltra = state === 'title' || state === 'gate';
@@ -2005,11 +2015,7 @@
       renderer.toneMappingExposure = 1.15 * S.brightness;
       if (camera) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); }
       if (scene && scene.fog && state !== 'ending') {
-        scene.fog.density = (LO.admin && LO.admin.noFog)
-          ? 0.0001
-          : (LO.admin && LO.admin.fullbright)
-            ? 0.0035
-            : ({ near: 0.034, medium: 0.022, far: 0.014 }[S.viewDistance] || 0.022);
+        scene.fog.density = getBaseFogDensity();
       }
       $('grain').style.display = S.filmGrain ? 'block' : 'none';
       $('vignette').style.display = S.vignette ? 'block' : 'none';
@@ -4051,40 +4057,103 @@
     }
     return true;
   }
-  function findClearForestCorridor(seedCandidates, distMin, distMax) {
+  function titleBuildingClear3D(x, y, z, pad) {
+    if (!world) return false;
+    if (Math.hypot(x - 140, z - 27) < (11 + pad) && y < 23) return false;
+    if (world.cellTower && world.cellTower.pos && Math.hypot(x - world.cellTower.pos.x, z - world.cellTower.pos.z) < (10 + pad) && y < 24) return false;
+    const blds = world.buildings || [];
+    for (let i = 0; i < blds.length; i++) {
+      const b = blds[i];
+      const top = (b.H || 18) + 2.5;
+      if (y <= top && x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad) return false;
+    }
+    const cols = world.colliders || [];
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (c.disabled || c.maxY < 0.4) continue;
+      const sx = c.maxX - c.minX, sz = c.maxZ - c.minZ;
+      // Ignore invisible outer world containment walls (~305m x 5m at +-OUTER_E)
+      if (sx > 60 || sz > 60) continue;
+      // Thin colliders (<= 2.2m) in world.colliders are pine tree trunks; test them at trunk pad during low flight
+      const isTreeTrunk = sx <= 2.2 && sz <= 2.2;
+      const pUse = isTreeTrunk ? Math.min(pad, 1.35) : pad;
+      const topY = isTreeTrunk ? (y < 6.5 ? c.maxY : -999) : (c.maxY + 2.0);
+      if (y <= topY && y >= (c.minY || 0) - 2.0 && x > c.minX - pUse && x < c.maxX + pUse && z > c.minZ - pUse && z < c.maxZ + pUse) return false;
+    }
+    return true;
+  }
+  function titleCrowTakeoffClear(tx, tz, ux, uz) {
+    const awayBaseYaw = Math.atan2(-ux, -uz);
+    const scAngles = [-0.52, -0.14, 0.18, 0.56];
+    const banks = [-0.26, 0.14, -0.12, 0.28];
+    const climbs = [3.6, 4.1, 3.85, 3.4];
+    const speeds = [6.2, 7.1, 6.6, 5.9];
+    for (let bi = 0; bi < 4; bi++) {
+      for (let flyT = 0.25; flyT <= 4.25; flyT += 0.35) {
+        const heading = awayBaseYaw + scAngles[bi] + banks[bi] * Math.min(2.2, flyT);
+        const dist = speeds[bi] * flyT + 1.65 * flyT * flyT;
+        const alt = 0.14 + climbs[bi] * flyT + 1.15 * flyT * flyT;
+        const fx = tx + Math.sin(heading) * dist;
+        const fz = tz + Math.cos(heading) * dist;
+        if (!titleBuildingClear3D(fx, alt, fz, 3.2)) return false;
+        if (flyT <= 1.75 && alt < 9.0 && !titleForestClear(fx, fz, 1.8, 1.45)) return false;
+      }
+    }
+    return true;
+  }
+  function findClearForestCorridor(seedCandidates, distMin, distMax, opts) {
+    const checkFlight = !!(opts && opts.checkFlightCone);
     const cands = seedCandidates.slice();
     if (world && Array.isArray(world.trails)) {
-      for (let ti = 0; ti < world.trails.length && cands.length < 18; ti++) {
+      for (let ti = 0; ti < world.trails.length && cands.length < 22; ti++) {
         const pts = world.trails[ti].pts || [];
-        for (let pi = 0; pi < pts.length && cands.length < 18; pi += 3) {
+        for (let pi = 0; pi < pts.length && cands.length < 22; pi += 3) {
           const [px, pz] = pts[pi];
-          if (Math.max(Math.abs(px), Math.abs(pz)) >= 117 && Math.max(Math.abs(px), Math.abs(pz)) <= 145) {
+          if (Math.max(Math.abs(px), Math.abs(pz)) >= 117 && Math.max(Math.abs(px), Math.abs(pz)) <= 147) {
             cands.push([px, pz]);
           }
         }
       }
     }
-    cands.push([136, 62], [124, 98], [-132, 68], [76, 134], [-82, -134], [134, -76]);
+    cands.push(
+      [142, 46], [142, -46], [-142, 46], [-142, -46],
+      [46, 142], [-46, 142], [46, -142], [-46, -142],
+      [136, 62], [124, 98], [-132, 68], [76, 134], [-82, -134], [134, -76],
+      [-136, -62], [136, 0], [0, 138], [-138, 0], [42, -136], [-42, 136],
+      [-134, 118], [134, 118], [-134, -118], [134, -118]
+    );
+    const angCount = checkFlight ? 24 : 16;
     for (let ci = 0; ci < cands.length; ci++) {
       const [tx, tz] = cands[ci];
       if (Math.max(Math.abs(tx), Math.abs(tz)) < 116 || Math.max(Math.abs(tx), Math.abs(tz)) > 147) continue;
-      if (!titleForestClear(tx, tz, 1.8, 2.2)) continue;
-      for (let ai = 0; ai < 16; ai++) {
-        const ang = (ai / 16) * Math.PI * 2;
+      if (!titleForestClear(tx, tz, 1.8, 2.0)) continue;
+      // Sort angles so flights heading outward away from town/buildings are tested first
+      const invR = 1 / (Math.hypot(tx, tz) || 1);
+      const outX = tx * invR, outZ = tz * invR;
+      const dirs = [];
+      for (let ai = 0; ai < angCount; ai++) {
+        const ang = (ai / angCount) * Math.PI * 2;
         const ux = Math.cos(ang), uz = Math.sin(ang);
+        const awayDot = (-ux) * outX + (-uz) * outZ;
+        dirs.push({ ux, uz, score: awayDot });
+      }
+      if (checkFlight) dirs.sort((a, b) => b.score - a.score);
+      for (let di = 0; di < dirs.length; di++) {
+        const { ux, uz } = dirs[di];
         const cx = tx + ux * distMax, cz = tz + uz * distMax;
         if (Math.max(Math.abs(cx), Math.abs(cz)) < 115 || Math.max(Math.abs(cx), Math.abs(cz)) > 148) continue;
         let ok = true;
         for (let d = distMin; d <= distMax; d += 0.75) {
           const sx = tx + ux * d, sz = tz + uz * d;
-          if (!titleForestClear(sx, sz, 1.5, 2.15)) { ok = false; break; }
+          if (!titleForestClear(sx, sz, 1.5, 1.9)) { ok = false; break; }
           if (d >= distMax - 1.5) {
             const px = -uz * 0.85, pz = ux * 0.85;
-            if (!titleForestClear(sx + px, sz + pz, 1.0, 1.9) || !titleForestClear(sx - px, sz - pz, 1.0, 1.9)) {
+            if (!titleForestClear(sx + px, sz + pz, 1.0, 1.7) || !titleForestClear(sx - px, sz - pz, 1.0, 1.7)) {
               ok = false; break;
             }
           }
         }
+        if (ok && checkFlight && !titleCrowTakeoffClear(tx, tz, ux, uz)) ok = false;
         if (ok) return { tx, tz, cx, cz, ux, uz };
       }
     }
@@ -4123,9 +4192,9 @@
   function titleCarrionSpot(fl) {
     if (carrionSpotCache && carrionSpotCache.world === world) return carrionSpotCache;
     const seeds = fl ? [[fl.homeX !== undefined ? fl.homeX : fl.pos.x, fl.homeZ !== undefined ? fl.homeZ : fl.pos.z]] : [];
-    const found = findClearForestCorridor(seeds, 1.6, 8.6) || {
-      tx: 136, tz: 62, cx: 136, cz: 53.5, ux: 0, uz: -1,
-    };
+    const found = findClearForestCorridor(seeds, 1.6, 8.6, { checkFlightCone: true })
+      || findClearForestCorridor([[138, 68], [-138, 68], [68, 138], [-68, -138]], 1.6, 8.6, { checkFlightCone: true })
+      || { tx: 138, tz: 62, cx: 129.4, cz: 62, ux: -1, uz: 0 };
     const px = -found.uz, pz = found.ux;
     // Place Root-Snare in low foreground slightly left of center (~3.3m ahead of camera)
     const sx = found.cx - found.ux * 3.3 + px * 0.72;
@@ -4410,6 +4479,7 @@
           _titleWorldOpts.pos = camera.position;
           _titleWorldOpts.enabled = !!(ver.forestBirds && (!shotCfg || shotCfg.birds));
           world.update(dt, titleT, _titleWorldOpts);
+          if (world.updateStorm) world.updateStorm(dt, camera.position, 0, 0);
         });
       }
       applyTitleShotCulling(shotId, _titleLook.x, _titleLook.y, _titleLook.z);
@@ -4492,6 +4562,7 @@
     ui.fadeIn(1.5);
     A.playMusic('title', 2);
     A.setWind(0.12);
+    resetStormState();
     camera.fov = S.fov; camera.updateProjectionMatrix();
   }
 
@@ -4559,6 +4630,7 @@
     if (typeof endClassicJumpscare === 'function') endClassicJumpscare();
     if (entitiesV285 && entitiesV285.reset) entitiesV285.reset();
     resetEasterEggs();
+    resetStormState(38 + Math.random() * 18);
     gameTime = 0;
     lastEvidenceTime = 0; hintUntil = 0; hintTarget = null;
     updateEvidenceUI();
@@ -4753,6 +4825,7 @@
     A.setSirenGrowl && A.setSirenGrowl(0); A.setFastGrowl && A.setFastGrowl(0);
     A.setGeneratorHum && A.setGeneratorHum(null);
     A.setBreathing && A.setBreathing(0);
+    A.setRain && A.setRain(0, false, 0.08);
     A.setTrailhoundSniff && A.setTrailhoundSniff(false);
     A.setMimicPull && A.setMimicPull(false);
     A.setProximityAmbient && A.setProximityAmbient(0);
@@ -4985,6 +5058,7 @@
     A.updateBirdsong && A.updateBirdsong(0, null, true, 110, false);
     A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.15);
     A.setEnvHum && A.setEnvHum(0);
+    resetStormState();
     player.flashOn = false; player.flash.intensity = 0;
     hideAllScreens();
     ui.fadeOut(1.5);
@@ -5347,6 +5421,7 @@
     A.setTrailhoundSniff && A.setTrailhoundSniff(false);
     A.setMimicPull && A.setMimicPull(false);
     A.setTenant(0);
+    resetStormState();
     if (document.pointerLockElement) document.exitPointerLock();
     A.playMusic(null, 0.5);
     startDeathSound();
@@ -5391,6 +5466,7 @@
     A.setBreathing && A.setBreathing(0);
     A.setTrailhoundSniff && A.setTrailhoundSniff(false);
     A.setMimicPull && A.setMimicPull(false);
+    resetStormState();
     if (document.pointerLockElement) document.exitPointerLock();
     if (!Net || !Net.isCoop()) {
       siren.scripted = true;
@@ -5656,10 +5732,183 @@
     }
   }
 
-  // ---------- wind: dies completely after 15 seconds of silence ----------
+  // ---------- wind & dynamic storms ----------
   const WIND_STOP = 15;
   let windStrength = 1, gustT = 0;
   let adminWindOverride = 'normal'; // 'normal' | 'still' | 'gale'
+  const _stormFogBase = new THREE.Color(0x010102);
+  const _stormFogRain = new THREE.Color(0x070b13);
+  const _stormFogFlash = new THREE.Color(0x1f2f4a);
+  const _stormBgBase = new THREE.Color(0x05070a);
+  const _stormBgFlash = new THREE.Color(0x223452);
+  LO.storm = { intensity: 0, muffle: 1 };
+  const storm = {
+    phase: 'calm',
+    timer: 42,
+    rain: 0,
+    targetRain: 0,
+    peakRain: 0.85,
+    flash: 0,
+    boltX: -0.45,
+    boltZ: 0.85,
+    nextBoltCd: 0,
+    preStrikeDone: false,
+    thunderQueue: [],
+  };
+
+  function resetStormState(calmDelay) {
+    storm.phase = 'calm';
+    storm.timer = calmDelay !== undefined ? calmDelay : (38 + Math.random() * 18);
+    storm.rain = 0;
+    storm.targetRain = 0;
+    storm.peakRain = 0.85;
+    storm.flash = 0;
+    storm.nextBoltCd = 0;
+    storm.preStrikeDone = false;
+    storm.thunderQueue.length = 0;
+    LO.storm.intensity = 0;
+    LO.storm.muffle = 1;
+    if (scene) {
+      if (scene.fog) {
+        scene.fog.color.copy(_stormFogBase);
+        if (state !== 'ending') scene.fog.density = getBaseFogDensity();
+      }
+      if (scene.background && scene.background.isColor) {
+        scene.background.copy(_stormBgBase);
+      }
+    }
+    if (world && world.updateStorm) world.updateStorm(0, camera ? camera.position : null, 0, 0);
+    if (A.setRain) A.setRain(0, false, 0.12);
+  }
+
+  function triggerStormLightning(str, bx, bz, thDelay, fromNet) {
+    const s = Math.max(0.55, Math.min(1.25, str || 0.9));
+    const ax = typeof bx === 'number' ? bx : -0.45;
+    const az = typeof bz === 'number' ? bz : 0.85;
+    const td = Math.max(0.25, Math.min(2.2, thDelay !== undefined ? thDelay : (0.45 + (1.25 - s) * 1.45)));
+    storm.boltX = ax;
+    storm.boltZ = az;
+    storm.flash = Math.max(storm.flash, 0.72 + s * 0.44);
+    if (world && world.spawnLightningBolt && camera) {
+      world.spawnLightningBolt(camera.position, ax, az, s);
+    }
+    storm.thunderQueue.push({ t: td, str: s, bx: ax, bz: az });
+    if (!fromNet && Net && Net.isHost && Net.isHost() && Net.broadcast) {
+      Net.broadcast({
+        type: 'storm_bolt',
+        str: Math.round(s * 100) / 100,
+        bx: Math.round(ax * 1000) / 1000,
+        bz: Math.round(az * 1000) / 1000,
+        thDelay: Math.round(td * 100) / 100,
+      });
+    }
+  }
+
+  function updateStormState(dt, passiveSpectate) {
+    const isClient = !!(Net && Net.isClient && Net.isClient());
+    if (isClient || passiveSpectate) {
+      const snapRain = (lastWorldSnap && typeof lastWorldSnap.stormRain === 'number') ? lastWorldSnap.stormRain : storm.targetRain;
+      storm.targetRain = Math.max(0, Math.min(1, snapRain || 0));
+      storm.rain += (storm.targetRain - storm.rain) * Math.min(1, dt * 1.6);
+    } else {
+      storm.timer -= dt;
+      if (storm.phase === 'calm') {
+        storm.targetRain = 0;
+        if (storm.timer <= 0 && !endingQueued) {
+          storm.phase = 'in';
+          storm.timer = 13 + Math.random() * 5;
+          storm.peakRain = 0.76 + Math.random() * 0.24;
+          storm.preStrikeDone = false;
+          storm.nextBoltCd = 3 + Math.random() * 3.5;
+        }
+      } else if (storm.phase === 'in') {
+        storm.targetRain = storm.peakRain;
+        if (!storm.preStrikeDone && storm.rain > 0.36) {
+          storm.preStrikeDone = true;
+          const ang = Math.random() * Math.PI * 2;
+          triggerStormLightning(0.68 + Math.random() * 0.25, Math.cos(ang), Math.sin(ang), 0.9 + Math.random() * 0.8, false);
+        }
+        if (endingQueued) {
+          storm.phase = 'out';
+          storm.timer = 10;
+        } else if (storm.timer <= 0) {
+          storm.phase = 'peak';
+          storm.timer = 32 + Math.random() * 18;
+          storm.nextBoltCd = 1.5 + Math.random() * 3.5;
+        }
+      } else if (storm.phase === 'peak') {
+        storm.targetRain = storm.peakRain * (0.88 + 0.12 * Math.sin(gameTime * 0.65));
+        storm.nextBoltCd -= dt;
+        if (storm.nextBoltCd <= 0) {
+          storm.nextBoltCd = 4.2 + Math.random() * 6.5;
+          const ang = Math.random() * Math.PI * 2;
+          const str = 0.72 + Math.random() * 0.48;
+          const thDelay = 0.35 + (1.2 - str) * 1.35 + Math.random() * 0.4;
+          triggerStormLightning(str, Math.cos(ang), Math.sin(ang), thDelay, false);
+        }
+        if (storm.timer <= 0 || endingQueued) {
+          storm.phase = 'out';
+          storm.timer = 14 + Math.random() * 4;
+        }
+      } else {
+        storm.targetRain = 0;
+        if (storm.timer <= 0 && storm.rain < 0.025) {
+          storm.phase = 'calm';
+          storm.timer = 75 + Math.random() * 45;
+        }
+      }
+      const rate = (storm.phase === 'in' || storm.phase === 'out') ? 0.26 : 0.45;
+      storm.rain += (storm.targetRain - storm.rain) * Math.min(1, dt * rate);
+      if (storm.rain < 0.002 && storm.targetRain === 0) storm.rain = 0;
+    }
+
+    storm.flash = Math.max(0, storm.flash - dt * 3.15);
+    const isIndoor = passiveSpectate
+      ? !!(world && world.isIndoor && camera && world.isIndoor(camera.position))
+      : !!(player && player.indoor);
+
+    for (let i = storm.thunderQueue.length - 1; i >= 0; i--) {
+      const q = storm.thunderQueue[i];
+      q.t -= dt;
+      if (q.t <= 0) {
+        if (!A.still && adminWindOverride !== 'still' && A.playThunder) {
+          A.playThunder(q.str, q.bx, q.bz, isIndoor);
+        }
+        storm.thunderQueue.splice(i, 1);
+      }
+    }
+
+    LO.storm.intensity = storm.rain;
+    LO.storm.muffle = 1 - 0.45 * storm.rain;
+
+    if (scene && scene.fog && state !== 'ending') {
+      const baseDens = getBaseFogDensity();
+      const noFog = !!(LO.admin && LO.admin.noFog);
+      const fullbright = !!(LO.admin && LO.admin.fullbright);
+      const rainBoost = S.viewDistance === 'near' ? 0.017 : (S.viewDistance === 'far' ? 0.013 : 0.0155);
+      const extraDens = (noFog || fullbright) ? 0 : storm.rain * rainBoost;
+      const flashClear = noFog ? 0 : Math.min(extraDens * 0.4 + 0.002, storm.flash * 0.0032);
+      scene.fog.density = Math.max(0.0001, baseDens + extraDens - flashClear);
+      scene.fog.color.copy(_stormFogBase).lerp(_stormFogRain, storm.rain * 0.65);
+      if (storm.flash > 0.01 && !fullbright) {
+        scene.fog.color.lerp(_stormFogFlash, Math.min(0.85, storm.flash * 0.72));
+      }
+      if (scene.background && scene.background.isColor) {
+        scene.background.copy(_stormBgBase);
+        if (storm.flash > 0.01 && !fullbright) {
+          scene.background.lerp(_stormBgFlash, Math.min(0.85, storm.flash * 0.65));
+        }
+      }
+    }
+
+    if (world && world.updateStorm && camera) {
+      world.updateStorm(dt, camera.position, storm.rain, storm.flash, storm.boltX, storm.boltZ);
+    }
+    if (A.setRain) {
+      A.setRain(adminWindOverride === 'still' ? 0 : storm.rain, isIndoor, 0.35);
+    }
+  }
+
   function updateWindState(dt) {
     const ver = V();
     if (!ver.wind && adminWindOverride === 'normal') {
@@ -5667,18 +5916,18 @@
       A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.2);
       A.setStillness(false);
       document.body.classList.remove('still');
-      world.updateWind(dt, 0.35, camera.position, gameTime);
+      world.updateWind(dt, 0.35 + storm.rain * 0.45, camera.position, gameTime);
       return;
     }
     const still = adminWindOverride === 'still'
       ? true
       : (adminWindOverride === 'gale' ? false : !!(ver.windStillness && player.silentTime >= WIND_STOP));
-    const target = still ? 0 : (adminWindOverride === 'gale' ? 1.85 : 1);
+    const target = still ? 0 : (adminWindOverride === 'gale' ? 1.85 : (1 + storm.rain * 0.52));
     // it stops quickly and eerily, and comes back gradually
     windStrength += (target - windStrength) * Math.min(1, dt * (still ? 2.5 : 0.9));
     if (windStrength < 0.01) windStrength = 0;
     gustT += dt;
-    const rawGust = 0.45 + Math.sin(gustT * 0.31) * 0.3 + Math.sin(gustT * 0.83 + 1.7) * 0.25;
+    const rawGust = 0.45 + Math.sin(gustT * 0.31) * 0.3 + Math.sin(gustT * 0.83 + 1.7) * 0.25 + storm.rain * 0.18;
     const gust = adminWindOverride === 'gale' ? 1.0 : Math.max(0, Math.min(1, rawGust));
     A.setWind(still ? 0 : (adminWindOverride === 'gale' ? 0.38 : 0.26) * windStrength, gust, still ? 0.01 : 1.2);
     A.setForestWindRustle && A.setForestWindRustle(still ? 0 : windStrength, gust, world.forestProximity ? world.forestProximity(player.pos) : 0, still ? 0.01 : 0.75);
@@ -6489,6 +6738,7 @@
       players: playersSnap,
       evIds,
       evCount: evIds.length,
+      stormRain: Math.round(storm.rain * 1000) / 1000,
       mission: V().extendedMission ? {
         phase: mission.phase,
         gensMask: mission.gensMask,
@@ -6625,6 +6875,7 @@
           updateHUD(simDt);
           updateBerserkVisualFX(simDt);
           updateHintUI();
+          updateStormState(simDt, false);
           updateWindState(simDt);
           const inForest = !!(world && world.isForest && world.isForest(player.pos) && !player.indoor);
           if (A.setReverbZone) {
@@ -6894,6 +7145,7 @@
       }
       updateMissionUI();
       updateBerserkVisualFX(dt);
+      updateStormState(dt, true);
     } else if (state === 'replay') {
       A.setReverbZone && A.setReverbZone(false, false);
       A.setSubMode && A.setSubMode('');
@@ -6902,6 +7154,7 @@
     } else if (state !== 'play') {
       A.setReverbZone && A.setReverbZone(false, false);
       A.setSubMode && A.setSubMode('');
+      A.setRain && A.setRain(0, false, 0.12);
       clearBerserkChroma();
     }
 
@@ -8423,12 +8676,17 @@
           updateMatchIdWatermark();
         } else if (msg.type === 'world_snap') {
           lastWorldSnap = msg;
+          if (typeof msg.stormRain === 'number') storm.targetRain = msg.stormRain;
           if (Array.isArray(msg.evIds) && world && Array.isArray(world.evidence)) {
             applyEvidenceSync(msg.evIds, null, null, false, null);
           }
           if (msg.mission) applyMissionSync(msg.mission);
           if (Net.isClient && Net.isClient() && V().extendedMission && world && (state === 'play' || state === 'spectate')) {
             updateMission(0);
+          }
+        } else if (msg.type === 'storm_bolt') {
+          if (Net.isClient && Net.isClient() && (state === 'play' || state === 'spectate')) {
+            triggerStormLightning(msg.str, msg.bx, msg.bz, msg.thDelay, true);
           }
         } else if (msg.type === 'fuel_pickup') {
           if (!Net.isHost() || !world || !Array.isArray(world.fuelCans)) return;

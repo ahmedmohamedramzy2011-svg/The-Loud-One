@@ -99,6 +99,7 @@
     camera.getWorldDirection(_fwd);
     this.attacking = true; this.t = 0;
     LO.ambush.active = 'sneaky';
+    LO.ambush.lastSpawnAt = LO.ambush.now;
     _back.set(-_fwd.x, 0, -_fwd.z);
     if (_back.lengthSq() < 1e-4) _back.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
     _back.normalize();
@@ -150,6 +151,7 @@
       // creep up right behind you
       this.attacking = true; this.t = 0;
       LO.ambush.active = 'sneaky';
+      LO.ambush.lastSpawnAt = LO.ambush.now;
       _back.set(-_fwd.x, 0, -_fwd.z);
       if (_back.lengthSq() < 1e-4) _back.set(Math.sin(player.yaw), 0, Math.cos(player.yaw));
       _back.normalize();
@@ -204,7 +206,8 @@
     if (seen) LO.audio.staticBurst(null, 0.35, 0.35);
     if (LO.ambush.active === 'sneaky') {
       LO.ambush.active = null;
-      LO.ambush.gapUntil = LO.ambush.now + 10 + Math.random() * 10;
+      LO.ambush.lastEndAt = LO.ambush.now;
+      LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + 10 + Math.random() * 10);
     }
     this.timer = nextTime();
     this.onResult && this.onResult(!!seen);
@@ -232,6 +235,7 @@
     if (this.timer > 0) return null;
     const target = eligible[(Math.random() * eligible.length) | 0];
     LO.ambush.active = 'sneaky';
+    LO.ambush.lastSpawnAt = LO.ambush.now;
     this.hostPendingTarget = target.id;
     this.hostPendingTimeout = 7.5;
     return target.id;
@@ -242,7 +246,8 @@
     this.hostPendingTimeout = 0;
     if (LO.ambush.active === 'sneaky') {
       LO.ambush.active = null;
-      LO.ambush.gapUntil = LO.ambush.now + 10 + Math.random() * 10;
+      LO.ambush.lastEndAt = LO.ambush.now;
+      LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + 10 + Math.random() * 10);
     }
     this.timer = nextTime();
   };
