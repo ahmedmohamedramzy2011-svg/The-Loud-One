@@ -907,8 +907,9 @@
   }
 
   function isAfkPausedState() {
-    return state === 'dying' || state === 'dead' || state === 'opening' ||
-      state === 'ending' || state === 'credits' || state === 'loading' || state === 'replay';
+    return state === 'title' || state === 'gate' || state === 'dying' || state === 'dead' ||
+      state === 'opening' || state === 'ending' || state === 'credits' ||
+      state === 'loading' || state === 'replay';
   }
 
   function resetAfkActivity() {
@@ -4892,6 +4893,9 @@
     A.stopVoices();
     hideAllScreens();
     state = 'loading';
+    resetAfkActivity();
+    if (Net && Net.isHost && Net.isHost() && Net.markTransitionLoading) Net.markTransitionLoading(45000);
+    if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
     let recreatedRenderer = false;
     withEffectiveSettings(false, () => {
       if (!renderer || _builtRendererAntialias !== !!S.antialias) {
@@ -4906,6 +4910,8 @@
     } else {
       applyDisplay();
     }
+    if (Net && Net.isHost && Net.isHost() && Net.refreshAllLastSeen) Net.refreshAllLastSeen();
+    if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
     ui.fadeOut(0.8);
     _startGameTimer = setTimeout(() => {
       _startGameTimer = null;
@@ -4989,7 +4995,12 @@
     updateMatchIdWatermark();
     updateVoiceUI();
     updateCoopTeamHUD();
-    if (Net && Net.isHost && Net.isHost() && Net.pushRoomHeartbeat) Net.pushRoomHeartbeat();
+    if (Net && Net.isHost && Net.isHost()) {
+      if (Net.markTransitionLoading) Net.markTransitionLoading(20000);
+      if (Net.pushRoomHeartbeat) Net.pushRoomHeartbeat();
+    } else if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) {
+      Net.sendKeepalivePing();
+    }
     ui.fadeIn(1.5);
     A.playMusic('explore', 3);
     windStrength = 1;
@@ -9204,6 +9215,7 @@
       LO.Net.onMessage = (senderId, msg) => {
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'start_run') {
+          resetAfkActivity();
           coopTeamWiped = false;
           if (Array.isArray(Net.players)) {
             Net.players = Net.players.filter(p => !p.left);

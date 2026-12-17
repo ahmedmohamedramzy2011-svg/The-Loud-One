@@ -158,7 +158,7 @@ module.exports = async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json');
 
   const prefer = readPreferParam(req);
-  const envPriority = String(process.env.TURN_PRIORITY || 'metered-first').trim().toLowerCase();
+  const envPriority = String(process.env.TURN_PRIORITY || 'cloudflare-first').trim().toLowerCase();
   const priority = prefer === 'cloudflare' ? 'cloudflare-first' : envPriority;
 
   const iceServers = DEFAULT_STUN.slice();

@@ -21,7 +21,9 @@ window.LO = window.LO || {};
   const VOICE_MAX_DIST = 34.0;
 
   // Compact short-key JSON protocol & DataChannel coalescing threshold
-  const POS_BUFFER_HIGH_WATER = 8192;
+  const POS_BUFFER_HIGH_WATER = 16384;
+  const HOST_WATCHDOG_TIMEOUT_MS = 15000;
+  const HOST_LOADING_GRACE_MS = 45000;
 
   function wrapAngle(a) {
     let w = (Number(a) || 0) % (Math.PI * 2);
@@ -350,6 +352,8 @@ window.LO = window.LO || {};
     _lastSyncedPing: null,
     _pingTimer: null,
     _hostWatchdogTimer: null,
+    _watchdogGraceUntil: 0,
+    _lastWatchdogTickAt: 0,
     startedAt: 0,
     _hostToken: '',
     _heartbeatTimer: null,
@@ -1287,19 +1291,55 @@ window.LO = window.LO || {};
       this._pingTimer = setInterval(sendPing, 1000);
     },
 
+    markTransitionLoading(graceMs) {
+      const now = Date.now();
+      const until = now + Math.max(5000, Number(graceMs) || HOST_LOADING_GRACE_MS);
+      if (!this._watchdogGraceUntil || until > this._watchdogGraceUntil) {
+        this._watchdogGraceUntil = until;
+      }
+      this.refreshAllLastSeen();
+    },
+
+    refreshAllLastSeen() {
+      const now = Date.now();
+      if (this.conns) {
+        this.conns.forEach((conn, peerId) => {
+          if (conn) conn._lastSeen = now;
+          const lp = this.getPlayer(peerId);
+          if (lp) lp.lastSeen = now;
+        });
+      }
+    },
+
     _startHostWatchdog() {
       this._stopHostWatchdog();
       if (this.mode !== 'host') return;
+      this._lastWatchdogTickAt = Date.now();
       this._hostWatchdogTimer = setInterval(() => {
         if (this.mode !== 'host' || this._closing) return;
         const now = Date.now();
+        const tickGap = now - (this._lastWatchdogTickAt || now);
+        this._lastWatchdogTickAt = now;
+        // If host's own thread stalled (e.g. world build / shader compile / tab switch),
+        // client keepalives queued behind it, so refresh lastSeen and grant resume grace.
+        if (tickGap > 2500) {
+          this.refreshAllLastSeen();
+          const resumeGrace = now + HOST_WATCHDOG_TIMEOUT_MS;
+          if (!this._watchdogGraceUntil || resumeGrace > this._watchdogGraceUntil) {
+            this._watchdogGraceUntil = resumeGrace;
+          }
+          return;
+        }
+        const inGlobalGrace = now < (this._watchdogGraceUntil || 0);
         Array.from(this.conns.entries()).forEach(([peerId, conn]) => {
           const lp = this.getPlayer(peerId);
           const last = Math.max(
             (conn && typeof conn._lastSeen === 'number') ? conn._lastSeen : 0,
             (lp && typeof lp.lastSeen === 'number') ? lp.lastSeen : 0
           );
-          if (last > 0 && (now - last) > 3000) {
+          const inPeerGrace = now < ((conn && conn._graceUntil) || 0);
+          const timeoutMs = (inGlobalGrace || inPeerGrace) ? HOST_LOADING_GRACE_MS : HOST_WATCHDOG_TIMEOUT_MS;
+          if (last > 0 && (now - last) > timeoutMs) {
             try { if (conn && conn.close) conn.close(); } catch (e) {}
             if (conn && typeof conn._dropPeer === 'function') {
               conn._dropPeer();
@@ -1314,6 +1354,8 @@ window.LO = window.LO || {};
         clearInterval(this._hostWatchdogTimer);
         this._hostWatchdogTimer = null;
       }
+      this._watchdogGraceUntil = 0;
+      this._lastWatchdogTickAt = 0;
     },
 
     // ============================================================
@@ -1423,9 +1465,13 @@ window.LO = window.LO || {};
     // ============================================================
     //  HOST / JOIN
     // ============================================================
-    async _loadIceConfig(preferCloudflare) {
+    async _loadIceConfig(preferCloudflare = true) {
       const now = Date.now();
-      if (!preferCloudflare && this._iceCache && now < this._iceCache.expiresAt) {
+      const useCf = preferCloudflare !== false;
+      if (!useCf && this._iceCache && now < this._iceCache.expiresAt) {
+        return this._iceCache.data;
+      }
+      if (useCf && this._iceCache && this._iceCache.preferCloudflare && now < this._iceCache.expiresAt) {
         return this._iceCache.data;
       }
       const fallback = { iceServers: DEFAULT_ICE_SERVERS, hasTurn: false, peerOpts: null, providers: null };
@@ -1436,7 +1482,7 @@ window.LO = window.LO || {};
       try {
         const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = ac ? setTimeout(() => ac.abort(), 3000) : null;
-        const url = preferCloudflare ? '/api/ice?prefer=cloudflare' : '/api/ice';
+        const url = useCf ? '/api/ice?prefer=cloudflare' : '/api/ice';
         const res = await fetch(url, Object.assign({ cache: 'no-store' }, ac ? { signal: ac.signal } : {}));
         if (timer) clearTimeout(timer);
         if (!res || !res.ok) throw new Error('ice endpoint unavailable');
@@ -1454,12 +1500,13 @@ window.LO = window.LO || {};
         this._iceProviders = data.providers;
         this._iceCache = {
           data,
-          expiresAt: now + (data.hasTurn ? 600000 : 30000),
+          preferCloudflare: useCf,
+          expiresAt: now + (data.hasTurn ? 300000 : 30000),
         };
         return data;
       } catch (e) {
         this.hasTurn = false;
-        this._iceCache = { data: fallback, expiresAt: now + 15000 };
+        this._iceCache = { data: fallback, preferCloudflare: useCf, expiresAt: now + 15000 };
         return fallback;
       }
     },
@@ -1470,12 +1517,70 @@ window.LO = window.LO || {};
           iceServers: (netCfg && Array.isArray(netCfg.iceServers) && netCfg.iceServers.length)
             ? netCfg.iceServers
             : DEFAULT_ICE_SERVERS,
-          iceCandidatePoolSize: 4,
+          iceCandidatePoolSize: 8,
           iceTransportPolicy: 'all',
         },
       };
       if (netCfg && netCfg.peerOpts) Object.assign(opts, netCfg.peerOpts);
       return opts;
+    },
+
+    _attachIceRecovery(conn, hooks) {
+      if (!conn || !conn.on) return;
+      const h = hooks || {};
+      let lastRestartAt = 0;
+      let disconnectTimer = null;
+      let initialFailCount = 0;
+      const clearDiscTimer = () => {
+        if (disconnectTimer) { clearTimeout(disconnectTimer); disconnectTimer = null; }
+      };
+      const attemptIceRestart = () => {
+        const pc = conn.peerConnection;
+        if (!pc) return false;
+        const now = Date.now();
+        if ((now - lastRestartAt) < 6000) return false;
+        lastRestartAt = now;
+        this._iceCache = null;
+        this._loadIceConfig(true).then(cfg => {
+          const curPc = conn.peerConnection;
+          if (!curPc || curPc.connectionState === 'closed' || curPc.iceConnectionState === 'closed') return;
+          try {
+            if (curPc.setConfiguration && cfg && cfg.iceServers) {
+              curPc.setConfiguration({ iceServers: cfg.iceServers, iceCandidatePoolSize: 8, iceTransportPolicy: 'all' });
+            }
+            if (curPc.restartIce) curPc.restartIce();
+          } catch (e) {}
+        });
+        return true;
+      };
+      conn.on('iceStateChanged', st => {
+        if (h.isStale && h.isStale()) { clearDiscTimer(); return; }
+        if (st === 'checking') {
+          if (h.onChecking) h.onChecking();
+        } else if (st === 'connected' || st === 'completed') {
+          clearDiscTimer();
+          initialFailCount = 0;
+        } else if (st === 'disconnected') {
+          clearDiscTimer();
+          disconnectTimer = setTimeout(() => {
+            disconnectTimer = null;
+            if (h.isStale && h.isStale()) return;
+            const pc = conn.peerConnection;
+            if (pc && pc.iceConnectionState === 'disconnected') {
+              attemptIceRestart();
+            }
+          }, 1800);
+        } else if (st === 'failed') {
+          clearDiscTimer();
+          const restarted = attemptIceRestart();
+          if (restarted) return;
+          initialFailCount++;
+          if (h.onUnrecoverableFail && initialFailCount >= 2) {
+            h.onUnrecoverableFail();
+          }
+        }
+      });
+      conn.on('close', clearDiscTimer);
     },
 
     host(name, gameVersion, opts) {
@@ -1581,25 +1686,12 @@ window.LO = window.LO || {};
       let accepted = false;
       let verifyingAdmin = false;
       let closed = false;
-      let restartedIce = false;
       conn._lastSeen = Date.now();
+      conn._graceUntil = conn._lastSeen + 20000;
 
-      if (conn && conn.on) {
-        conn.on('iceStateChanged', st => {
-          if (st === 'failed' && !restartedIce && conn.peerConnection) {
-            restartedIce = true;
-            this._loadIceConfig(true).then(cfg => {
-              if (!conn.peerConnection) return;
-              try {
-                if (conn.peerConnection.setConfiguration && cfg && cfg.iceServers) {
-                  conn.peerConnection.setConfiguration({ iceServers: cfg.iceServers, iceCandidatePoolSize: 4, iceTransportPolicy: 'all' });
-                }
-                if (conn.peerConnection.restartIce) conn.peerConnection.restartIce();
-              } catch (e) {}
-            });
-          }
-        });
-      }
+      this._attachIceRecovery(conn, {
+        isStale: () => closed || this.mode !== 'host',
+      });
 
       const rejectAndClose = (reason, code) => {
         try { conn.send({ type: 'reject', reason, code: code || '' }); } catch (e) {}
@@ -2162,34 +2254,20 @@ window.LO = window.LO || {};
             this._emitStatus(`Signaling connected — reaching room ${code}...`);
             const conn = peer.connect(PREFIX + code, { reliable: true });
             this.hostConn = conn;
-            let restartedIce = false;
 
-            if (conn && conn.on) {
-              conn.on('iceStateChanged', st => {
-                if (this.hostConn !== conn || settled) return;
-                if (st === 'checking') {
-                  this._emitStatus(`Negotiating internet route to ${code}...`);
-                } else if (st === 'failed') {
-                    if (!restartedIce && conn.peerConnection) {
-                    restartedIce = true;
-                    this._loadIceConfig(true).then(cfg => {
-                      if (this.hostConn !== conn || settled || !conn.peerConnection) return;
-                      try {
-                        if (conn.peerConnection.setConfiguration && cfg && cfg.iceServers) {
-                          conn.peerConnection.setConfiguration({ iceServers: cfg.iceServers, iceCandidatePoolSize: 4, iceTransportPolicy: 'all' });
-                        }
-                        if (conn.peerConnection.restartIce) { conn.peerConnection.restartIce(); return; }
-                      } catch (e) {}
-                    });
-                    return;
-                  }
-                  const natMsg = this.hasTurn
-                    ? 'Firewall/router blocked peer connection even with TURN relay.'
-                    : 'Direct P2P blocked by router/NAT. Configure a TURN server on /api/ice to connect across networks.';
-                  fail(natMsg);
-                }
-              });
-            }
+            this._attachIceRecovery(conn, {
+              isStale: () => this.hostConn !== conn || this._closing,
+              onChecking: () => {
+                if (!settled) this._emitStatus(`Negotiating internet route to ${code}...`);
+              },
+              onUnrecoverableFail: () => {
+                if (settled) return;
+                const natMsg = this.hasTurn
+                  ? 'Firewall/router blocked peer connection even with TURN relay.'
+                  : 'Direct P2P blocked by router/NAT. Configure a TURN server on /api/ice to connect across networks.';
+                fail(natMsg);
+              },
+            });
 
             conn.on('open', () => {
               if (this.hostConn !== conn) return;
@@ -2461,7 +2539,13 @@ window.LO = window.LO || {};
                     }
                   }
                 }
+                if (msg.type === 'start_run' || msg.type === 'begin_play' || msg.type === 'admin_midjoin') {
+                  this.sendKeepalivePing();
+                }
                 if (this.onMessage) this.onMessage('host', msg);
+                if (msg.type === 'start_run' || msg.type === 'begin_play' || msg.type === 'admin_midjoin') {
+                  this.sendKeepalivePing();
+                }
               } catch (err) {
                 console.warn('[net] Client packet error:', err);
               }
@@ -2479,8 +2563,13 @@ window.LO = window.LO || {};
 
           peer.on('error', err => {
             if (this.peer !== peer) return;
+            const errType = (err && err.type) ? String(err.type) : '';
+            const signalingOnly = errType === 'network' || errType === 'server-error' || errType === 'socket-error' || errType === 'socket-closed' || errType === 'disconnected';
+            if (settled && signalingOnly && this.hostConn && this.hostConn.open) {
+              return;
+            }
             let msg = 'Network error.';
-            if (err && err.type === 'peer-unavailable') msg = `Room "${code}" not found.`;
+            if (errType === 'peer-unavailable') msg = `Room "${code}" not found.`;
             else if (err && err.message) msg = err.message;
             fail(msg, err);
           });
@@ -2563,6 +2652,8 @@ window.LO = window.LO || {};
 
     broadcast(msg, excludePeerId) {
       if (this.mode !== 'host') return;
+      if (msg && msg.type === 'start_run') this.markTransitionLoading(HOST_LOADING_GRACE_MS);
+      else if (msg && msg.type === 'begin_play') this.markTransitionLoading(20000);
       const isPos = !!(msg && msg.t === 'p');
       const isSnap = !!(msg && msg.type === 'world_snap');
       this.conns.forEach((conn, id) => {
