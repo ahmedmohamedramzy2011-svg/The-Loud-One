@@ -61,7 +61,7 @@
   Player.prototype.setShadowMode = function (sh) {
     if (!this.flash) return;
     const enabled = sh !== 'off';
-    const wantSize = sh === 'high' ? 1024 : 512;
+    const wantSize = sh === 'high' ? 768 : 512;
     this.flash.castShadow = enabled;
     if (enabled && this.flash.shadow) {
       if (this.flash.shadow.mapSize.width !== wantSize || this.flash.shadow.mapSize.height !== wantSize) {
@@ -1533,18 +1533,22 @@
       if (ang > maxAng) continue;
       if (dist > ev.maxDist) { if (dist < ev.maxDist * 2.2) tooFar = ev; continue; }
       if (this.world.segmentHitsTree && this.world.segmentHitsTree(cam.position.x, cam.position.z, ev.pos.x, ev.pos.z)) continue;
-      // line of sight via spatial occluder grid
-      this.raycaster.set(cam.position, _dir);
-      this.raycaster.far = dist;
       const margin = ev.margin || (ev.id === 'police' ? 3 : ev.id === 'tower' ? 2 : 1.2);
-      const occl = this.world.queryOccluders
-        ? this.world.queryOccluders(cam.position.x, cam.position.z, ev.pos.x, ev.pos.z)
-        : this.world.occluders;
-      const hits = this.raycaster.intersectObjects(occl, false);
-      if (hits.length && hits[0].distance < dist - margin) continue;
-      if (this.world.evOccluders.length) {
-        const hits2 = this.raycaster.intersectObjects(this.world.evOccluders, false);
-        if (hits2.length && hits2[0].distance < dist - margin) continue;
+      if (this.world.raycastFast) {
+        const hitDist = this.world.raycastFast(cam.position.x, cam.position.y, cam.position.z, _dir.x, _dir.y, _dir.z, dist, true);
+        if (hitDist < dist - margin) continue;
+      } else {
+        this.raycaster.set(cam.position, _dir);
+        this.raycaster.far = dist;
+        const occl = this.world.queryOccluders
+          ? this.world.queryOccluders(cam.position.x, cam.position.z, ev.pos.x, ev.pos.z)
+          : this.world.occluders;
+        const hits = this.raycaster.intersectObjects(occl, false);
+        if (hits.length && hits[0].distance < dist - margin) continue;
+        if (this.world.evOccluders.length) {
+          const hits2 = this.raycaster.intersectObjects(this.world.evOccluders, false);
+          if (hits2.length && hits2[0].distance < dist - margin) continue;
+        }
       }
       const score = 1 - ang / maxAng;
       if (score > bestScore) { bestScore = score; best = ev; }

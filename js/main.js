@@ -69,6 +69,36 @@
   let _lastSentPosAt = 0;
   let _lastSentMetaHealth = -1, _lastSentMetaHideIdx = -1;
   let _startGameTimer = null;
+  let _loadToken = 0;
+  let _pendingBeginPlay = false;
+  let _compiledWarmOnce = false;
+  let _lastTipIdx = -1;
+  const LOADING_BG_SRC = '/src/assets/images/siren_head_loading_1797546241841.jpg';
+  const LOADING_TIPS = [
+    // Actual tips
+    'Siren Head hunts by sound. Crouch [C], kill your flashlight, and stay off open streets when the air raid sirens roar.',
+    'Flashlight beams agitate Moths—only illuminate them long enough to get your bearings or their shriek will pinpoint you.',
+    'Hold completely still and cut your light when The Silent One whispers close. Moving seals your fate.',
+    'Your camera flash blinds The Tenant inside buildings—keep a photo charge ready before pushing dark hallways.',
+    'Once power is restored and 5 evidence photos are logged, climb the Cell Tower—and check roofs for the missing Satellite Dish if it stalls at 50%.',
+    'During the 55-second evacuation countdown, ride the Cell Tower zipline toward the woods to reach the Sheriff car in time.',
+    'Listen for sniffing in the tall grass. Break line of sight behind buildings fast if The Trailhound locks your scent.',
+    // Self-aware jokes
+    'Compiling WebGL shaders right now so Siren Head does not lag-teleport directly into your nose at 4 FPS.',
+    'Yes, holding W during this loading screen makes your investigator sprint 0% faster. Appreciate the enthusiasm though.',
+    'Pre-baking building rubble off-screen so Siren Head smashing a house drops fewer frames than your heartbeat.',
+    'Friendly reminder: alt-tabbing right as Siren Head locks onto you is legally classified as a tactical retreat.',
+    'Warming up volumetric flashlight cones and fog shaders... and kindly asking 900 pine trees to wait their turn.',
+    // Random Hollow Creek BS
+    'Town ordinance note: pine trees outside Hollow Creek are under maritime law and cannot testify as witnesses.',
+    'Local wildlife advisory: 7 out of 9 Hollow Creek crows work part-time as unpaid surveillance drones.',
+    'Fun fact: Siren Head’s sirens are tuned to B-flat, which is a misdemeanor in four neighboring counties.',
+    'Sheriff’s memo #44: please stop throwing rocks at streetlights expecting AAA batteries to fall out.',
+    'Every Moth in Hollow Creek holds a valid forklift certification. This knowledge will not help you survive.',
+    'If you hear faint 1970s radio jazz near the wooden perimeter gates, no you didn’t. Keep moving.'
+  ];
+  const _rlOrigin = new THREE.Vector3();
+  const _rlTarget = new THREE.Vector3();
   let _runPlayStarted = false;
   let coopMenuOpen = false;
   let spectateId = null;
@@ -864,11 +894,9 @@
   // Match replay logging & Ghost playback state
   const REPLAY_KEY = 'theLoudOne.replay.v1';
   const REPLAY_SAMPLE_SEC = 0.12;
-  const REPLAY_SAVE_SEC = 10.0;
   const REPLAY_MAX_FRAMES = 4500;
   let replayFrames = [];
   let replaySampleAccum = 0;
-  let replaySaveAccum = 0;
   let _lastSavedReplayLen = 0;
   let replayCause = '';
   const _replayViewDir = new THREE.Vector3();
@@ -965,7 +993,6 @@
   function resetReplayRecording() {
     replayFrames = [];
     replaySampleAccum = 0;
-    replaySaveAccum = 0;
     _lastSavedReplayLen = 0;
     replayCause = '';
   }
@@ -2089,7 +2116,7 @@
       renderer.outputEncoding = THREE.sRGBEncoding;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.shadowMap.enabled = S.shadows !== 'off';
-      renderer.shadowMap.type = S.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
       _builtRendererAntialias = !!S.antialias;
       _builtRendererShadows = S.shadows;
       $('game-root').appendChild(renderer.domElement);
@@ -2123,7 +2150,7 @@
     const isTitleUltra = state === 'title' || state === 'gate';
     withEffectiveSettings(isTitleUltra, () => {
       const shEnabled = S.shadows !== 'off';
-      const shType = S.shadows === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      const shType = THREE.PCFShadowMap;
       if (renderer.shadowMap.enabled !== shEnabled || renderer.shadowMap.type !== shType) {
         renderer.shadowMap.enabled = shEnabled;
         renderer.shadowMap.type = shType;
@@ -2131,7 +2158,8 @@
       }
       _builtRendererShadows = S.shadows;
       if (world && world.moonLight) {
-        const wantMoonShadow = !!(world._moonLightCastShadow && S.shadows === 'high');
+        // Moonlight directional shadows run only for the title showcase; gameplay relies on the player spotlight shadow map
+        const wantMoonShadow = isTitleUltra && !!(world._moonLightCastShadow && S.shadows === 'high');
         if (world.moonLight.castShadow !== wantMoonShadow) {
           world.moonLight.castShadow = wantMoonShadow;
           renderer.shadowMap.needsUpdate = true;
@@ -2141,8 +2169,9 @@
         player.setShadowMode(S.shadows);
       }
       const rawDpr = window.devicePixelRatio || 1;
-      const capPr = (S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, 1.5);
-      const pr = _isSoftwareGl ? 1.0 : Math.min(1.5, capPr * S.renderScale);
+      const maxDpr = isTitleUltra ? 1.5 : (S.quality === 'ultra' ? 1.25 : 1.0);
+      const capPr = (S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, maxDpr);
+      const pr = _isSoftwareGl ? 1.0 : Math.min(maxDpr, capPr * S.renderScale);
       renderer.setPixelRatio(pr);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
       document.body.classList.toggle('pixelated', !isTitleUltra && S.renderScale < 0.75);
@@ -2307,9 +2336,51 @@
     fastoneActive: false,
   };
 
+  function updateRemoteLightPool(refPos) {
+    if (!world) return;
+    const rf = world.remoteFlashLight;
+    const rb = world.remoteBurstLight;
+    if (rf) {
+      let bestRp = null, bestD2 = 38 * 38;
+      if (refPos) {
+        remotePlayers.forEach(rp => {
+          if (!rp || !rp.lightActive || !rp.cone || !rp.beamTarget) return;
+          const dx = rp.pos.x - refPos.x, dz = rp.pos.z - refPos.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestD2) { bestD2 = d2; bestRp = rp; }
+        });
+      }
+      if (bestRp) {
+        bestRp.cone.getWorldPosition(_rlOrigin);
+        bestRp.beamTarget.getWorldPosition(_rlTarget);
+        rf.position.copy(_rlOrigin);
+        rf.target.position.copy(_rlTarget);
+        rf.target.updateMatrixWorld();
+        rf.intensity = (S.lighting === 'simple') ? 2.2 : 4.8;
+      } else {
+        rf.intensity = 0;
+      }
+    }
+    if (rb) {
+      let bestBurst = null, bestPow = 0.05;
+      remotePlayers.forEach(rp => {
+        if (!rp || rp.firstPersonHidden || rp.alive === false) return;
+        if (rp.burstPower > bestPow) { bestPow = rp.burstPower; bestBurst = rp; }
+      });
+      if (bestBurst) {
+        rb.position.set(bestBurst.pos.x, bestBurst.pos.y + 1.55 - (bestBurst.crouch || 0) * 0.4, bestBurst.pos.z);
+        rb.intensity = bestPow;
+      } else {
+        rb.intensity = 0;
+      }
+    }
+  }
+
   function warmCompileScene() {
     applyDisplay();
     let _prevMothRootVis = false, _prevMoth0Vis = false, _prevSneakyVis = false, _prevEvacVis = false;
+    let _prevDebrisB = null, _prevDebrisVis = false, _prevTowerDishVis = false, _prevRoofDishVis = false;
+    let _prevRfInt = 0, _prevRbInt = 0, _prevLamp0Int = 0;
     if (moths) {
       _prevMothRootVis = moths.root.visible;
       moths.root.visible = true;
@@ -2325,6 +2396,36 @@
     if (world && world.evacCar && world.evacCar.group) {
       _prevEvacVis = world.evacCar.group.visible;
       world.evacCar.group.visible = true;
+    }
+    if (world && world.buildings && world.buildings.length) {
+      for (let i = 0; i < world.buildings.length; i++) {
+        if (world.buildings[i] && world.buildings[i].debrisGroup) {
+          _prevDebrisB = world.buildings[i].debrisGroup;
+          _prevDebrisVis = _prevDebrisB.visible;
+          _prevDebrisB.visible = true;
+          break;
+        }
+      }
+    }
+    if (world && world.cellTower && world.cellTower.dishGroup) {
+      _prevTowerDishVis = world.cellTower.dishGroup.visible;
+      world.cellTower.dishGroup.visible = true;
+    }
+    if (world && world.satelliteDish && world.satelliteDish.mesh) {
+      _prevRoofDishVis = world.satelliteDish.mesh.visible;
+      world.satelliteDish.mesh.visible = true;
+    }
+    if (world && world.remoteFlashLight) {
+      _prevRfInt = world.remoteFlashLight.intensity;
+      world.remoteFlashLight.intensity = 4.8;
+    }
+    if (world && world.remoteBurstLight) {
+      _prevRbInt = world.remoteBurstLight.intensity;
+      world.remoteBurstLight.intensity = 10;
+    }
+    if (world && world.streetLampPool && world.streetLampPool[0]) {
+      _prevLamp0Int = world.streetLampPool[0].intensity;
+      world.streetLampPool[0].intensity = 1.4;
     }
     if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(true);
     if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(true);
@@ -2350,12 +2451,19 @@
     }
     if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(false);
     if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(false);
+    if (world && world.streetLampPool && world.streetLampPool[0]) world.streetLampPool[0].intensity = _prevLamp0Int;
+    if (world && world.remoteBurstLight) world.remoteBurstLight.intensity = _prevRbInt;
+    if (world && world.remoteFlashLight) world.remoteFlashLight.intensity = _prevRfInt;
+    if (world && world.satelliteDish && world.satelliteDish.mesh) world.satelliteDish.mesh.visible = _prevRoofDishVis;
+    if (world && world.cellTower && world.cellTower.dishGroup) world.cellTower.dishGroup.visible = _prevTowerDishVis;
+    if (_prevDebrisB) _prevDebrisB.visible = _prevDebrisVis;
     if (world && world.evacCar && world.evacCar.group) world.evacCar.group.visible = _prevEvacVis;
     if (sneaky && sneaky.root) sneaky.root.visible = _prevSneakyVis;
     if (moths) {
       moths.root.visible = _prevMothRootVis;
       if (moths.moths && moths.moths[0]) moths.moths[0].g.visible = _prevMoth0Vis;
     }
+    _compiledWarmOnce = true;
   }
 
   function buildWorld(seed, evSeed, forceUltra) {
@@ -4164,6 +4272,7 @@
       world.pineTop.instanceMatrix.updateRange = { offset: 0, count: n * 16 };
       world.pineTrunk.instanceMatrix.needsUpdate = true;
       world.pineTop.instanceMatrix.needsUpdate = true;
+      world._lastPineCullR = -1;
     }
     if (world.moonLight) {
       world.moonLight.position.set(-60, 120, 110);
@@ -4427,7 +4536,7 @@
     return carrionSpotCache;
   }
   const _titleShots = [];
-  const _titleWorldOpts = { pos: null, still: false, enabled: false, skipFenceCull: true };
+  const _titleWorldOpts = { pos: null, still: false, enabled: false, skipFenceCull: true, skipPineCull: true };
   function updateTitle(dt) {
     if (!world || !siren || !camera) return;
     titleT += dt;
@@ -4714,12 +4823,16 @@
   }
 
   function goTitle() {
+    _loadToken++;
+    _pendingBeginPlay = false;
     if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
     _runPlayStarted = false;
     cleanupGhostReplay();
     clearGlitch();
     clearFlashStrobe();
     setAdminBlind(false);
+    if (world && world.remoteFlashLight) world.remoteFlashLight.intensity = 0;
+    if (world && world.remoteBurstLight) world.remoteBurstLight.intensity = 0;
     A.silenceWorld(false);
     if (cutscene) endCutscene();
     LO.TVFX.clear();
@@ -4869,7 +4982,44 @@
     }
   }
 
-  function startGame(skipIntro, seed, evSeed) {
+  function nextPaintFrame() {
+    return new Promise(resolve => {
+      let done = false;
+      const fin = () => { if (!done) { done = true; resolve(); } };
+      if (!document.hidden && window.requestAnimationFrame) {
+        requestAnimationFrame(() => setTimeout(fin, 0));
+        setTimeout(fin, 80);
+      } else {
+        setTimeout(fin, 16);
+      }
+    });
+  }
+
+  function waitLoadingMs(ms, token) {
+    return new Promise(resolve => setTimeout(() => resolve(token === _loadToken), ms));
+  }
+
+  function setLoadingProgress(pct, statusText) {
+    const fill = $('loading-fill');
+    const pctEl = $('loading-pct');
+    const stEl = $('loading-status');
+    const p = Math.max(0, Math.min(100, Math.round(pct)));
+    if (fill) fill.style.width = p + '%';
+    if (pctEl) pctEl.textContent = p + '%';
+    if (stEl && statusText) stEl.textContent = statusText;
+  }
+
+  function pickLoadingTip() {
+    if (!LOADING_TIPS.length) return '';
+    let idx = (Math.random() * LOADING_TIPS.length) | 0;
+    if (LOADING_TIPS.length > 1 && idx === _lastTipIdx) {
+      idx = (idx + 1 + ((Math.random() * (LOADING_TIPS.length - 1)) | 0)) % LOADING_TIPS.length;
+    }
+    _lastTipIdx = idx;
+    return LOADING_TIPS[idx];
+  }
+
+  async function startGame(skipIntro, seed, evSeed) {
     if (seed === undefined && (!Net || !Net.isCoop())) {
       if (pendingRunSeed !== null && pendingRunSeed !== undefined) {
         seed = pendingRunSeed;
@@ -4885,6 +5035,8 @@
     pendingEvSeed = null;
     if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
     if (cutscene) endCutscene();
+    const myToken = ++_loadToken;
+    _pendingBeginPlay = false;
     cleanupGhostReplay();
     clearGlitch();
     LO.TVFX.clear();
@@ -4896,6 +5048,29 @@
     resetAfkActivity();
     if (Net && Net.isHost && Net.isHost() && Net.markTransitionLoading) Net.markTransitionLoading(45000);
     if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
+
+    const tipEl = $('loading-tip');
+    if (tipEl) tipEl.textContent = pickLoadingTip();
+    const fill = $('loading-fill');
+    if (fill) { fill.style.transition = 'none'; fill.style.width = '8%'; }
+    setLoadingProgress(8, 'PREPARING HOLLOW CREEK...');
+    show('loading-screen');
+    ui.fadeIn(0.2);
+    if (fill) {
+      void fill.offsetWidth;
+      fill.style.transition = '';
+    }
+    const bgImg = $('loading-bg');
+    if (bgImg && !bgImg.complete && bgImg.decode) {
+      await Promise.race([bgImg.decode().catch(() => {}), new Promise(r => setTimeout(r, 180))]);
+    }
+    await nextPaintFrame();
+    if (myToken !== _loadToken || state !== 'loading') return;
+
+    setLoadingProgress(36, 'BUILDING TOWN & FOREST...');
+    await nextPaintFrame();
+    if (myToken !== _loadToken || state !== 'loading') return;
+
     let recreatedRenderer = false;
     withEffectiveSettings(false, () => {
       if (!renderer || _builtRendererAntialias !== !!S.antialias) {
@@ -4905,31 +5080,47 @@
     });
     const prevWorld = world;
     resetRun(seed, evSeed);
-    if (recreatedRenderer && world && world === prevWorld) {
+    if (myToken !== _loadToken || state !== 'loading') return;
+
+    if (Net && Net.isHost && Net.isHost() && Net.refreshAllLastSeen) Net.refreshAllLastSeen();
+    if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
+
+    setLoadingProgress(74, 'COMPILING SHADERS & LIGHTING...');
+    await nextPaintFrame();
+    if (myToken !== _loadToken || state !== 'loading') return;
+
+    if (!_compiledWarmOnce || recreatedRenderer || world !== prevWorld) {
       warmCompileScene();
     } else {
       applyDisplay();
     }
+    if (myToken !== _loadToken || state !== 'loading') return;
+
     if (Net && Net.isHost && Net.isHost() && Net.refreshAllLastSeen) Net.refreshAllLastSeen();
     if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
-    ui.fadeOut(0.8);
-    _startGameTimer = setTimeout(() => {
-      _startGameTimer = null;
-      if (state !== 'loading') return;
-      if (skipIntro) { beginPlay(); return; }
-      state = 'opening';
-      show('cutscene');
-      const skipHint = document.querySelector('.skip-hint');
-      const skipBar = $('skip-bar');
-      if (skipHint) skipHint.style.display = '';
-      if (skipBar) skipBar.style.display = '';
-      cutCtx = makeCutCtx(() => {
-        endCutscene();
-        if (Net && Net.isHost && Net.isHost()) Net.broadcast({ type: 'begin_play' });
-        beginPlay();
-      });
-      cutscene = LO.Cutscenes.opening(cutCtx);
-    }, 900);
+
+    setLoadingProgress(100, 'ENTERING HOLLOW CREEK...');
+    const ok = await waitLoadingMs(180, myToken);
+    if (!ok || myToken !== _loadToken || state !== 'loading') return;
+
+    if (skipIntro || _pendingBeginPlay) {
+      _pendingBeginPlay = false;
+      beginPlay();
+      return;
+    }
+    show('loading-screen', false);
+    state = 'opening';
+    show('cutscene');
+    const skipHint = document.querySelector('.skip-hint');
+    const skipBar = $('skip-bar');
+    if (skipHint) skipHint.style.display = '';
+    if (skipBar) skipBar.style.display = '';
+    cutCtx = makeCutCtx(() => {
+      endCutscene();
+      if (Net && Net.isHost && Net.isHost()) Net.broadcast({ type: 'begin_play' });
+      beginPlay();
+    });
+    cutscene = LO.Cutscenes.opening(cutCtx);
   }
 
   function makeCutCtx(onDone) {
@@ -5032,6 +5223,9 @@
     if (state !== 'play' && state !== 'spectate') return;
     closeChat(false);
     if (LO.admin && LO.admin.open) LO.admin.closePanel(true);
+    saveReplayToStorage();
+    if (world && world.remoteFlashLight) world.remoteFlashLight.intensity = 0;
+    if (world && world.remoteBurstLight) world.remoteBurstLight.intensity = 0;
     if (Net && Net.isCoop()) {
       coopMenuOpen = true;
       player.enabled = false;
@@ -6280,22 +6474,33 @@
       }
       // Wall / prop specular bounce check (throttled ~20 Hz)
       _flState.bounceT -= dt;
-      if (_flState.bounceT <= 0 && world && world.occluders && world.occluders.length) {
+      if (_flState.bounceT <= 0 && world) {
         _flState.bounceT = 0.05;
         player.flash.getWorldPosition(_flPos);
         player.flashTarget.getWorldPosition(_flDir);
         _flDir.sub(_flPos).normalize();
-        _flRay.set(_flPos, _flDir);
-        _flRay.far = 12.0;
-        const bx = _flPos.x + _flDir.x * 12.0, bz = _flPos.z + _flDir.z * 12.0;
-        const occl = world.queryOccluders ? world.queryOccluders(_flPos.x, _flPos.z, bx, bz) : world.occluders;
-        const hits = occl.length ? _flRay.intersectObjects(occl, false) : [];
-        if (hits.length && hits[0].distance < 11.5) {
-          _flState.bounceValid = true;
-          _flState.bounceDist = hits[0].distance;
-          _flBounceHit.copy(hits[0].point);
-        } else {
-          _flState.bounceValid = false;
+        if (world.raycastFast) {
+          const hitDist = world.raycastFast(_flPos.x, _flPos.y, _flPos.z, _flDir.x, _flDir.y, _flDir.z, 12.0, true);
+          if (hitDist < 11.5) {
+            _flState.bounceValid = true;
+            _flState.bounceDist = hitDist;
+            _flBounceHit.copy(_flPos).addScaledVector(_flDir, hitDist);
+          } else {
+            _flState.bounceValid = false;
+          }
+        } else if (world.occluders && world.occluders.length) {
+          _flRay.set(_flPos, _flDir);
+          _flRay.far = 12.0;
+          const bx = _flPos.x + _flDir.x * 12.0, bz = _flPos.z + _flDir.z * 12.0;
+          const occl = world.queryOccluders ? world.queryOccluders(_flPos.x, _flPos.z, bx, bz) : world.occluders;
+          const hits = occl.length ? _flRay.intersectObjects(occl, false) : [];
+          if (hits.length && hits[0].distance < 11.5) {
+            _flState.bounceValid = true;
+            _flState.bounceDist = hits[0].distance;
+            _flBounceHit.copy(hits[0].point);
+          } else {
+            _flState.bounceValid = false;
+          }
         }
       }
       if (_flState.bounceValid) {
@@ -6350,13 +6555,18 @@
             _flState.lampClear = false;
           } else {
             _flPos.copy(lp).sub(camera.position).normalize();
-            _flRay.set(camera.position, _flPos);
-            _flRay.far = Math.max(0.5, candDist - 1.4);
-            const occl = world.queryOccluders
-              ? world.queryOccluders(camera.position.x, camera.position.z, lp.x, lp.z)
-              : world.occluders;
-            const hits = (occl && occl.length) ? _flRay.intersectObjects(occl, false) : [];
-            _flState.lampClear = hits.length === 0;
+            const lim = Math.max(0.5, candDist - 1.4);
+            if (world.raycastFast) {
+              _flState.lampClear = world.raycastFast(camera.position.x, camera.position.y, camera.position.z, _flPos.x, _flPos.y, _flPos.z, lim, true) >= lim;
+            } else {
+              _flRay.set(camera.position, _flPos);
+              _flRay.far = lim;
+              const occl = world.queryOccluders
+                ? world.queryOccluders(camera.position.x, camera.position.z, lp.x, lp.z)
+                : world.occluders;
+              const hits = (occl && occl.length) ? _flRay.intersectObjects(occl, false) : [];
+              _flState.lampClear = hits.length === 0;
+            }
           }
         }
         if (_flState.lampClear) {
@@ -6382,6 +6592,8 @@
             const mx = camera.position.x + _flPos.x * 160, mz = camera.position.z + _flPos.z * 160;
             if (world.segmentHitsTree && world.segmentHitsTree(camera.position.x, camera.position.z, mx, mz)) {
               _flState.moonClear = false;
+            } else if (world.raycastFast) {
+              _flState.moonClear = world.raycastFast(camera.position.x, camera.position.y, camera.position.z, _flPos.x, _flPos.y, _flPos.z, 160, true) >= 160;
             } else {
               _flRay.set(camera.position, _flPos);
               _flRay.far = 160;
@@ -7040,7 +7252,10 @@
               if (rp.flashOn && !rp.hidden) hasRemoteBeam = true;
             }
           });
+          updateRemoteLightPool(camera ? camera.position : player.pos);
           updateRemoteRocks(simDt);
+        } else {
+          updateRemoteLightPool(null);
         }
 
         const entLock = isEntityLockoutActive();
@@ -7170,16 +7385,11 @@
           A.intensity = Math.min(1, near * 0.7 + ((siren.state === 'investigate' || siren.state === 'investigate_breach') ? 0.4 : siren.state === 'search' ? 0.5 : 0));
           A.setHeartbeat(siren.state === 'wander' ? near * 0.5 : Math.max(0.35, near));
 
-          // Log coordinate + camera view vector frames for Ghost Match Replay
+          // Log coordinate + camera view vector frames for Ghost Match Replay (persisted on pause/end/unload to avoid frame hitches)
           replaySampleAccum += simDt;
           if (replaySampleAccum >= REPLAY_SAMPLE_SEC) {
             replaySampleAccum = 0;
             recordReplayFrame(false);
-          }
-          replaySaveAccum += simDt;
-          if (replaySaveAccum >= REPLAY_SAVE_SEC) {
-            replaySaveAccum = 0;
-            saveReplayToStorage();
           }
         }
       }
@@ -7235,7 +7445,10 @@
             if (rp.flashOn && !rp.hidden) hasRemoteBeam = true;
           }
         });
+        updateRemoteLightPool(camera ? camera.position : null);
         updateRemoteRocks(dt);
+      } else {
+        updateRemoteLightPool(null);
       }
       const specEntLock = isEntityLockoutActive();
       LO.entityLockout = specEntLock;
@@ -9224,6 +9437,8 @@
           LO.Net.inGame = true;
           startGame(false, msg.seed, msg.evSeed);
         } else if (msg.type === 'admin_midjoin') {
+          _loadToken++;
+          _pendingBeginPlay = false;
           if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
           if (cutscene) endCutscene();
           const rs = msg.runState || {};
@@ -9360,8 +9575,12 @@
             if (typeof beginPlay === 'function') beginPlay();
           }
         } else if (msg.type === 'begin_play') {
-          if (typeof endCutscene === 'function') endCutscene();
-          if (typeof beginPlay === 'function') beginPlay();
+          if (state === 'loading') {
+            _pendingBeginPlay = true;
+          } else {
+            if (typeof endCutscene === 'function') endCutscene();
+            if (typeof beginPlay === 'function') beginPlay();
+          }
         } else if (msg.type === 'p_meta') {
           const rp = remotePlayers.get(senderId);
           if (rp) {
@@ -9619,6 +9838,10 @@ function boot() {
     if (enforceNonTestingRoute()) return;
     document.body.classList.toggle('testing-build', !!LO.isTesting);
     document.body.classList.toggle('has-touch', !!LO.isTouch);
+    try { const preloadImg = new Image(); preloadImg.src = LOADING_BG_SRC; } catch (e) {}
+    window.addEventListener('pagehide', () => {
+      if (state === 'play' || state === 'paused' || state === 'spectate') saveReplayToStorage();
+    });
     try {
       const grain = LO.tex.canvas('grainOverlay');
       $('grain').style.backgroundImage = `url(${grain.toDataURL()})`;

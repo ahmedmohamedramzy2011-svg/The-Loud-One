@@ -1021,15 +1021,20 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         if (clearLOS && this.world.segmentHitsTree && this.world.segmentHitsTree(eyePos.x, eyePos.z, _fTarget.x, _fTarget.z)) {
           clearLOS = false;
         }
-        if (clearLOS && this.world.occluders && this.world.occluders.length) {
-          this._losRay = this._losRay || new THREE.Raycaster();
-          this._losRay.set(eyePos, _fTo);
-          this._losRay.far = camDist;
-          const occl = this.world.queryOccluders
-            ? this.world.queryOccluders(eyePos.x, eyePos.z, _fTarget.x, _fTarget.z)
-            : this.world.occluders;
-          const hits = occl.length ? this._losRay.intersectObjects(occl, false) : [];
-          if (hits.length && hits[0].distance < camDist - 0.9) clearLOS = false;
+        if (clearLOS) {
+          if (this.world.raycastFast) {
+            const hitDist = this.world.raycastFast(eyePos.x, eyePos.y, eyePos.z, _fTo.x, _fTo.y, _fTo.z, camDist, false);
+            if (hitDist < camDist - 0.9) clearLOS = false;
+          } else if (this.world.occluders && this.world.occluders.length) {
+            this._losRay = this._losRay || new THREE.Raycaster();
+            this._losRay.set(eyePos, _fTo);
+            this._losRay.far = camDist;
+            const occl = this.world.queryOccluders
+              ? this.world.queryOccluders(eyePos.x, eyePos.z, _fTarget.x, _fTarget.z)
+              : this.world.occluders;
+            const hits = occl.length ? this._losRay.intersectObjects(occl, false) : [];
+            if (hits.length && hits[0].distance < camDist - 0.9) clearLOS = false;
+          }
         }
         if (clearLOS) {
           this.stareTime += dt * (player.flashOn ? 1.55 : 1.0);

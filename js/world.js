@@ -70,6 +70,8 @@
       ladders: [],
       generators: [],
       generatorLight: null,
+      remoteFlashLight: null,
+      remoteBurstLight: null,
       fuelCans: [],
       satelliteDish: null,
       cellTower: null,
@@ -84,6 +86,9 @@
       _lastFenceCullX: 1e9,
       _lastFenceCullZ: 1e9,
       _lastNoFogFence: null,
+      _lastPineCullX: 1e9,
+      _lastPineCullZ: 1e9,
+      _lastPineCullR: -1,
       _pickupsDirty: true,
       _lastPkCullX: 1e9,
       _lastPkCullZ: 1e9,
@@ -339,6 +344,77 @@
       }
       return _colQOut;
     };
+
+    // Zero-allocation analytic Ray-vs-AABB query against spatial collider grid (+ optional evidence & roof slabs)
+    W.raycastFast = function (ox, oy, oz, dx, dy, dz, maxDist, includeEv) {
+      let bestT = Infinity;
+      const dist = maxDist > 0 ? maxDist : 0.001;
+      const invX = Math.abs(dx) > 1e-8 ? 1 / dx : 0;
+      const invY = Math.abs(dy) > 1e-8 ? 1 / dy : 0;
+      const invZ = Math.abs(dz) > 1e-8 ? 1 / dz : 0;
+      const checkBoxList = (list) => {
+        for (let i = 0; i < list.length; i++) {
+          const c = list[i];
+          if (!c || c.disabled) continue;
+          let tmin = 0, tmax = dist;
+          if (invX === 0) {
+            if (ox < c.minX || ox > c.maxX) continue;
+          } else {
+            let t1 = (c.minX - ox) * invX, t2 = (c.maxX - ox) * invX;
+            if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+            if (t1 > tmin) tmin = t1;
+            if (t2 < tmax) tmax = t2;
+            if (tmin > tmax) continue;
+          }
+          const cMinY = c.minY || 0;
+          if (invY === 0) {
+            if (oy < cMinY || oy > c.maxY) continue;
+          } else {
+            let t1 = (cMinY - oy) * invY, t2 = (c.maxY - oy) * invY;
+            if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+            if (t1 > tmin) tmin = t1;
+            if (t2 < tmax) tmax = t2;
+            if (tmin > tmax) continue;
+          }
+          if (invZ === 0) {
+            if (oz < c.minZ || oz > c.maxZ) continue;
+          } else {
+            let t1 = (c.minZ - oz) * invZ, t2 = (c.maxZ - oz) * invZ;
+            if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+            if (t1 > tmin) tmin = t1;
+            if (t2 < tmax) tmax = t2;
+            if (tmin > tmax) continue;
+          }
+          if (tmin >= 0 && tmin < bestT) bestT = tmin;
+        }
+      };
+      const half = dist * 0.5;
+      const cols = W.queryColliders(ox + dx * half, oz + dz * half, half + 2.0);
+      checkBoxList(cols);
+      if (includeEv && W.evColliders && W.evColliders.length) {
+        checkBoxList(W.evColliders);
+      }
+      // Roof/ceiling slab occlusion for upward rays (moon glare indoors)
+      if (dy > 0.04 && W.buildings && W.buildings.length) {
+        for (let i = 0; i < W.buildings.length; i++) {
+          const b = W.buildings[i];
+          if (!b || b.smashed || oy >= b.H + 0.4) continue;
+          const bMinY = Math.max(0, b.H - 0.15);
+          let tmin = 0, tmax = dist;
+          let t1 = (bMinY - oy) * invY, t2 = (b.H + 0.45 - oy) * invY;
+          if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+          if (t1 > tmin) tmin = t1;
+          if (t2 < tmax) tmax = t2;
+          if (tmin > tmax || tmin >= bestT) continue;
+          const hx = ox + dx * tmin, hz = oz + dz * tmin;
+          if (hx >= b.minX - 0.3 && hx <= b.maxX + 0.3 && hz >= b.minZ - 0.3 && hz <= b.maxZ + 0.3) {
+            if (tmin >= 0 && tmin < bestT) bestT = tmin;
+          }
+        }
+      }
+      return bestT;
+    };
+
     function walkSurface(surf) {
       surf.disabled = false;
       W.walkSurfaces.push(surf);
@@ -832,6 +908,21 @@
       W.root.add(sLight);
       W.streetLampPool.push(sLight);
     }
+
+    // ---------- pooled remote teammate lights (zero WebGL shader recompiles when players join/move) ----------
+    const rfTarget = new THREE.Object3D();
+    rfTarget.userData.keepDynamic = true;
+    W.root.add(rfTarget);
+    const rfLight = new THREE.SpotLight(0xfff1d6, 0, 38, 0.48, 0.5, 1.4);
+    rfLight.userData.keepDynamic = true;
+    rfLight.target = rfTarget;
+    W.root.add(rfLight);
+    W.remoteFlashLight = rfLight;
+
+    const rbLight = new THREE.PointLight(0xffffff, 0, 20, 1.5);
+    rbLight.userData.keepDynamic = true;
+    W.root.add(rbLight);
+    W.remoteBurstLight = rbLight;
 
     // ---------- interior dying-bulb ceiling fixtures & fixed 2-light pool ----------
     const _bulbTungstenGeo = new THREE.SphereGeometry(0.088, 8, 6);
@@ -5040,6 +5131,75 @@
     };
 
     const _debrisGeo = new THREE.BoxGeometry(1, 1, 1);
+    function ensureBuildingDebris(b) {
+      if (!b || b.debrisGroup) return;
+      const dg = new THREE.Group();
+      dg.visible = false;
+      dg.userData.keepDynamic = true;
+      const x0 = b.minX, x1 = b.maxX, z0 = b.minZ, z1 = b.maxZ;
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0;
+
+      // grounded concrete foundation slab
+      const slabGeo = worldUV(new THREE.BoxGeometry(w, 0.3, d), w, 0.3, d, 4);
+      const slab = new THREE.Mesh(slabGeo, M.concrete);
+      slab.position.set(cx, 0.15, cz);
+      dg.add(slab);
+
+      // low jagged corner wall stubs (center path kept open for Siren Head / player)
+      const corners = [
+        [x0, x0 + 0.42, z0, z0 + Math.min(3.5, d * 0.25)],
+        [x1 - 0.42, x1, z1 - Math.min(3.5, d * 0.25), z1],
+        [x0, x0 + Math.min(3.5, w * 0.25), z1 - 0.42, z1],
+        [x1 - Math.min(3.5, w * 0.25), x1, z0, z0 + 0.42],
+      ];
+      corners.forEach(([cx0, cx1, cz0, cz1]) => {
+        const ch = 0.9 + Math.random() * 1.9;
+        const cw = cx1 - cx0, cd = cz1 - cz0;
+        const wm = new THREE.Mesh(worldUV(new THREE.BoxGeometry(cw, ch, cd), cw, ch, cd, 4), M.brick);
+        wm.position.set((cx0 + cx1) / 2, ch / 2, (cz0 + cz1) / 2);
+        dg.add(wm);
+        b.debrisOccluders.push(wm);
+        const col = { minX: cx0, maxX: cx1, minZ: cz0, maxZ: cz1, maxY: ch, minY: 0, disabled: true };
+        W.colliders.push(col);
+        b.debrisColliders.push(col);
+      });
+
+      // grounded scattered brick/concrete chunks and fallen timber beams on the slab
+      for (let i = 0; i < 7; i++) {
+        const sx = 0.55 + Math.random() * 1.25, sy = 0.22 + Math.random() * 0.4, sz = 0.55 + Math.random() * 1.15;
+        const cm = new THREE.Mesh(_debrisGeo, i % 3 === 0 ? M.brick : M.rubble);
+        cm.scale.set(sx, sy, sz);
+        cm.position.set(cx + (Math.random() - 0.5) * (w - 2), 0.3 + sy * 0.45, cz + (Math.random() - 0.5) * (d - 2));
+        cm.rotation.set((Math.random() - 0.5) * 0.12, Math.random() * Math.PI, (Math.random() - 0.5) * 0.12);
+        dg.add(cm);
+      }
+      for (let i = 0; i < 2; i++) {
+        const bm = new THREE.Mesh(_debrisGeo, M.wood);
+        bm.scale.set(0.28, 0.24, 3.2 + Math.random() * 2.5);
+        bm.position.set(cx + (Math.random() - 0.5) * (w * 0.45), 0.42, cz + (Math.random() - 0.5) * (d * 0.45));
+        bm.rotation.y = Math.random() * Math.PI;
+        dg.add(bm);
+      }
+
+      W.root.add(dg);
+      const debOccSet = new Set(b.debrisOccluders);
+      b.debrisOccluders.length = 0;
+      mergeSubtreeByMaterial(dg, { target: dg, occSet: debOccSet, outOccluders: b.debrisOccluders });
+      dg.updateMatrixWorld(true);
+      b.debrisGroup = dg;
+      b.restore = function () {
+        b.smashed = false;
+        W._gridVersion++;
+        b.group.visible = true;
+        b.colliders.forEach(c => { c.disabled = false; });
+        if (b.walkSurfaces) b.walkSurfaces.forEach(s => { s.disabled = false; });
+        if (b.interior) b.interior.disabled = false;
+        b.hideSpots.forEach(sp => { sp.disabled = false; sp.setOpen && sp.setOpen(0); });
+        if (b.debrisGroup) b.debrisGroup.visible = false;
+        b.debrisColliders.forEach(c => { c.disabled = true; });
+      };
+    }
+
     W.smashBuilding = function (b, impactPos, dir, opts) {
       const forceAll = !!(opts && opts.forceAll);
       const skipSync = !!(opts && opts.skipSync);
@@ -5054,74 +5214,9 @@
       if (b.interior) b.interior.disabled = true;
       b.hideSpots.forEach(sp => { sp.disabled = true; sp.setOpen && sp.setOpen(0); });
 
-      if (!b.debrisGroup) {
-        const dg = new THREE.Group();
-        const x0 = b.minX, x1 = b.maxX, z0 = b.minZ, z1 = b.maxZ;
-        const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, w = x1 - x0, d = z1 - z0;
-
-        // grounded concrete foundation slab
-        const slabGeo = worldUV(new THREE.BoxGeometry(w, 0.3, d), w, 0.3, d, 4);
-        const slab = new THREE.Mesh(slabGeo, M.concrete);
-        slab.position.set(cx, 0.15, cz);
-        dg.add(slab);
-
-        // low jagged corner wall stubs (center path kept open for Siren Head / player)
-        const corners = [
-          [x0, x0 + 0.42, z0, z0 + Math.min(3.5, d * 0.25)],
-          [x1 - 0.42, x1, z1 - Math.min(3.5, d * 0.25), z1],
-          [x0, x0 + Math.min(3.5, w * 0.25), z1 - 0.42, z1],
-          [x1 - Math.min(3.5, w * 0.25), x1, z0, z0 + 0.42],
-        ];
-        corners.forEach(([cx0, cx1, cz0, cz1]) => {
-          const ch = 0.9 + Math.random() * 1.9;
-          const cw = cx1 - cx0, cd = cz1 - cz0;
-          const wm = new THREE.Mesh(worldUV(new THREE.BoxGeometry(cw, ch, cd), cw, ch, cd, 4), M.brick);
-          wm.position.set((cx0 + cx1) / 2, ch / 2, (cz0 + cz1) / 2);
-          dg.add(wm);
-          b.debrisOccluders.push(wm);
-          const col = { minX: cx0, maxX: cx1, minZ: cz0, maxZ: cz1, maxY: ch, minY: 0, disabled: false };
-          W.colliders.push(col);
-          b.debrisColliders.push(col);
-        });
-
-        // grounded scattered brick/concrete chunks and fallen timber beams on the slab
-        for (let i = 0; i < 7; i++) {
-          const sx = 0.55 + Math.random() * 1.25, sy = 0.22 + Math.random() * 0.4, sz = 0.55 + Math.random() * 1.15;
-          const cm = new THREE.Mesh(_debrisGeo, i % 3 === 0 ? M.brick : M.rubble);
-          cm.scale.set(sx, sy, sz);
-          cm.position.set(cx + (Math.random() - 0.5) * (w - 2), 0.3 + sy * 0.45, cz + (Math.random() - 0.5) * (d - 2));
-          cm.rotation.set((Math.random() - 0.5) * 0.12, Math.random() * Math.PI, (Math.random() - 0.5) * 0.12);
-          dg.add(cm);
-        }
-        for (let i = 0; i < 2; i++) {
-          const bm = new THREE.Mesh(_debrisGeo, M.wood);
-          bm.scale.set(0.28, 0.24, 3.2 + Math.random() * 2.5);
-          bm.position.set(cx + (Math.random() - 0.5) * (w * 0.45), 0.42, cz + (Math.random() - 0.5) * (d * 0.45));
-          bm.rotation.y = Math.random() * Math.PI;
-          dg.add(bm);
-        }
-
-        W.root.add(dg);
-        const debOccSet = new Set(b.debrisOccluders);
-        b.debrisOccluders.length = 0;
-        mergeSubtreeByMaterial(dg, { target: dg, occSet: debOccSet, outOccluders: b.debrisOccluders });
-        dg.updateMatrixWorld(true);
-        b.debrisGroup = dg;
-        b.restore = function () {
-          b.smashed = false;
-          W._gridVersion++;
-          b.group.visible = true;
-          b.colliders.forEach(c => { c.disabled = false; });
-          if (b.walkSurfaces) b.walkSurfaces.forEach(s => { s.disabled = false; });
-          if (b.interior) b.interior.disabled = false;
-          b.hideSpots.forEach(sp => { sp.disabled = false; sp.setOpen && sp.setOpen(0); });
-          if (b.debrisGroup) b.debrisGroup.visible = false;
-          b.debrisColliders.forEach(c => { c.disabled = true; });
-        };
-      } else {
-        b.debrisGroup.visible = true;
-        b.debrisColliders.forEach(c => { c.disabled = false; });
-      }
+      if (!b.debrisGroup) ensureBuildingDebris(b);
+      b.debrisGroup.visible = true;
+      b.debrisColliders.forEach(c => { c.disabled = false; });
       if (!skipSync) W.syncOccluders();
 
       // erupting flying debris parts pushed in Siren Head's travel direction (quality-scaled + pooled)
@@ -5891,6 +5986,9 @@
       const pPos = birdCtx && birdCtx.pos ? birdCtx.pos : null;
       const stillAudio = !!(birdCtx && birdCtx.still);
       const noFog = !!(LO.admin && LO.admin.noFog);
+      if (W.pineTrunk && W.pineTop && W.pineCoords && W.pineOrigMatrices && !(birdCtx && birdCtx.skipPineCull)) {
+        W.updatePineCulling(pPos, noFog);
+      }
       if (W.fences && !(birdCtx && birdCtx.skipFenceCull)) {
         const px = pPos ? pPos.x : 0, pz = pPos ? pPos.z : 0;
         const dMoved2 = pPos ? ((px - W._lastFenceCullX) * (px - W._lastFenceCullX) + (pz - W._lastFenceCullZ) * (pz - W._lastFenceCullZ)) : 9e9;
@@ -6930,6 +7028,11 @@
         cellSize: 96,
       });
 
+      // Pre-build & merge every town building's destruction rubble off-screen so smashing never stalls a frame
+      for (let i = 0; i < W.buildings.length; i++) {
+        ensureBuildingDebris(W.buildings[i]);
+      }
+
       // Safely dispose geometries that are no longer referenced anywhere in the static world or shared kits
       const keepGeos = new Set([pineTrunkGeo, pineCrownGeo, deadTreeGeo, fenceGeo, wingFenceGeo25, wingFenceGeo06, _debrisGeo, _plankGeo]);
       if (KIT) Object.values(KIT).forEach(v => { if (v && v.isBufferGeometry) keepGeos.add(v); });
@@ -6938,6 +7041,55 @@
       _discardedGeos.forEach(g => { if (g && !keepGeos.has(g) && g.dispose) g.dispose(); });
       _discardedGeos.clear();
     }
+
+    W.updatePineCulling = function (pos, forceAll) {
+      if (!W.pineTrunk || !W.pineTop || !W.pineCoords || !W.pineOrigMatrices) return;
+      const n = W.pineCount || 0;
+      const wantR = (!pos || forceAll) ? 9999 : (S.viewDistance === 'near' ? 86 : S.viewDistance === 'far' ? 168 : 118);
+      const px = pos ? pos.x : 0, pz = pos ? pos.z : 0;
+      const d2 = pos ? ((px - W._lastPineCullX) * (px - W._lastPineCullX) + (pz - W._lastPineCullZ) * (pz - W._lastPineCullZ)) : 9e9;
+      if (W._lastPineCullR === wantR && (wantR >= 9000 || d2 < 36.0)) return;
+      W._lastPineCullX = px;
+      W._lastPineCullZ = pz;
+      W._lastPineCullR = wantR;
+      const src = W.pineOrigMatrices;
+      const dstT = W.pineTrunk.instanceMatrix.array;
+      const dstC = W.pineTop.instanceMatrix.array;
+      if (wantR >= 9000) {
+        dstT.set(src);
+        dstC.set(src);
+        W.pineTrunk.count = n;
+        W.pineTop.count = n;
+        W.pineTrunk.visible = n > 0;
+        W.pineTop.visible = n > 0;
+        W.pineTrunk.instanceMatrix.updateRange = { offset: 0, count: n * 16 };
+        W.pineTop.instanceMatrix.updateRange = { offset: 0, count: n * 16 };
+        W.pineTrunk.instanceMatrix.needsUpdate = true;
+        W.pineTop.instanceMatrix.needsUpdate = true;
+        return;
+      }
+      const maxR2 = (wantR + 14) * (wantR + 14);
+      const coords = W.pineCoords;
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = coords[i * 2] - px, dz = coords[i * 2 + 1] - pz;
+        if (dx * dx + dz * dz > maxR2) continue;
+        const sOff = i * 16, dOff = k * 16;
+        dstT.set(src.subarray(sOff, sOff + 16), dOff);
+        dstC.set(src.subarray(sOff, sOff + 16), dOff);
+        k++;
+      }
+      W.pineTrunk.count = k;
+      W.pineTop.count = k;
+      W.pineTrunk.visible = k > 0;
+      W.pineTop.visible = k > 0;
+      if (k > 0) {
+        W.pineTrunk.instanceMatrix.updateRange = { offset: 0, count: k * 16 };
+        W.pineTop.instanceMatrix.updateRange = { offset: 0, count: k * 16 };
+        W.pineTrunk.instanceMatrix.needsUpdate = true;
+        W.pineTop.instanceMatrix.needsUpdate = true;
+      }
+    };
 
     W.placeEvidence(opts.evSeed);
     W._bobbingPickups = W.pickups.filter(p => p.type !== 'rock');
@@ -7023,6 +7175,17 @@
       if (W.rain) rmParent(W.rain.lines);
       if (W.bolts) { for (let bi = 0; bi < W.bolts.length; bi++) rmParent(W.bolts[bi].line); }
       rmParent(W.hemi);
+      if (W.remoteFlashLight) {
+        if (W.remoteFlashLight.dispose) W.remoteFlashLight.dispose();
+        rmParent(W.remoteFlashLight.target);
+        rmParent(W.remoteFlashLight);
+        W.remoteFlashLight = null;
+      }
+      if (W.remoteBurstLight) {
+        if (W.remoteBurstLight.dispose) W.remoteBurstLight.dispose();
+        rmParent(W.remoteBurstLight);
+        W.remoteBurstLight = null;
+      }
       if (W.moonLight) {
         if (W.moonLight.shadow && W.moonLight.shadow.map) { W.moonLight.shadow.map.dispose(); W.moonLight.shadow.map = null; }
         rmParent(W.moonLight.target);

@@ -231,14 +231,11 @@ window.LO = window.LO || {};
     camLens.position.set(0, 0, -0.06);
     camGroup.add(camLens);
 
-    // Teammate 3D SpotLight + Volumetric Flashlight Cone (attached to headPivot so pitch/yaw follow look)
-    const spot = this.spot = new THREE.SpotLight(0xfff1d6, 0, 38, 0.48, 0.5, 1.4);
-    spot.position.set(0.12, 0.16, -0.20);
-    const spotTarget = this.spotTarget = new THREE.Object3D();
-    spotTarget.position.set(0.08, 0.12, -10);
-    headPivot.add(spot);
-    headPivot.add(spotTarget);
-    spot.target = spotTarget;
+    // Volumetric Flashlight Cone + light target node (attached to headPivot so pitch/yaw follow look;
+    // actual WebGL SpotLight/PointLight come from the shared world pool in world.js to prevent shader spikes)
+    const beamTarget = this.beamTarget = new THREE.Object3D();
+    beamTarget.position.set(0.08, 0.12, -10);
+    headPivot.add(beamTarget);
 
     const coneLen = 11.5;
     const coneGeo = this._trackGeo(new THREE.ConeGeometry(2.5, coneLen, 14, 1, true));
@@ -259,10 +256,8 @@ window.LO = window.LO || {};
     cone.visible = false;
     headPivot.add(cone);
 
-    // Camera shutter flash burst light
-    const burst = this.burst = new THREE.PointLight(0xffffff, 0, 20, 1.5);
-    burst.position.set(0, 0.22, -0.30);
-    headPivot.add(burst);
+    this.lightActive = false;
+    this.burstPower = 0;
 
     // Subtle floating nametag
     const tag = makeTagSprite(this.name, this.color);
@@ -325,9 +320,9 @@ window.LO = window.LO || {};
   RemotePlayer.prototype.update = function (dt, camPos) {
     if (this.alive === false) {
       if (this.root) this.root.visible = false;
-      if (this.spot) this.spot.intensity = 0;
       if (this.cone) this.cone.visible = false;
-      if (this.burst) { this.burstPower = 0; this.burst.intensity = 0; }
+      this.lightActive = false;
+      this.burstPower = 0;
       return;
     }
     const k = Math.min(1, 1 - Math.exp(-16 * (dt || 0.016)));
@@ -343,17 +338,14 @@ window.LO = window.LO || {};
     this.root.visible = visible;
 
     const lightOn = this.alive && !this.hidden && !this.firstPersonHidden && this.flashOn;
-    const baseInt = (LO.settings && LO.settings.lighting === 'simple') ? 2.2 : 4.8;
-    this.spot.intensity = lightOn ? baseInt : 0;
+    this.lightActive = lightOn;
     this.cone.visible = visible && lightOn;
     this.headlampLensMat.color.setHex(lightOn ? 0xfff4cf : 0x2a2a2a);
 
     if (this.burstPower > 0.05 && !this.firstPersonHidden) {
       this.burstPower *= Math.exp(-dt * 24);
-      this.burst.intensity = this.burstPower;
     } else {
       this.burstPower = 0;
-      this.burst.intensity = 0;
     }
 
     if (!visible) return;
@@ -419,14 +411,6 @@ window.LO = window.LO || {};
   };
 
   RemotePlayer.prototype.dispose = function () {
-    if (this.spot) {
-      if (this.spot.shadow && this.spot.shadow.map) {
-        this.spot.shadow.map.dispose();
-        this.spot.shadow.map = null;
-      }
-      if (this.spot.dispose) this.spot.dispose();
-    }
-    if (this.burst && this.burst.dispose) this.burst.dispose();
     for (let i = 0; i < this._geos.length; i++) {
       if (this._geos[i] && this._geos[i].dispose) this._geos[i].dispose();
     }
