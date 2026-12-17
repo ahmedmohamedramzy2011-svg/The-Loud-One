@@ -28,6 +28,7 @@ LO.VOICE_DATA = {
   "That's five. Now I need all three generators running so the Cell Tower can send them.": "/assets/aistudio/ElevenLabs_2026-12-12T11_18_27_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_8f2635a8.mp3",
   "Signal boosted! Stay up here on the tower until the evidence finishes sending!": "/assets/aistudio/ElevenLabs_2026-12-12T11_19_06_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_0c079119.mp3",
   "Signal dropped! We have to stay on top of the tower!": "/assets/aistudio/ElevenLabs_2026-12-12T11_19_44_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_8e71cd3f.mp3",
+  "The cell tower... it isn't uploading anymore? I need a dish to boost the signal.": "/assets/aistudio/ElevenLabs_2026-12-17T12_55_37_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_18fcc0e9.mp3",
 
   // Dispatch / Radio (Jerry B.)
   "Hollow Creek caller, we received your photos. Stay where you are. All units, heavy response to Hollow Creek. This is not a drill. I repeat, this is not a drill.": "/assets/aistudio/ElevenLabs_2026-11-24T18_00_04_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_4588a481.mp3",

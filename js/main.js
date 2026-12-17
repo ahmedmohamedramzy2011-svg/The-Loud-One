@@ -96,6 +96,7 @@
     dishHolderId: null,
     uploadProgress: 0,
     uploadDuration: 50,
+    uploadStalled: false,
     uploadBeepCd: 0,
     towerNoiseCd: 0,
     shockPulseCd: 0,
@@ -105,6 +106,7 @@
     ziplineGrace: false,
     ziplineWarnShown: false,
   };
+  let _dishStallSayAt = -999;
   const _projVec = new THREE.Vector3();
   const _mc = {};
   function projectWorldToScreenUV(pos) {
@@ -216,12 +218,16 @@
     showHint(`Satellite Dish dropped — recovered on rooftop${roofTxt}!`, 4800);
     if (Net && Net.isHost && Net.isHost()) broadcastMissionSync({ dishDropped: true });
   }
+  function isUploadStalledForDish() {
+    return !!(mission.phase === 'uploading' && !mission.dishInstalled &&
+      (mission.uploadStalled || mission.uploadProgress >= mission.uploadDuration * 0.5 - 0.001));
+  }
   function syncTowerState() {
     if (!world || !world.cellTower || !world.cellTower.setTerminalState) return;
     if (!V().extendedMission) { world.cellTower.setTerminalState('locked'); return; }
     if (mission.phase === 'evacuate') world.cellTower.setTerminalState('done');
-    else if (mission.phase === 'uploading') world.cellTower.setTerminalState('uploading');
-    else if (mission.dishInstalled && evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) world.cellTower.setTerminalState('ready');
+    else if (mission.phase === 'uploading') world.cellTower.setTerminalState(isUploadStalledForDish() ? 'paused' : 'uploading');
+    else if (evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) world.cellTower.setTerminalState('ready');
     else world.cellTower.setTerminalState('locked');
   }
   function isEntityLockoutActive() {
@@ -309,7 +315,8 @@
       player.maxStamina = 100;
       if (player.stamina > 100) player.stamina = 100;
     }
-    const up = $('upload-panel'); if (up) up.classList.remove('show');
+    const up = $('upload-panel');
+    if (up) { up.classList.remove('show'); up.classList.remove('stalled'); }
     const eb = $('evac-banner'); if (eb) eb.classList.remove('show');
     if (A.setUploadAlarm) A.setUploadAlarm(false);
     if (A.setEvacAlarm) A.setEvacAlarm(false);
@@ -322,6 +329,7 @@
     mission.dishInstalled = false;
     mission.dishHolderId = null;
     mission.uploadProgress = 0;
+    mission.uploadStalled = false;
     mission.uploadBeepCd = 0;
     mission.towerNoiseCd = 0;
     mission.shockPulseCd = 0;
@@ -330,6 +338,7 @@
     mission.berserkT = 0;
     mission.ziplineGrace = false;
     mission.ziplineWarnShown = false;
+    _dishStallSayAt = -999;
     releaseEntityLockout();
     stopMissionAudioAndOverlays();
     if (player) player.hasDish = false;
@@ -355,6 +364,7 @@
       dishInstalled: !!mission.dishInstalled,
       dishHolderId: mission.dishHolderId || null,
       uploadProgress: mission.uploadProgress,
+      uploadStalled: !!mission.uploadStalled,
       evacTimer: mission.evacTimer,
       evacFrozen: !!mission.evacFrozen,
       ziplineGrace: !!mission.ziplineGrace,
@@ -364,6 +374,7 @@
     if (mission.phase !== 'uploading') return;
     mission.phase = 'gather';
     mission.uploadProgress = 0;
+    mission.uploadStalled = false;
     mission.ziplineGrace = false;
     mission.ziplineWarnShown = false;
     releaseEntityLockout();
@@ -375,10 +386,45 @@
     if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync({ aborted: true });
     updateMissionUI();
   }
+  function pauseUploadForDish(fromNet) {
+    if (mission.phase !== 'uploading') return;
+    const already = !!mission.uploadStalled;
+    mission.uploadStalled = true;
+    mission.uploadProgress = Math.min(mission.uploadDuration, mission.uploadDuration * 0.5);
+    releaseEntityLockout();
+    if (A.setUploadAlarm) A.setUploadAlarm(false);
+    if (!already) {
+      if (A.click) A.click(false);
+      _dishStallSayAt = gameTime || 0;
+      A.say && A.say('player', 'The cell tower... it isn\'t uploading anymore? I need a dish to boost the signal.');
+    }
+    syncTowerState();
+    updateMissionUI();
+    if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync({ uploadPausedDish: true });
+  }
+  function resumeUploadAfterDishInstall(fromNet) {
+    if (mission.phase !== 'uploading') return;
+    const wasStalled = !!mission.uploadStalled;
+    mission.uploadStalled = false;
+    mission.uploadBeepCd = 0;
+    mission.towerNoiseCd = 6.0;
+    const ctPos = world && world.cellTower ? world.cellTower.pos : null;
+    if (A.setUploadAlarm) A.setUploadAlarm(true, ctPos);
+    lockOutNonSirenEntities();
+    if (siren && siren.stopChase && (!Net || !Net.isClient())) siren.stopChase();
+    syncTowerState();
+    updateMissionUI();
+    if (wasStalled) {
+      showHint('UPLINK ACTIVE — STAY ATOP THE TOWER! (Zipline safe in final 10s)', 5500);
+      A.say && A.say('player', 'Signal boosted! Stay up here on the tower until the evidence finishes sending!');
+    }
+    if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync({ uploadResumedDish: true });
+  }
   function beginUploadPhase(fromNet) {
     if (!V().extendedMission || mission.phase === 'evacuate') return;
     const already = mission.phase === 'uploading';
     mission.phase = 'uploading';
+    mission.uploadStalled = false;
     mission.uploadBeepCd = 0;
     mission.towerNoiseCd = 6.0;
     if (!already) {
@@ -392,8 +438,12 @@
     if (!already) {
       // Stop Siren Head chase on start so it converges via acoustic search around tower
       if (siren && siren.stopChase && (!Net || !Net.isClient())) siren.stopChase();
-      showHint('UPLINK ACTIVE — STAY ATOP THE TOWER! (Zipline safe in final 10s)', 5500);
-      A.say('player', 'Signal boosted! Stay up here on the tower until the evidence finishes sending!');
+      if (mission.dishInstalled) {
+        showHint('UPLINK ACTIVE — STAY ATOP THE TOWER! (Zipline safe in final 10s)', 5500);
+        A.say('player', 'Signal boosted! Stay up here on the tower until the evidence finishes sending!');
+      } else {
+        showHint('UPLINK ACTIVE — STAY ATOP THE TOWER!', 5000);
+      }
     }
     if (!fromNet && (!Net || !Net.isClient())) {
       if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
@@ -403,6 +453,7 @@
     if (!V().extendedMission) return;
     const already = mission.phase === 'evacuate';
     mission.phase = 'evacuate';
+    mission.uploadStalled = false;
     mission.uploadProgress = mission.uploadDuration;
     if (!already) mission.evacTimer = 30;
     if (A.setUploadAlarm) A.setUploadAlarm(false);
@@ -447,7 +498,6 @@
   }
   function applyMissionSync(m) {
     if (!m || !V().extendedMission) return;
-    const wasInstalled = mission.dishInstalled;
     if (m.fuelMask !== undefined) applyFuelMask(m.fuelMask);
     if (m.gensMask !== undefined) applyGensMask(m.gensMask);
     if (m.dishTaken !== undefined) applyDishTaken(m.dishTaken, m.dishHolderId || null);
@@ -455,9 +505,6 @@
     if (m.dishDropped && (!Net || !Net.isHost || !Net.isHost())) {
       const roofTxt = (world && world.satelliteDish && world.satelliteDish.roofLabel) ? ` (${world.satelliteDish.roofLabel})` : '';
       showHint(`Satellite Dish dropped — recovered on rooftop${roofTxt}!`, 4800);
-    }
-    if (!wasInstalled && mission.dishInstalled && (!Net || !Net.isHost || !Net.isHost())) {
-      showHint('Satellite Dish installed atop the Cell Tower!', 4000);
     }
     if (typeof m.uploadProgress === 'number') mission.uploadProgress = m.uploadProgress;
     if (typeof m.evacTimer === 'number') mission.evacTimer = m.evacTimer;
@@ -474,6 +521,7 @@
       }
       mission.phase = m.phase;
       if (mission.phase === 'gather') {
+        mission.uploadStalled = false;
         mission.ziplineGrace = false;
         mission.ziplineWarnShown = false;
         releaseEntityLockout();
@@ -482,6 +530,17 @@
         if (world && world.setStreetlightBlackout) world.setStreetlightBlackout('normal');
         if (siren && siren.setBerserk) siren.setBerserk(false);
       }
+    }
+    if (mission.phase === 'uploading') {
+      if (m.uploadPausedDish || (m.uploadStalled && !mission.uploadStalled)) {
+        pauseUploadForDish(true);
+      } else if (m.uploadResumedDish || (m.uploadStalled === false && mission.uploadStalled && mission.dishInstalled)) {
+        resumeUploadAfterDishInstall(true);
+      } else if (m.uploadStalled !== undefined) {
+        mission.uploadStalled = !!m.uploadStalled;
+      }
+    } else {
+      mission.uploadStalled = false;
     }
     syncTowerState();
     updateMissionUI();
@@ -565,9 +624,14 @@
     if (_mc.ext !== true) _mc.ext = true;
     const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
     const showUp = mission.phase === 'uploading';
-    if (showUp !== _mc.showUp) {
+    const stalled = showUp && isUploadStalledForDish();
+    if (showUp !== _mc.showUp || stalled !== _mc.stalled) {
       _mc.showUp = showUp;
-      if (up) up.classList.toggle('show', showUp);
+      _mc.stalled = stalled;
+      if (up) {
+        up.classList.toggle('show', showUp);
+        up.classList.toggle('stalled', stalled);
+      }
     }
     if (showUp && up) {
       if (pct !== _mc.upPct) {
@@ -577,14 +641,17 @@
       }
       const secLeft = Math.max(0, Math.ceil(mission.uploadDuration - mission.uploadProgress));
       const zipSafe = secLeft <= 10;
-      if (secLeft !== _mc.secLeft || zipSafe !== _mc.zipSafe) {
+      if (secLeft !== _mc.secLeft || zipSafe !== _mc.zipSafe || stalled !== _mc.uSubStalled) {
         _mc.secLeft = secLeft;
         _mc.zipSafe = zipSafe;
+        _mc.uSubStalled = stalled;
         const uSub = hudEl('uploadSub', () => $('upload-sub'));
         if (uSub) {
-          uSub.textContent = zipSafe
-            ? `FINALIZING (${secLeft}s) — SAFE TO ZIPLINE DOWN NOW!`
-            : `TRANSMITTING EVIDENCE — STAY ATOP TOWER (${secLeft}s)`;
+          uSub.textContent = stalled
+            ? 'PAUSED AT 50% — SATELLITE DISH REQUIRED TO BOOST SIGNAL'
+            : zipSafe
+              ? `FINALIZING (${secLeft}s) — SAFE TO ZIPLINE DOWN NOW!`
+              : `TRANSMITTING EVIDENCE — STAY ATOP TOWER (${secLeft}s)`;
         }
       }
     }
@@ -619,6 +686,17 @@
     LO.entityLockout = isEntityLockoutActive();
     if (A.setGeneratorHum) A.setGeneratorHum(world.generators, player ? player.pos : null);
     if (mission.phase === 'uploading') {
+      if (mission.uploadStalled && mission.dishInstalled) {
+        resumeUploadAfterDishInstall(false);
+      }
+      if (isUploadStalledForDish()) {
+        if (!mission.uploadStalled) {
+          if (!Net || !Net.isClient()) pauseUploadForDish(false);
+        }
+        LO.entityLockout = false;
+        updateMissionUI();
+        return;
+      }
       const remaining = Math.max(0, mission.uploadDuration - mission.uploadProgress);
       if (remaining <= 10.0 && !mission.ziplineWarnShown) {
         mission.ziplineWarnShown = true;
@@ -640,7 +718,12 @@
           abortUploadPhase(false);
           return;
         }
-        mission.uploadProgress = Math.min(mission.uploadDuration, mission.uploadProgress + dt);
+        const maxProg = mission.dishInstalled ? mission.uploadDuration : mission.uploadDuration * 0.5;
+        mission.uploadProgress = Math.min(maxProg, mission.uploadProgress + dt);
+        if (!mission.dishInstalled && mission.uploadProgress >= maxProg - 0.0005) {
+          pauseUploadForDish(false);
+          return;
+        }
       }
       mission.uploadBeepCd -= dt;
       if (mission.uploadBeepCd <= 0) {
@@ -654,7 +737,7 @@
           siren.hearNoise(world.cellTower.pos, 115);
         }
       }
-      if ((!Net || !Net.isClient()) && mission.uploadProgress >= mission.uploadDuration) {
+      if ((!Net || !Net.isClient()) && mission.dishInstalled && mission.uploadProgress >= mission.uploadDuration) {
         beginEvacuatePhase(false);
       }
     } else if (mission.phase === 'evacuate') {
@@ -2348,8 +2431,6 @@
       if (can.mesh) can.mesh.visible = false;
       player.fuelCans = Math.min(3, (player.fuelCans || 0) + 1);
       A.fuelPickup && A.fuelPickup();
-      const gc = gensCount();
-      showHint(`Fuel Can (${player.fuelCans}/3 carried) · Generators: ${gc}/3 online`, 3800);
       if (Net && Net.isClient()) Net.sendToHost({ type: 'fuel_pickup', idx: can.idx });
       else if (Net && Net.isHost()) broadcastMissionSync();
       updateMissionUI();
@@ -2360,13 +2441,6 @@
       applyDishTaken(true, myId);
       player.hasDish = true;
       A.pickup && A.pickup();
-      const gc = gensCount();
-      const needParts = [];
-      if (gc < 3) needParts.push(`${3 - gc} Generator${3 - gc > 1 ? 's' : ''}`);
-      if (evidenceCount < EVIDENCE_NEEDED) needParts.push(`${EVIDENCE_NEEDED - evidenceCount} Evidence`);
-      showHint(needParts.length
-        ? `Satellite Dish picked up! Mount it atop the Cell Tower (still need ${needParts.join(' & ')}).`
-        : 'Satellite Dish picked up! Carry it up the Cell Tower to install & transmit!', 4800);
       if (Net && Net.isClient()) Net.sendToHost({ type: 'dish_pickup' });
       else if (Net && Net.isHost()) broadcastMissionSync();
       updateMissionUI();
@@ -2374,8 +2448,7 @@
     player.onGeneratorRestore = gen => {
       if (!V().extendedMission || !gen || gen.active) return;
       if ((player.fuelCans || 0) <= 0) {
-        const gcNow = gensCount();
-        showHint(`Generator offline (${gcNow}/3) — Need a Red Fuel Can first!`, 3600);
+        showHint('Generator needs fuel.', 2800);
         A.click && A.click(false);
         return;
       }
@@ -2391,19 +2464,8 @@
         if (Net && Net.isHost()) broadcastMissionSync();
       }
       const gc = gensCount();
-      if (gc >= 3) {
-        if (!mission.dishInstalled) {
-          showHint(player.hasDish
-            ? 'All 3/3 Generators online! Bring the Satellite Dish up the Cell Tower!'
-            : 'All 3/3 Generators online! Find the missing Satellite Dish on a town roof.', 5000);
-        } else if (evidenceCount >= EVIDENCE_NEEDED) {
-          showHint('3/3 Generators, Dish & 5/5 Evidence Ready! Climb the Cell Tower to transmit!', 5200);
-          A.say('player', 'Got all five and power is up. Up the Cell Tower—now.');
-        } else {
-          showHint(`3/3 Generators Online! Photograph ${EVIDENCE_NEEDED - evidenceCount} more Evidence.`, 4800);
-        }
-      } else {
-        showHint(`Generator ${gen.idx + 1} online (${gc}/3 powered) — ${3 - gc} left!`, 4200);
+      if (gc >= 3 && evidenceCount >= EVIDENCE_NEEDED) {
+        A.say('player', 'Got all five and power is up. Up the Cell Tower—now.');
       }
       syncTowerState();
       updateMissionUI();
@@ -2412,12 +2474,15 @@
       if (!V().extendedMission) return '[E] Cell Tower Console';
       if (mission.phase === 'evacuate') return 'TRANSMITTED — REACH THE WHITE CAR AT THE SOUTH GATE!';
       if (mission.phase === 'uploading') {
+        if (isUploadStalledForDish()) {
+          if (player && player.hasDish) return '<kbd>E</kbd>Install Satellite Dish &amp; Resume Uplink (50%)';
+          return 'UPLINK PAUSED AT 50% — SATELLITE DISH REQUIRED';
+        }
         const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
         return `TRANSMITTING EVIDENCE... ${pct}%`;
       }
-      if (!mission.dishInstalled) {
-        if (player && player.hasDish) return '<kbd>E</kbd>Install Satellite Dish';
-        return 'UPLINK LOCKED — Satellite Dish Missing (Check Roofs) · [E] Inspect';
+      if (player && player.hasDish && !mission.dishInstalled) {
+        return '<kbd>E</kbd>Install Satellite Dish';
       }
       const gc = gensCount();
       if (gc < 3 || evidenceCount < EVIDENCE_NEEDED) {
@@ -2427,6 +2492,7 @@
     };
     player.getZiplinePrompt = () => {
       if (V().extendedMission && mission.phase === 'uploading') {
+        if (isUploadStalledForDish()) return '<kbd>E</kbd>Ride Zipline Down (Uplink paused at 50%)';
         const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
         if (rem <= 10.05) return '<kbd>E</kbd>Ride Zipline Down (SAFE — Last 10s)';
         return '<kbd>E</kbd>Ride Zipline Down (ABORTS Uplink until 10s left!)';
@@ -2434,7 +2500,7 @@
       return '<kbd>E</kbd>Ride Zipline Down (Silent)';
     };
     player.onZiplineMount = () => {
-      if (!V().extendedMission || mission.phase !== 'uploading') return;
+      if (!V().extendedMission || mission.phase !== 'uploading' || isUploadStalledForDish()) return;
       const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
       if (rem <= 10.05) {
         if (!mission.ziplineGrace) {
@@ -2445,32 +2511,36 @@
       }
     };
     player.onTowerUpload = ct => {
-      if (!V().extendedMission || mission.phase !== 'gather') return;
-      const gc = gensCount();
-      if (!mission.dishInstalled) {
-        if (player && player.hasDish) {
-          applyDishInstalled(true);
-          A.pickup && A.pickup();
-          if (Net && Net.isClient()) Net.sendToHost({ type: 'dish_install' });
-          else if (Net && Net.isHost()) broadcastMissionSync();
-          syncTowerState();
-          updateMissionUI();
-          if (gc >= 3 && evidenceCount >= EVIDENCE_NEEDED) {
-            showHint('Satellite Dish installed! Press [E] to boost signal & transmit evidence!', 4800);
+      if (!V().extendedMission || mission.phase === 'evacuate') return;
+      if (mission.phase === 'uploading') {
+        if (isUploadStalledForDish()) {
+          if (player && player.hasDish) {
+            applyDishInstalled(true);
+            A.pickup && A.pickup();
+            if (Net && Net.isClient()) Net.sendToHost({ type: 'dish_install' });
+            else resumeUploadAfterDishInstall(false);
           } else {
-            const needParts = [];
-            if (evidenceCount < EVIDENCE_NEEDED) needParts.push(`${EVIDENCE_NEEDED - evidenceCount} Evidence`);
-            if (gc < 3) needParts.push(`${3 - gc} Generator${3 - gc > 1 ? 's' : ''}`);
-            showHint(`Satellite Dish installed! Still need ${needParts.join(' & ')}.`, 4600);
+            A.click && A.click(false);
+            const now = gameTime || 0;
+            if (now - _dishStallSayAt >= 7) {
+              _dishStallSayAt = now;
+              A.say && A.say('player', 'The cell tower... it isn\'t uploading anymore? I need a dish to boost the signal.');
+            }
           }
-          return;
         }
-        showHint(`Uplink Locked — Satellite Dish missing! Search a town roof (${evidenceCount}/${EVIDENCE_NEEDED} Evidence, ${gc}/3 Generators).`, 4600);
-        A.click && A.click(false);
+        return;
+      }
+      const gc = gensCount();
+      if (player && player.hasDish && !mission.dishInstalled) {
+        applyDishInstalled(true);
+        A.pickup && A.pickup();
+        if (Net && Net.isClient()) Net.sendToHost({ type: 'dish_install' });
+        else if (Net && Net.isHost()) broadcastMissionSync();
+        syncTowerState();
+        updateMissionUI();
         return;
       }
       if (gc < 3 || evidenceCount < EVIDENCE_NEEDED) {
-        showHint(`Uplink Locked — Dish Installed · ${evidenceCount}/${EVIDENCE_NEEDED} Evidence · ${gc}/3 Generators`, 4000);
         A.click && A.click(false);
         return;
       }
@@ -4958,20 +5028,9 @@
       syncTowerState();
       updateMissionUI();
       const gc = gensCount();
-      if (gc >= 3 && mission.dishInstalled) {
-        const siteName = (world && world.cellTower && world.cellTower.siteLabel) ? world.cellTower.siteLabel : '';
-        showHint(`5/5 Evidence, 3/3 Generators & Dish Ready! Climb the ${siteName ? siteName + ' ' : ''}Cell Tower to transmit!`, 5500);
+      if (gc >= 3) {
         A.say('player', 'Got all five and power is up. Up the Cell Tower—now.');
-      } else if (gc >= 3 && !mission.dishInstalled) {
-        showHint(player && player.hasDish
-          ? '5/5 Evidence & 3/3 Generators Ready! Bring the Satellite Dish up the Cell Tower!'
-          : '5/5 Evidence & 3/3 Generators done! Find the missing Satellite Dish on a town roof!', 5500);
       } else {
-        if (!mission.dishInstalled) {
-          showHint(`5/5 Evidence photographed! Power ${3 - gc} Generator(s) & ${player && player.hasDish ? 'mount the Satellite Dish on the Cell Tower' : 'find the Satellite Dish on a town roof'}.`, 5500);
-        } else {
-          showHint(`5/5 Evidence & Dish ready! Power ${3 - gc} more Generator(s) before climbing the Cell Tower.`, 5500);
-        }
         A.say('player', 'That\'s five. Now I need all three generators running so the Cell Tower can send them.');
       }
       return;
@@ -6842,6 +6901,7 @@
         dishInstalled: !!mission.dishInstalled,
         dishHolderId: mission.dishHolderId || null,
         uploadProgress: mission.uploadProgress,
+        uploadStalled: !!mission.uploadStalled,
         evacTimer: mission.evacTimer,
         evacFrozen: !!mission.evacFrozen,
       } : null,
@@ -8315,6 +8375,7 @@
           dishInstalled: !!mission.dishInstalled,
           dishHolderId: mission.dishHolderId || null,
           uploadProgress: mission.uploadProgress,
+          uploadStalled: !!mission.uploadStalled,
           evacTimer: mission.evacTimer,
           evacFrozen: !!mission.evacFrozen,
         } : null,
@@ -8807,9 +8868,13 @@
           if (!Net.isHost() || !world || !world.cellTower) return;
           if (!mission.dishInstalled) {
             applyDishInstalled(true);
-            syncTowerState();
-            updateMissionUI();
-            broadcastMissionSync();
+            if (mission.phase === 'uploading' && mission.uploadStalled) {
+              resumeUploadAfterDishInstall(false);
+            } else {
+              syncTowerState();
+              updateMissionUI();
+              broadcastMissionSync();
+            }
           }
         } else if (msg.type === 'gen_start') {
           if (!Net.isHost() || !world || !Array.isArray(world.generators)) return;
@@ -8824,7 +8889,7 @@
             broadcastMissionSync();
           }
         } else if (msg.type === 'tower_upload') {
-          if (Net.isHost() && V().extendedMission && mission.phase === 'gather' && mission.dishInstalled && evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) {
+          if (Net.isHost() && V().extendedMission && mission.phase === 'gather' && evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) {
             beginUploadPhase(false);
           }
         } else if (msg.type === 'tower_zipline') {
@@ -9300,10 +9365,14 @@ function boot() {
       installDish() {
         if (!world) return false;
         applyDishInstalled(true);
-        syncTowerState();
-        updateMissionUI();
         A.pickup && A.pickup();
-        if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
+        if (mission.phase === 'uploading' && mission.uploadStalled) {
+          resumeUploadAfterDishInstall(false);
+        } else {
+          syncTowerState();
+          updateMissionUI();
+          if (Net && Net.isHost && Net.isHost()) broadcastMissionSync();
+        }
         return true;
       },
       giveFuelCan(n) {
@@ -9339,8 +9408,8 @@ function boot() {
       },
       startTowerUpload(completeNow) {
         if (!world) return false;
-        if (!mission.dishInstalled) applyDishInstalled(true);
         if (completeNow) {
+          if (!mission.dishInstalled) applyDishInstalled(true);
           mission.uploadProgress = mission.uploadDuration;
           beginEvacuatePhase(false);
         } else {

@@ -4147,6 +4147,11 @@
                 ledMat.color.setHex(0x4be3ff);
                 consoleGlow.material.color.setHex(0x4be3ff);
                 consoleGlow.material.opacity = 0.85;
+              } else if (st === 'paused') {
+                scrMat.color.setHex(0x6e4710);
+                ledMat.color.setHex(0xffb833);
+                consoleGlow.material.color.setHex(0xffb833);
+                consoleGlow.material.opacity = 0.72;
               } else if (st === 'done') {
                 scrMat.color.setHex(0x3aff9c);
                 ledMat.color.setHex(0xffffff);
