@@ -1632,6 +1632,66 @@ body.touch #admin-footer-btn { touch-action: manipulation; }
   .adm-grid { grid-template-columns: 1fr; }
 }
 
+#admin-blind-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  background: radial-gradient(circle at center, rgba(2, 2, 4, 0.985) 0%, #000 72%);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+#admin-blind-overlay.show {
+  display: block;
+  opacity: 1;
+}
+
+.adm-target-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.adm-target-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-family: var(--font-body);
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  border: 1px solid rgba(232, 226, 212, 0.2);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink);
+  transition: all 0.12s;
+}
+.adm-target-chip:hover {
+  border-color: rgba(232, 226, 212, 0.5);
+  background: rgba(255, 255, 255, 0.08);
+}
+.adm-target-chip.active {
+  border-color: var(--red);
+  background: rgba(209, 26, 26, 0.24);
+  color: #fff;
+  box-shadow: 0 0 12px rgba(209, 26, 26, 0.28);
+}
+.adm-target-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.adm-subsect-lbl {
+  font-family: var(--font-title);
+  font-size: 11px;
+  letter-spacing: 2px;
+  color: rgba(232, 226, 212, 0.65);
+  margin: 8px 0 5px;
+}
+
 #admin-alert-banner {
   display: none;
   position: fixed;

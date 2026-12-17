@@ -209,9 +209,12 @@ window.LO = window.LO || {};
     const g = new THREE.Group();
     g.visible = false;
 
+    const trueGroup = new THREE.Group();
+    g.add(trueGroup);
+
     // Floating body pivot so the legless figure hovers slightly above ground (~0.48m clearance)
     const body = new THREE.Group();
-    g.add(body);
+    trueGroup.add(body);
 
     const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.30, 0.92, 8), this.mats.mimicCoat);
     coat.position.y = 1.06;
@@ -280,9 +283,183 @@ window.LO = window.LO || {};
       arms.push(arm);
     });
 
+    // Reusable Co-op investigator disguise rig (rotated PI so RemotePlayer -Z front matches Mimic +Z front)
+    const disguiseGroup = new THREE.Group();
+    disguiseGroup.visible = false;
+    disguiseGroup.rotation.y = Math.PI;
+    g.add(disguiseGroup);
+
+    const simple = LO.settings && LO.settings.lighting === 'simple';
+    const RM = (o) => simple
+      ? new THREE.MeshLambertMaterial(o)
+      : new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.82, metalness: 0.05 }, o));
+    const dJacketMat = RM({ color: 0x365270 });
+    const dTrimMat = RM({ color: 0x1b1d21 });
+    const dPantsMat = RM({ color: 0x202328 });
+    const dSkinMat = RM({ color: 0xc2ab93 });
+    const dPackMat = RM({ color: 0x2a2722 });
+    const dMetalMat = RM({ color: 0x484d54, metalness: 0.55, roughness: 0.45 });
+    const dBadgeMat = new THREE.MeshBasicMaterial({ color: 0x4a78a8 });
+    const dLensMat = new THREE.MeshBasicMaterial({ color: 0x2a2a2a });
+
+    const dHip = new THREE.Group();
+    dHip.position.set(0, 0.88, 0);
+    disguiseGroup.add(dHip);
+
+    const dPelvis = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.24), dPantsMat);
+    dPelvis.position.y = 0.02;
+    dHip.add(dPelvis);
+
+    const dThighG = new THREE.BoxGeometry(0.16, 0.42, 0.17);
+    const dShinG = new THREE.BoxGeometry(0.13, 0.40, 0.14);
+    const dBootG = new THREE.BoxGeometry(0.14, 0.10, 0.23);
+    [-1, 1].forEach(side => {
+      const thigh = new THREE.Group();
+      thigh.position.set(side * 0.125, -0.02, 0);
+      dHip.add(thigh);
+      const tMesh = new THREE.Mesh(dThighG, dPantsMat);
+      tMesh.position.y = -0.20;
+      thigh.add(tMesh);
+
+      const knee = new THREE.Group();
+      knee.position.y = -0.41;
+      thigh.add(knee);
+      const sMesh = new THREE.Mesh(dShinG, dPantsMat);
+      sMesh.position.y = -0.19;
+      knee.add(sMesh);
+
+      const bMesh = new THREE.Mesh(dBootG, dTrimMat);
+      bMesh.position.set(0, -0.40, -0.04);
+      knee.add(bMesh);
+    });
+
+    const dTorso = new THREE.Group();
+    dTorso.position.y = 0.10;
+    dHip.add(dTorso);
+
+    const dChest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.56, 0.26), dJacketMat);
+    dChest.position.y = 0.28;
+    dTorso.add(dChest);
+
+    const dCollar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.08, 0.22), dTrimMat);
+    dCollar.position.set(0, 0.57, 0);
+    dTorso.add(dCollar);
+
+    const dBadge = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.06, 0.27), dBadgeMat);
+    dBadge.position.set(0, 0.47, 0);
+    dTorso.add(dBadge);
+
+    const dPack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.40, 0.15), dPackMat);
+    dPack.position.set(0, 0.30, 0.18);
+    dTorso.add(dPack);
+
+    const dHeadPivot = new THREE.Group();
+    dHeadPivot.position.set(0, 0.62, 0);
+    dTorso.add(dHeadPivot);
+
+    const dHeadMesh = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.27, 0.25), dSkinMat);
+    dHeadMesh.position.y = 0.14;
+    dHeadPivot.add(dHeadMesh);
+
+    const dCap = new THREE.Mesh(new THREE.BoxGeometry(0.265, 0.11, 0.265), dTrimMat);
+    dCap.position.y = 0.24;
+    dHeadPivot.add(dCap);
+
+    const dStrap = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.04, 0.27), dPackMat);
+    dStrap.position.y = 0.21;
+    dHeadPivot.add(dStrap);
+
+    const dLampHousing = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.055, 0.05), dMetalMat);
+    dLampHousing.position.set(0, 0.21, -0.14);
+    dHeadPivot.add(dLampHousing);
+
+    const dLens = new THREE.Mesh(new THREE.CircleGeometry(0.022, 8), dLensMat);
+    dLens.position.set(0, 0.21, -0.168);
+    dLens.rotation.y = Math.PI;
+    dHeadPivot.add(dLens);
+
+    const dConeLen = 11.5;
+    const dConeGeo = new THREE.ConeGeometry(2.5, dConeLen, 14, 1, true);
+    dConeGeo.translate(0, -dConeLen * 0.5, 0);
+    dConeGeo.rotateX(Math.PI / 2);
+    const dConeMat = new THREE.MeshBasicMaterial({
+      color: 0xffe8be,
+      transparent: true,
+      opacity: 0.085,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: true,
+    });
+    const dCone = new THREE.Mesh(dConeGeo, dConeMat);
+    dCone.position.set(0.12, 0.16, -0.22);
+    dCone.visible = false;
+    dHeadPivot.add(dCone);
+
+    const dArmG = new THREE.BoxGeometry(0.12, 0.48, 0.12);
+    const dArmL = new THREE.Group();
+    dArmL.position.set(-0.30, 0.50, 0);
+    dTorso.add(dArmL);
+    const dArmLMesh = new THREE.Mesh(dArmG, dJacketMat);
+    dArmLMesh.position.y = -0.21;
+    dArmL.add(dArmLMesh);
+
+    const dArmR = new THREE.Group();
+    dArmR.position.set(0.30, 0.50, 0);
+    dTorso.add(dArmR);
+    const dArmRMesh = new THREE.Mesh(dArmG, dJacketMat);
+    dArmRMesh.position.y = -0.21;
+    dArmR.add(dArmRMesh);
+
+    const dTorchGroup = new THREE.Group();
+    dTorchGroup.position.set(0, -0.44, -0.10);
+    dArmR.add(dTorchGroup);
+    const dTorchBodyG = new THREE.CylinderGeometry(0.032, 0.026, 0.22, 8);
+    dTorchBodyG.rotateX(Math.PI / 2);
+    dTorchGroup.add(new THREE.Mesh(dTorchBodyG, dMetalMat));
+
+    const dTagCanvas = (typeof document !== 'undefined' && document.createElement) ? document.createElement('canvas') : null;
+    if (dTagCanvas) {
+      dTagCanvas.width = 256;
+      dTagCanvas.height = 64;
+    }
+    const dTagCtx = dTagCanvas && dTagCanvas.getContext ? dTagCanvas.getContext('2d') : null;
+    const dTagTex = dTagCanvas ? new THREE.CanvasTexture(dTagCanvas) : null;
+    if (dTagTex && THREE.sRGBEncoding !== undefined) dTagTex.encoding = THREE.sRGBEncoding;
+    const dTagMat = new THREE.SpriteMaterial({
+      map: dTagTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.9,
+    });
+    const dTagSprite = new THREE.Sprite(dTagMat);
+    dTagSprite.scale.set(1.35, 0.34, 1);
+    dTagSprite.position.set(0, 2.02, 0);
+    disguiseGroup.add(dTagSprite);
+
     this.root.add(g);
     this.mimic = {
       group: g,
+      trueGroup,
+      disguiseGroup,
+      disguiseTorso: dTorso,
+      disguiseHeadPivot: dHeadPivot,
+      disguiseArmL: dArmL,
+      disguiseArmR: dArmR,
+      disguiseJacketMat: dJacketMat,
+      disguiseBadgeMat: dBadgeMat,
+      disguiseLensMat: dLensMat,
+      disguiseCone: dCone,
+      disguiseTagSprite: dTagSprite,
+      disguiseTagCanvas: dTagCanvas,
+      disguiseTagCtx: dTagCtx,
+      disguiseTagTex: dTagTex,
+      disguised: false,
+      disguisePlayerId: null,
+      disguiseName: '',
+      disguiseColor: '',
+      disguiseJacketHex: 0x365270,
+      disguiseFlashOn: false,
       body,
       head,
       arms,
@@ -300,6 +477,94 @@ window.LO = window.LO || {};
       flickerDisrupt: 0,
       lastDecoyText: '',
     };
+  };
+
+  EntitiesV285.prototype._setMimicDisguise = function (target) {
+    const m = this.mimic;
+    if (!m) return false;
+    if (!target) {
+      m.disguised = false;
+      m.disguisePlayerId = null;
+      m.disguiseName = '';
+      m.disguiseFlashOn = false;
+      if (m.trueGroup) m.trueGroup.visible = true;
+      if (m.disguiseGroup) {
+        m.disguiseGroup.visible = false;
+        m.disguiseGroup.position.set(0, 0, 0);
+      }
+      if (m.disguiseCone) m.disguiseCone.visible = false;
+      if (m.disguiseLensMat && m.disguiseLensMat.color) m.disguiseLensMat.color.setHex(0x2a2a2a);
+      return false;
+    }
+
+    const nextName = String(target.name || 'INVESTIGATOR');
+    const nextColor = target.color || '#4a78a8';
+    const nextJacketHex = target.jacketHex !== undefined ? target.jacketHex : 0x365270;
+    const nextFlash = !!target.flashOn;
+
+    m.disguised = true;
+    m.disguisePlayerId = target.id !== undefined ? target.id : null;
+    if (m.disguiseName !== nextName || m.disguiseColor !== nextColor) {
+      m.disguiseName = nextName;
+      m.disguiseColor = nextColor;
+      const g2 = m.disguiseTagCtx;
+      if (g2) {
+        g2.clearRect(0, 0, 256, 64);
+        g2.fillStyle = 'rgba(8, 8, 10, 0.72)';
+        g2.fillRect(18, 14, 220, 36);
+        g2.strokeStyle = nextColor;
+        g2.lineWidth = 3;
+        g2.strokeRect(18, 14, 220, 36);
+        g2.fillStyle = nextColor;
+        g2.fillRect(24, 20, 8, 24);
+        g2.fillStyle = '#e8e2d4';
+        g2.font = 'bold 21px "Courier New", monospace';
+        g2.textAlign = 'center';
+        g2.textBaseline = 'middle';
+        g2.fillText(nextName.slice(0, 14), 134, 33);
+        if (m.disguiseTagTex) m.disguiseTagTex.needsUpdate = true;
+      }
+      if (m.disguiseBadgeMat && m.disguiseBadgeMat.color) {
+        m.disguiseBadgeMat.color.set(nextColor);
+      }
+    }
+    if (m.disguiseJacketHex !== nextJacketHex) {
+      m.disguiseJacketHex = nextJacketHex;
+      if (m.disguiseJacketMat && m.disguiseJacketMat.color) {
+        m.disguiseJacketMat.color.setHex(nextJacketHex);
+      }
+    }
+    m.disguiseFlashOn = nextFlash;
+    if (m.disguiseLensMat && m.disguiseLensMat.color) {
+      m.disguiseLensMat.color.setHex(nextFlash ? 0xfff4cf : 0x2a2a2a);
+    }
+    if (m.disguiseCone) m.disguiseCone.visible = nextFlash;
+    if (m.trueGroup) m.trueGroup.visible = false;
+    if (m.disguiseGroup) m.disguiseGroup.visible = true;
+    return true;
+  };
+
+  EntitiesV285.prototype._pickMimicDisguise = function (ctx, preferCurrent) {
+    const m = this.mimic;
+    if (!m) return false;
+    const targets = (ctx && ctx.isCoop && Array.isArray(ctx.coopTargets) && ctx.coopTargets.length > 0)
+      ? ctx.coopTargets
+      : null;
+    if (!targets) {
+      this._setMimicDisguise(null);
+      return false;
+    }
+    if (preferCurrent && m.disguised && m.disguisePlayerId !== null) {
+      for (let i = 0; i < targets.length; i++) {
+        if (targets[i] && targets[i].id === m.disguisePlayerId) {
+          this._setMimicDisguise(targets[i]);
+          return true;
+        }
+      }
+    }
+    const chosen = targets[(this._rand() * targets.length) | 0];
+    this._setMimicDisguise(chosen || null);
+    return !!chosen;
   };
 
   // ============================================================
@@ -843,6 +1108,7 @@ window.LO = window.LO || {};
       m.flickerDisrupt = 0;
       m.lastDecoyText = '';
       if (m.body) { m.body.position.set(0, 0, 0); m.body.rotation.set(0, 0, 0); }
+      this._setMimicDisguise(null);
       m.group.visible = false;
     }
     this._releaseAmbush('trailhound', false);
@@ -905,6 +1171,7 @@ window.LO = window.LO || {};
       target = h;
     } else if (cause === 'mimic' && this.mimic) {
       const m = this.mimic;
+      this._setMimicDisguise(null);
       m.group.visible = true;
       if (m.body) { m.body.position.set(0, 0.04, 0); m.body.rotation.set(0.06, 0, 0); }
       m.pos.set(camX + dx * 1.9, baseY, camZ + dz * 1.9);
@@ -1040,6 +1307,12 @@ window.LO = window.LO || {};
   EntitiesV285.prototype.endJumpscare = function (camera) {
     const j = this._jumpscare;
     if (!j) return;
+    if (j.cause === 'mimic' && this.mimic && this.mimic.state === 'cooldown' && this.mimic.group) {
+      this._setMimicDisguise(null);
+      this.mimic.group.visible = false;
+    } else if (j.cause === 'trailhound' && this.hound && this.hound.state === 'cooldown' && this.hound.group) {
+      this.hound.group.visible = false;
+    }
     if (camera && typeof j.startFov === 'number' && typeof camera.fov === 'number' && typeof camera.updateProjectionMatrix === 'function') {
       if (Math.abs(camera.fov - j.startFov) > 0.05) {
         camera.fov = j.startFov;
@@ -1057,8 +1330,12 @@ window.LO = window.LO || {};
     if (this.mimic && this.mimic.group) {
       if (on) {
         this.mimic.group.visible = true;
-      } else if (this.mimic.state === 'cooldown') {
-        this.mimic.group.visible = false;
+        if (this.mimic.trueGroup) this.mimic.trueGroup.visible = true;
+        if (this.mimic.disguiseGroup) this.mimic.disguiseGroup.visible = true;
+      } else {
+        if (this.mimic.trueGroup) this.mimic.trueGroup.visible = !this.mimic.disguised;
+        if (this.mimic.disguiseGroup) this.mimic.disguiseGroup.visible = !!this.mimic.disguised;
+        if (this.mimic.state === 'cooldown') this.mimic.group.visible = false;
       }
     }
     (this.timbers || []).forEach(t => {
@@ -1098,6 +1375,7 @@ window.LO = window.LO || {};
       m.flickerCount = 0;
       m.flickerDisrupt = 0;
       m.group.visible = false;
+      this._setMimicDisguise(null);
       this._releaseAmbush('mimic', true);
       this.onInvestigate && this.onInvestigate('mimic');
       return true;
@@ -1145,6 +1423,7 @@ window.LO = window.LO || {};
       m.flickerCount = 0;
       m.flickerTarget = 6;
       m.flickerDisrupt = 0;
+      this._pickMimicDisguise(ctx, false);
       m.group.visible = true;
       this._claimAmbush('mimic');
       this.onDiscover && this.onDiscover('mimic');
@@ -1158,6 +1437,7 @@ window.LO = window.LO || {};
     m.windowLeft = 16;
     m.decoyCd = 0.4;
     m.reveal = 0;
+    this._pickMimicDisguise(ctx, false);
     m.group.visible = true;
     this._claimAmbush('mimic');
     this.onDiscover && this.onDiscover('mimic');
@@ -1245,6 +1525,8 @@ window.LO = window.LO || {};
     const V = LO.ver ? LO.ver() : { v291: true };
     if (m.state === 'cooldown' || !m.group.visible) {
       this.forceMimic(player, ctx);
+    } else {
+      this._pickMimicDisguise(ctx, true);
     }
     if (V.v291) {
       m.state = 'gaze_lock';
@@ -1269,6 +1551,7 @@ window.LO = window.LO || {};
     m.gazeTime = 0;
     m.flickerCount = 0;
     m.flickerDisrupt = 0;
+    this._setMimicDisguise(null);
     m.group.visible = false;
     this._releaseAmbush('mimic', false);
     LO.audio.setMimicPull && LO.audio.setMimicPull(false);
@@ -1406,6 +1689,7 @@ window.LO = window.LO || {};
       m.flickerCount = 0;
       m.flickerDisrupt = 0;
       m.timer = Math.max(m.timer || 0, this._nextAmbushTime());
+      this._setMimicDisguise(null);
       m.group.visible = false;
     }
     this._releaseAmbush('mimic', false);
@@ -1443,7 +1727,9 @@ window.LO = window.LO || {};
     const kind = r < 0.36 ? 'step' : (r < 0.66 ? 'click' : 'voice');
     LO.audio.mimicDecoy && LO.audio.mimicDecoy(m.pos, kind);
     if (kind === 'voice') {
-      const targetName = names ? names[(this._rand() * names.length) | 0] : null;
+      const targetName = (m && m.disguised && m.disguiseName)
+        ? m.disguiseName
+        : (names ? names[(this._rand() * names.length) | 0] : null);
       m.lastDecoyText = targetName
         ? `${targetName}... over here, hurry...`
         : ['...over here...', '...did you hear that?...', '...wait up...'][(this._rand() * 3) | 0];
@@ -1686,6 +1972,7 @@ window.LO = window.LO || {};
     if (m && adm.noMimic) {
       if (m.state !== 'cooldown') {
         m.state = 'cooldown';
+        this._setMimicDisguise(null);
         m.group.visible = false;
         LO.audio.setMimicPull && LO.audio.setMimicPull(false);
         this._releaseAmbush('mimic', false);
@@ -1694,11 +1981,13 @@ window.LO = window.LO || {};
       if (ending) {
         if (m.state !== 'cooldown') {
           m.state = 'cooldown';
+          this._setMimicDisguise(null);
           m.group.visible = false;
           LO.audio.setMimicPull && LO.audio.setMimicPull(false);
           this._releaseAmbush('mimic', false);
         }
       } else if (m.state === 'cooldown') {
+        if (m.disguised) this._setMimicDisguise(null);
         m.group.visible = false;
         LO.audio.setMimicPull && LO.audio.setMimicPull(false);
         m.timer -= dt * (adm.chaosMode ? 2.0 : 1);
@@ -1717,6 +2006,7 @@ window.LO = window.LO || {};
             m.flickerCount = 0;
             m.flickerTarget = 6;
             m.flickerDisrupt = 0;
+            this._pickMimicDisguise(ctx, false);
             m.group.visible = true;
             this._claimAmbush('mimic');
             this.onDiscover && this.onDiscover('mimic');
@@ -1731,6 +2021,7 @@ window.LO = window.LO || {};
             m.windowLeft = 16;
             m.decoyCd = 0.6;
             m.reveal = 0;
+            this._pickMimicDisguise(ctx, false);
             m.group.visible = true;
             this._claimAmbush('mimic');
             this.onDiscover && this.onDiscover('mimic');
@@ -1744,10 +2035,14 @@ window.LO = window.LO || {};
           m.timer = this._nextAmbushTime();
           m.gazeTime = 0;
           m.flickerCount = 0;
+          this._setMimicDisguise(null);
           m.group.visible = false;
           this._releaseAmbush('mimic', true);
           LO.audio.setMimicPull && LO.audio.setMimicPull(false);
         } else {
+          // Live-sync disguise with living teammates (revert to true form if last teammate died/left)
+          this._pickMimicDisguise(ctx, true);
+
           m.windowLeft -= dt;
           if (m.flickerDisrupt > 0) m.flickerDisrupt = Math.max(0, m.flickerDisrupt - dt);
           if (player.cameraUp) player.cameraUp = false;
@@ -1756,24 +2051,52 @@ window.LO = window.LO || {};
           const eyeY = (pPos.y || 0) + (player.crouch > 0.5 ? 0.95 : 1.62);
           const dx = m.pos.x - pPos.x;
           const dz = m.pos.z - pPos.z;
-          const dy = (m.pos.y + 1.84 + floatOff) - eyeY;
+          const mimicHeadY = m.disguised ? 1.56 : (1.84 + floatOff);
+          const dy = (m.pos.y + mimicHeadY) - eyeY;
           const distH = Math.hypot(dx, dz) || 1;
           const enrageFrac = Math.max(0, Math.min(1, (m.gazeTime || 0) / (m.enrageLimit || 3.3)));
 
           m.yaw = Math.atan2(-dx, -dz);
           m.group.rotation.y = m.yaw;
-          m.head.rotation.z = (m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.55 : 0.22 + Math.sin(gameTime * (4 + enrageFrac * 10)) * (0.08 + enrageFrac * 0.14));
 
-          if (m.body) {
+          if (m.disguised && m.disguiseGroup) {
             const flinchX = m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.08 : 0;
-            const flinchY = m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.06 : 0;
-            m.body.position.set(flinchX, floatOff + flinchY, 0);
-            m.body.rotation.x = 0.06 + Math.sin(gameTime * 1.6) * 0.035;
-            m.body.rotation.z = Math.cos(gameTime * 1.3) * 0.045;
-          }
-          if (m.arms && m.arms.length >= 2) {
-            m.arms[0].rotation.x = -0.16 - enrageFrac * 0.85 + Math.sin(gameTime * 2.4) * 0.07;
-            m.arms[1].rotation.x = -0.12 - enrageFrac * 0.85 - Math.sin(gameTime * 2.4) * 0.07;
+            const flinchZ = m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.08 : 0;
+            m.disguiseGroup.position.set(flinchX, 0, flinchZ);
+            if (m.disguiseHeadPivot) {
+              m.disguiseHeadPivot.rotation.z = m.flickerDisrupt > 0
+                ? (Math.random() - 0.5) * 0.45
+                : (0.10 + enrageFrac * 0.16 + Math.sin(gameTime * (3.5 + enrageFrac * 8)) * (0.04 + enrageFrac * 0.08));
+              m.disguiseHeadPivot.rotation.x = Math.sin(gameTime * 2.1) * 0.04;
+            }
+            if (m.disguiseTorso) {
+              m.disguiseTorso.rotation.x = 0.04 + enrageFrac * 0.08;
+              m.disguiseTorso.rotation.z = Math.cos(gameTime * 1.4) * 0.025;
+            }
+            if (m.disguiseArmL) {
+              m.disguiseArmL.rotation.x = enrageFrac * 0.45 + Math.sin(gameTime * 2.2) * 0.05;
+            }
+            if (m.disguiseArmR) {
+              m.disguiseArmR.rotation.x = (m.disguiseFlashOn ? 1.15 : 0.15) + enrageFrac * 0.35;
+            }
+            if (m.disguiseTagSprite && m.disguiseTagSprite.material) {
+              m.disguiseTagSprite.visible = distH < 24;
+              m.disguiseTagSprite.material.opacity = Math.max(0, Math.min(0.9, (24 - distH) / 8));
+            }
+          } else {
+            m.head.rotation.z = (m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.55 : 0.22 + Math.sin(gameTime * (4 + enrageFrac * 10)) * (0.08 + enrageFrac * 0.14));
+
+            if (m.body) {
+              const flinchX = m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.08 : 0;
+              const flinchY = m.flickerDisrupt > 0 ? (Math.random() - 0.5) * 0.06 : 0;
+              m.body.position.set(flinchX, floatOff + flinchY, 0);
+              m.body.rotation.x = 0.06 + Math.sin(gameTime * 1.6) * 0.035;
+              m.body.rotation.z = Math.cos(gameTime * 1.3) * 0.045;
+            }
+            if (m.arms && m.arms.length >= 2) {
+              m.arms[0].rotation.x = -0.16 - enrageFrac * 0.85 + Math.sin(gameTime * 2.4) * 0.07;
+              m.arms[1].rotation.x = -0.12 - enrageFrac * 0.85 - Math.sin(gameTime * 2.4) * 0.07;
+            }
           }
 
           m.decoyCd -= dt;
@@ -1782,7 +2105,7 @@ window.LO = window.LO || {};
             this._emitMimicDecoy(m, player, ctx);
           }
 
-          // Compelling gaze pull toward the floating figure
+          // Compelling gaze pull toward the figure
           const targetYaw = Math.atan2(-dx, -dz);
           const targetPitch = Math.max(-1.15, Math.min(1.15, Math.atan2(dy, distH)));
           const dYaw = Math.atan2(Math.sin(targetYaw - player.yaw), Math.cos(targetYaw - player.yaw));
@@ -1817,6 +2140,8 @@ window.LO = window.LO || {};
             LO.audio.setMimicPull && LO.audio.setMimicPull(false);
             LO.audio.mimicScreech && LO.audio.mimicScreech(m.pos);
             LO.audio.mimicNeckSnap && LO.audio.mimicNeckSnap();
+            // Instantaneously switch back to true single-player form as it lunges & kills
+            this._setMimicDisguise(null);
             m.state = 'cooldown';
             m.timer = this._nextAmbushTime();
             m.gazeTime = 0;
@@ -1831,20 +2156,26 @@ window.LO = window.LO || {};
             m.timer = this._nextAmbushTime();
             m.gazeTime = 0;
             m.flickerCount = 0;
+            this._setMimicDisguise(null);
             m.group.visible = false;
             this._releaseAmbush('mimic', true);
           }
         }
       } else if (m.state === 'lurk' || m.state === 'surge') {
+        this._pickMimicDisguise(ctx, true);
         m.windowLeft -= dt;
         const dx = m.pos.x - pPos.x, dz = m.pos.z - pPos.z;
         const dist = Math.hypot(dx, dz) || 1;
         m.yaw = Math.atan2(-dx, -dz);
         m.group.rotation.y = m.yaw;
-        m.head.rotation.z = 0.22 + Math.sin(gameTime * 3.1) * 0.08;
-        if (m.body) {
-          m.body.position.set(0, Math.sin(gameTime * 2.1) * 0.055, 0);
-          m.body.rotation.set(0.05, 0, Math.cos(gameTime * 1.4) * 0.04);
+        if (m.disguised && m.disguiseGroup) {
+          if (m.disguiseHeadPivot) m.disguiseHeadPivot.rotation.z = 0.12 + Math.sin(gameTime * 3.1) * 0.06;
+        } else {
+          m.head.rotation.z = 0.22 + Math.sin(gameTime * 3.1) * 0.08;
+          if (m.body) {
+            m.body.position.set(0, Math.sin(gameTime * 2.1) * 0.055, 0);
+            m.body.rotation.set(0.05, 0, Math.cos(gameTime * 1.4) * 0.04);
+          }
         }
         if (m.state === 'surge' && dist > 1.5) {
           m.pos.x -= (dx / dist) * 7.5 * dt;
@@ -1862,7 +2193,8 @@ window.LO = window.LO || {};
         const lightMult = player.flashOn ? 1.5 : 0.75;
         if (dist < 24 && dot > 0.87) {
           m.reveal += dt * lightMult;
-          m.head.rotation.z += (Math.random() - 0.5) * 0.22;
+          if (m.disguised && m.disguiseHeadPivot) m.disguiseHeadPivot.rotation.z += (Math.random() - 0.5) * 0.22;
+          else m.head.rotation.z += (Math.random() - 0.5) * 0.22;
         } else {
           m.reveal = Math.max(0, m.reveal - dt * 0.45);
         }
@@ -1871,10 +2203,12 @@ window.LO = window.LO || {};
           LO.audio.mimicVanish && LO.audio.mimicVanish(m.pos);
           m.state = 'cooldown';
           m.timer = this._nextAmbushTime();
+          this._setMimicDisguise(null);
           m.group.visible = false;
           this._releaseAmbush('mimic', true);
           this.onInvestigate && this.onInvestigate('mimic');
         } else if (dist < 3.8 && !player.hidden) {
+          this._setMimicDisguise(null);
           LO.audio.mimicScreech && LO.audio.mimicScreech(m.pos);
           player.shake = Math.max(player.shake, 0.8);
           player.damage(28, 'mimic');
@@ -1885,6 +2219,7 @@ window.LO = window.LO || {};
         } else if (m.windowLeft <= 0 || player.hidden) {
           m.state = 'cooldown';
           m.timer = this._nextAmbushTime();
+          this._setMimicDisguise(null);
           m.group.visible = false;
           this._releaseAmbush('mimic', true);
         }
@@ -2145,6 +2480,10 @@ window.LO = window.LO || {};
   };
 
   EntitiesV285.prototype.dispose = function () {
+    if (this.mimic && this.mimic.disguiseTagTex && this.mimic.disguiseTagTex.dispose) {
+      this.mimic.disguiseTagTex.dispose();
+      this.mimic.disguiseTagTex = null;
+    }
     if (this.root && this.root.parent) this.root.parent.remove(this.root);
     const seenG = new Set(), seenM = new Set();
     if (this.root) {

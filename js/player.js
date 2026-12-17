@@ -156,6 +156,11 @@
     this.onZipline = null;
     this.ziplineCooldown = 0;
     this._promptScanT = 0;
+    this.adminSpeedMult = 1;
+    this.adminSpeedTimer = 0;
+    this.adminInvertTimer = 0;
+    this.adminNoiseTimer = 0;
+    this.adminGod = false;
     this._lastPX = 1e9; this._lastPY = 1e9; this._lastPZ = 1e9; this._lastPYaw = 1e9;
     this._lastPHidden = null; this._lastPMap = null; this._lastPLad = null; this._lastPZip = null;
     if (this.world && this.world.cellTower && this.world.cellTower.zipline && this.world.cellTower.zipline.setTrolleyFrac) {
@@ -367,13 +372,22 @@
     this.trapSlowTimer = Math.max(0, (this.trapSlowTimer || 0) - dt);
     this.rootPinTimer = Math.max(0, (this.rootPinTimer || 0) - dt);
     this.crowStaticTimer = Math.max(0, (this.crowStaticTimer || 0) - dt);
+    if ((this.adminSpeedTimer || 0) > 0) {
+      this.adminSpeedTimer = Math.max(0, this.adminSpeedTimer - dt);
+      if (this.adminSpeedTimer <= 0) this.adminSpeedMult = 1;
+    }
+    this.adminInvertTimer = Math.max(0, (this.adminInvertTimer || 0) - dt);
+    if ((this.adminNoiseTimer || 0) > 0) {
+      this.adminNoiseTimer = Math.max(0, this.adminNoiseTimer - dt);
+    }
     const windedMult = this.windedTimer > 2.0 ? 0 : (this.windedTimer > 0 ? 0.5 : 1);
     if (this.dizzy > 0) {
       this.dizzy = Math.max(0, this.dizzy - dt * 0.22);
       this.dizzyT = (this.dizzyT || 0) + dt;
     }
     this.spike *= Math.exp(-dt * 3.2);
-    if (this.spike < 0.5) this.spike = 0;
+    if ((this.adminNoiseTimer || 0) > 0) this.spike = Math.max(this.spike || 0, 85);
+    else if (this.spike < 0.5) this.spike = 0;
 
     let moving = false, sprinting = false;
     const indoor = W.isIndoor(this.pos);
@@ -459,7 +473,8 @@
       const adm = LO.admin || {};
       if (this.adminFrozen) climbDir = 0;
       const sprintClimb = (k.ShiftLeft || k.ShiftRight) && this.stamina > 5;
-      const climbSpeed = (sprintClimb ? 6.0 : 4.2) * (adm.speedMult || 1);
+      const pSpeedMult = (this.adminSpeedMult !== undefined && isFinite(this.adminSpeedMult)) ? this.adminSpeedMult : 1;
+      const climbSpeed = (sprintClimb ? 6.0 : 4.2) * (adm.speedMult || 1) * pSpeedMult;
       this.cameraUp = false;
       this.crouch += (0 - this.crouch) * Math.min(1, dt * 10);
       this.pos.x = lad.climbX !== undefined ? lad.climbX : lad.x;
@@ -542,13 +557,18 @@
         }
       }
       const adm = LO.admin || {};
+      if (this.adminInvertTimer > 0) {
+        fwd = -fwd;
+        str = -str;
+      }
       if (this.adminFrozen) {
         moving = false;
         sprinting = false;
         fwd = 0;
         str = 0;
       }
-      const speedMult = adm.speedMult || 1;
+      const pSpeedMult = (this.adminSpeedMult !== undefined && isFinite(this.adminSpeedMult)) ? this.adminSpeedMult : 1;
+      const speedMult = (adm.speedMult || 1) * pSpeedMult;
       const sprintSpeed = this.adrenaline > 0 ? 13.8 : (this.evacSpeedBoost ? 9.8 : 6.9);
       let speed = (wantCrouch ? 1.6 : sprinting ? sprintSpeed : 3.3) * (sprinting ? 1 : Math.max(0.5, analog)) * speedMult;
       if (this.cameraUp) speed *= 0.6;
@@ -1115,7 +1135,7 @@
 
   Player.prototype.damage = function (amount, cause) {
     if (this.health <= 0) return;
-    if (LO.admin && LO.admin.god) return;
+    if ((LO.admin && LO.admin.god) || this.adminGod) return;
     const hasHealth = !LO.ver || LO.ver().health;
     this.health = hasHealth ? Math.max(0, this.health - amount) : 0;
     this.shake = Math.max(this.shake, 0.3);

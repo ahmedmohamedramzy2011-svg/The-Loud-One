@@ -66,6 +66,7 @@
     broadcastText: '',
     announceDuration: 5500,
     mpSubTab: 'squad',
+    mpTargetId: 'all',
     manualBanInput: '',
     manualBanReason: '',
     quickRoomCode: '',
@@ -984,8 +985,8 @@
         const ev = H.getEntitiesV285 && H.getEntitiesV285();
         if (!ev || !ev.emitMimicDecoyNow) return;
         admin.noMimic = false;
-        const names = (LO.Net && LO.Net.players) ? LO.Net.players.map(p => p.name) : [];
-        ev.emitMimicDecoyNow(player, { coopNames: names });
+        const ctx = H.getCoopEntitiesCtx ? H.getCoopEntitiesCtx() : { coopNames: (LO.Net && LO.Net.players) ? LO.Net.players.map(p => p.name) : [] };
+        ev.emitMimicDecoyNow(player, ctx);
         setStatus('The Mimic emitted an audio decoy cue!');
         break;
       }
@@ -994,8 +995,8 @@
         const ev = H.getEntitiesV285 && H.getEntitiesV285();
         if (!ev || !ev.forceMimicSurge) return;
         admin.noMimic = false;
-        const names = (LO.Net && LO.Net.players) ? LO.Net.players.map(p => p.name) : [];
-        ev.forceMimicSurge(player, { coopNames: names });
+        const ctx = H.getCoopEntitiesCtx ? H.getCoopEntitiesCtx() : { coopNames: (LO.Net && LO.Net.players) ? LO.Net.players.map(p => p.name) : [] };
+        ev.forceMimicSurge(player, ctx);
         setStatus('The Mimic gaze pull escalated!');
         break;
       }
@@ -2511,6 +2512,10 @@
             else if (!pl.alive) tags.push('DEAD');
             else if (pl.hidden) tags.push('HIDDEN');
             if (pl.frozen) tags.push('FROZEN');
+            if (typeof pl.speedMult === 'number' && Math.abs(pl.speedMult - 1) > 0.05) tags.push(`${pl.speedMult}x SPD`);
+            if (pl.blind) tags.push('BLIND');
+            if (pl.inverted) tags.push('INVERT');
+            if (pl.god) tags.push('GOD');
             if (pl.adminMuted || gmOn) tags.push('ADMIN MUTE');
             if (tags.length) {
               const tagEl = document.createElement('span');
@@ -2539,7 +2544,12 @@
               return b;
             };
 
+            const isSelectedTgt = admin.mpTargetId === pl.id;
             acts.append(
+              mkMini(isSelectedTgt ? 'Targeted ✓' : 'Select', isSelectedTgt ? 'active' : '', () => {
+                admin.mpTargetId = isSelectedTgt ? 'all' : pl.id;
+                renderBody();
+              }, pl.left),
               mkMini('Teleport', 'primary', () => {
                 const res = H && H.teleportToPlayerCamera ? H.teleportToPlayerCamera(pl.id) : null;
                 if (inCoop && !pl.isMe && H && H.sendAdminCommand) {
@@ -2579,17 +2589,21 @@
                 }, pl.left || !pl.alive)
               );
             }
+            const isSlowed = typeof pl.speedMult === 'number' && pl.speedMult < 0.9;
             acts.append(
               mkMini('Heal', 'primary', () => runCmd('heal', pl.id, null, `Healed ${pl.name}.`), pl.left),
-              mkMini('Dmg -25', '', () => runCmd('dmg', pl.id, { amount: 25 }, `Damaged ${pl.name} (-25 HP).`), pl.left || !pl.alive),
+              mkMini('Dmg -25', '', () => runCmd('dmg', pl.id, { amount: 25, force: true }, `Damaged ${pl.name} (-25 HP).`), pl.left || !pl.alive),
               mkMini('Kill', 'danger', () => runCmd('kill', pl.id, { cause: 'siren' }, `Killed ${pl.name}.`), pl.left || !pl.alive),
               mkMini('Revive', 'primary', () => runCmd('revive', pl.id, { atSender: true }, `Revived ${pl.name}.`), pl.left),
+              mkMini(isSlowed ? 'Speed 1x' : 'Slow 0.3x', isSlowed ? 'active' : '', () => runCmd('set_speed', pl.id, { mult: isSlowed ? 1 : 0.3 }, `${isSlowed ? 'Restored speed for' : 'Slowed'} ${pl.name}.`), pl.left),
+              mkMini('Loud SFX', 'danger', () => runCmd('loud_noise', pl.id, { preset: 'jumpscare', cause: 'siren' }, `Blasted loud jumpscare noise at ${pl.name}!`), pl.left),
               mkMini('Eject', '', () => runCmd('eject_hide', pl.id, null, `Ejected ${pl.name} from hide spot.`), pl.left),
               mkMini(pl.frozen ? 'Unfreeze' : 'Freeze', '', () => runCmd('freeze', pl.id, { frozen: !pl.frozen }, `${pl.frozen ? 'Unfroze' : 'Froze'} ${pl.name}.`), pl.left),
               mkMini(pl.adminMuted ? 'Unmute' : 'Mute', pl.adminMuted ? 'active' : '', () => runCmd('mute', pl.id, { muted: !pl.adminMuted }, `${pl.adminMuted ? 'Unmuted' : 'Muted'} ${pl.name}.`), pl.left)
             );
             if (!pl.isHost && !pl.isMe) {
               acts.append(
+                mkMini('0.1s Kick', 'danger', () => runCmd('timeout_kick', pl.id, { reason: 'Timed out (0.1s Berserk Kick) by Admin.' }, `Triggered 0.1s timeout kick on ${pl.name}!`), pl.left),
                 mkMini('Kick', 'danger', () => runCmd('kick', pl.id, { reason: 'Kicked from room by Admin.' }, `Kicked ${pl.name}.`), false),
                 mkMini('Ban', 'danger', () => runCmd('ban', pl.id, { reason: 'Banned from room by Admin.' }, `Banned ${pl.name}.`), false)
               );
@@ -2602,12 +2616,129 @@
         pCard.appendChild(pList);
         body.appendChild(pCard);
 
+        // ---- Overpowered Targeted & Squad Arsenal ----
+        const activePlayers = squad.filter(pl => !pl.left);
+        if (admin.mpTargetId !== 'all' && !activePlayers.some(pl => pl.id === admin.mpTargetId)) {
+          admin.mpTargetId = 'all';
+        }
+        const selectedPl = admin.mpTargetId === 'all' ? null : activePlayers.find(pl => pl.id === admin.mpTargetId);
+        const tgtId = selectedPl ? selectedPl.id : 'all';
+        const tgtName = selectedPl ? (selectedPl.name || selectedPl.id) : 'All Players';
+        const canKickSelected = selectedPl ? (!selectedPl.isHost && !selectedPl.isMe) : activePlayers.some(pl => !pl.isHost && !pl.isMe);
+        const inMatch = !!(Net && Net.inGame);
+
+        const opCard = document.createElement('div');
+        opCard.className = 'adm-card';
+        const opHead = document.createElement('div');
+        opHead.className = 'adm-card-title';
+        opHead.textContent = `OVERPOWERED TARGETED & SQUAD ARSENAL · TARGET: ${tgtName.toUpperCase()}`;
+        opCard.appendChild(opHead);
+
+        const tgtBar = document.createElement('div');
+        tgtBar.className = 'adm-target-bar';
+        const mkChip = (id, label, color) => {
+          const ch = document.createElement('button');
+          ch.type = 'button';
+          ch.className = 'adm-target-chip' + (tgtId === id ? ' active' : '');
+          if (color) {
+            const d = document.createElement('span');
+            d.className = 'adm-target-dot';
+            d.style.background = color;
+            ch.appendChild(d);
+          }
+          ch.appendChild(document.createTextNode(label));
+          ch.onclick = () => { LO.audio && LO.audio.click(true); admin.mpTargetId = id; renderBody(); };
+          return ch;
+        };
+        tgtBar.appendChild(mkChip('all', `ALL PLAYERS (${activePlayers.length})`, '#ff5555'));
+        activePlayers.forEach(pl => {
+          const hpTxt = pl.alive ? `${pl.health}HP` : 'DEAD';
+          tgtBar.appendChild(mkChip(pl.id, `${pl.name || 'Player'} (${hpTxt})`, pl.color || '#4a78a8'));
+        });
+        opCard.appendChild(tgtBar);
+
+        const mkSubLbl = txt => {
+          const d = document.createElement('div');
+          d.className = 'adm-subsect-lbl';
+          d.textContent = txt;
+          return d;
+        };
+        const mkOpGrid = btns => {
+          const g = document.createElement('div');
+          g.className = 'adm-grid';
+          btns.forEach(b => g.appendChild(b));
+          return g;
+        };
+
+        opCard.appendChild(mkSubLbl('LETHAL & KICKS (BYPASSES GOD MODE)'));
+        opCard.appendChild(mkOpGrid([
+          mkDirBtn('0.1s Timeout Kick', 'danger', () => runCmd('timeout_kick', tgtId, { reason: 'Timed out (0.1s Berserk Kick) by Admin.' }, `0.1s Timeout Kicked ${tgtName}!`), !canKickSelected),
+          mkDirBtn('Global 0.1s Match Timeout', 'danger', () => runCmd('match_timeout', 'all', null, 'Triggered Global 0.1s Match Timeout!'), !inMatch),
+          mkDirBtn('Kill: Siren Head', 'danger', () => runCmd('kill', tgtId, { cause: 'siren' }, `Killed ${tgtName} (Siren Head).`), !inMatch),
+          mkDirBtn('Kill: The Mimic', 'danger', () => runCmd('kill', tgtId, { cause: 'mimic' }, `Killed ${tgtName} (Mimic).`), !inMatch),
+          mkDirBtn('Kill: Trailhound', 'danger', () => runCmd('kill', tgtId, { cause: 'trailhound' }, `Killed ${tgtName} (Trailhound).`), !inMatch),
+          mkDirBtn('Kill: Fast One', 'danger', () => runCmd('kill', tgtId, { cause: 'fastone' }, `Killed ${tgtName} (Fast One).`), !inMatch),
+          mkDirBtn('Kill: Sneaky One', 'danger', () => runCmd('kill', tgtId, { cause: 'sneaky' }, `Killed ${tgtName} (Sneaky One).`), !inMatch),
+          mkDirBtn('Kill: Timber', 'danger', () => runCmd('kill', tgtId, { cause: 'timber' }, `Killed ${tgtName} (Timber).`), !inMatch),
+          mkDirBtn('Kill: Carrion Flock', 'danger', () => runCmd('kill', tgtId, { cause: 'crowflock' }, `Killed ${tgtName} (Carrion Flock).`), !inMatch),
+          mkDirBtn('Kill: The Tenant', 'danger', () => runCmd('kill', tgtId, { cause: 'tenant' }, `Killed ${tgtName} (The Tenant).`), !inMatch),
+          mkDirBtn('Kill: Powerline', 'danger', () => runCmd('kill', tgtId, { cause: 'powerline' }, `Killed ${tgtName} (Powerline).`), !inMatch),
+          mkDirBtn('Set 1 HP', 'danger', () => runCmd('set_hp_one', tgtId, null, `Dropped ${tgtName} to 1 HP!`), !inMatch),
+          mkDirBtn('Damage -50 HP', 'danger', () => runCmd('dmg', tgtId, { amount: 50, force: true }, `Dealt 50 DMG to ${tgtName}.`), !inMatch)
+        ]));
+
+        opCard.appendChild(mkSubLbl('SPEED, CONTROL & SIGHT MANIPULATION'));
+        opCard.appendChild(mkOpGrid([
+          mkDirBtn('Speed 0.15x (Crawl)', '', () => runCmd('set_speed', tgtId, { mult: 0.15 }, `Set ${tgtName} speed to 0.15x crawl.`), !inMatch),
+          mkDirBtn('Speed 0.4x (Slow)', '', () => runCmd('set_speed', tgtId, { mult: 0.4 }, `Slowed ${tgtName} to 0.4x speed.`), !inMatch),
+          mkDirBtn('Speed 1.0x (Normal)', 'primary', () => runCmd('set_speed', tgtId, { mult: 1 }, `Restored ${tgtName} speed to 1.0x.`), !inMatch),
+          mkDirBtn('Speed 2.5x (Turbo)', 'primary', () => runCmd('set_speed', tgtId, { mult: 2.5 }, `Boosted ${tgtName} to 2.5x turbo.`), !inMatch),
+          mkDirBtn('Speed 5.0x (Hyper)', 'primary', () => runCmd('set_speed', tgtId, { mult: 5 }, `Boosted ${tgtName} to 5.0x hyper!`), !inMatch),
+          mkDirBtn('Invert WASD (12s)', 'danger', () => runCmd('invert_controls', tgtId, { duration: 12 }, `Inverted controls for ${tgtName} (12s).`), !inMatch),
+          mkDirBtn('Restore WASD', '', () => runCmd('invert_controls', tgtId, { duration: 0 }, `Restored controls for ${tgtName}.`), !inMatch),
+          mkDirBtn('Root-Snare Pin (6s)', 'danger', () => runCmd('root_pin', tgtId, { duration: 6 }, `Root-Snare pinned ${tgtName}!`), !inMatch),
+          mkDirBtn('Drain Stamina (8s)', '', () => runCmd('drain_stamina', tgtId, { duration: 8 }, `Drained & winded ${tgtName}.`), !inMatch),
+          mkDirBtn('Blackout Blind (6s)', 'danger', () => runCmd('blind', tgtId, { enabled: true, duration: 6 }, `Blackout blinded ${tgtName} (6s).`), !inMatch),
+          mkDirBtn('Blackout Blind (Hold)', 'danger', () => runCmd('blind', tgtId, { enabled: true, duration: 0 }, `Blackout blinded ${tgtName}.`), !inMatch),
+          mkDirBtn('Unblind', 'primary', () => runCmd('blind', tgtId, { enabled: false }, `Restored sight for ${tgtName}.`), !inMatch),
+          mkDirBtn('Drain Battery 0%', '', () => runCmd('cut_lights', tgtId, { drainFull: true }, `Drained flashlight to 0% for ${tgtName}.`), !inMatch),
+          mkDirBtn('Strip Map & Gear', 'danger', () => runCmd('strip_gear', tgtId, null, `Stripped map, rocks & light from ${tgtName}!`), !inMatch),
+          mkDirBtn('Grant Adrenaline', 'primary', () => runCmd('adrenaline_boost', tgtId, { duration: 12 }, `Granted 12s Adrenaline to ${tgtName}.`), !inMatch),
+          mkDirBtn('Grant God Mode', 'primary', () => runCmd('god_grant', tgtId, { enabled: true }, `Granted Invincibility to ${tgtName}.`), !inMatch),
+          mkDirBtn('Revoke God Mode', '', () => runCmd('god_grant', tgtId, { enabled: false }, `Revoked Invincibility for ${tgtName}.`), !inMatch)
+        ]));
+
+        opCard.appendChild(mkSubLbl('LOUD NOISES & AUDIO HARASSMENT'));
+        opCard.appendChild(mkOpGrid([
+          mkDirBtn('BLAST: Siren Horn', 'danger', () => runCmd('loud_noise', tgtId, { preset: 'siren_blare' }, `Blasted Siren Horn at ${tgtName}!`), false),
+          mkDirBtn('BLAST: Death Scream', 'danger', () => runCmd('loud_noise', tgtId, { preset: 'death_scream' }, `Blasted Death Scream at ${tgtName}!`), false),
+          mkDirBtn('BLAST: Ear Ringing', 'danger', () => runCmd('loud_noise', tgtId, { preset: 'ear_ringing' }, `Blasted Deafening Ring + Static at ${tgtName}!`), false),
+          mkDirBtn('BLAST: Jumpscare', 'danger', () => runCmd('loud_noise', tgtId, { preset: 'jumpscare', cause: 'siren' }, `Blasted Jumpscare Sting at ${tgtName}!`), false),
+          mkDirBtn('BLAST: Mimic Screech', 'danger', () => runCmd('loud_noise', tgtId, { preset: 'mimic_screech' }, `Blasted Mimic + Tenant Screech at ${tgtName}!`), false),
+          mkDirBtn('85m Noise Beacon (12s)', 'danger', () => runCmd('loud_noise', tgtId, { preset: 'noise_beacon', duration: 12 }, `Activated 85m Noise Beacon on ${tgtName}!`), !inMatch)
+        ]));
+
+        opCard.appendChild(mkSubLbl('TARGETED MONSTER ASSAULTS & TELEPORTS'));
+        opCard.appendChild(mkOpGrid([
+          mkDirBtn('Send Siren Head -> Target', 'danger', () => runCmd('siren_hunt_target', tgtId, { warpClose: true }, `Warped Siren Head close & locked onto ${tgtName}!`), !inMatch),
+          mkDirBtn('TP Target -> Siren Head', 'danger', () => runCmd('tp_to_siren', tgtId, null, `Dropped ${tgtName} right in front of Siren Head!`), !inMatch),
+          mkDirBtn('Spawn Mimic -> Target', 'danger', () => runCmd('entity_attack', tgtId, { entity: 'mimic' }, `Spawned The Mimic on ${tgtName}!`), !inMatch),
+          mkDirBtn('Spawn Trailhound -> Target', 'danger', () => runCmd('entity_attack', tgtId, { entity: 'trailhound' }, `Unleashed Trailhound on ${tgtName}!`), !inMatch),
+          mkDirBtn('Send Fast One -> Target', 'danger', () => runCmd('entity_attack', tgtId, { entity: 'fastone' }, `Dispatched Fast One at ${tgtName}!`), !inMatch),
+          mkDirBtn('Send Sneaky One -> Target', 'danger', () => runCmd('entity_attack', tgtId, { entity: 'sneaky' }, `Dispatched Sneaky One behind ${tgtName}!`), !inMatch),
+          mkDirBtn('Spawn Timber -> Target', 'danger', () => runCmd('entity_attack', tgtId, { entity: 'timber' }, `Spawned Timber near ${tgtName}!`), !inMatch),
+          mkDirBtn('Scatter Random TP', '', () => runCmd('scatter_tp', tgtId, null, `Randomly scattered ${tgtName} across town!`), !inMatch),
+          mkDirBtn('Swap Places w/ Target', '', () => runCmd('swap_players', tgtId, null, `Swapped places with ${tgtName}!`), !inMatch || !selectedPl || selectedPl.isMe),
+          mkDirBtn('Storm + Lightning Strike', '', () => runCmd('storm_burst', 'all', null, 'Summoned peak storm & close lightning strike!'), !inMatch)
+        ]));
+        body.appendChild(opCard);
+
         // ---- Announcements (Centered Screen Overlay Broadcast) ----
         const annCard = document.createElement('div');
         annCard.className = 'adm-card';
         const annH = document.createElement('div');
         annH.className = 'adm-card-title';
-        annH.textContent = 'ANNOUNCEMENTS (CENTERED OVERLAY BROADCAST)';
+        annH.textContent = `ANNOUNCEMENTS (OVERLAY · TARGET: ${tgtName.toUpperCase()})`;
 
         const bcRow = document.createElement('div');
         bcRow.className = 'adm-input-row';
@@ -2615,7 +2746,7 @@
         bcInp.type = 'text';
         bcInp.maxLength = 140;
         bcInp.className = 'adm-input';
-        bcInp.placeholder = 'Broadcast centered announcement to all connected players...';
+        bcInp.placeholder = `Broadcast announcement to ${tgtName}...`;
         bcInp.value = admin.broadcastText || '';
         bcInp.oninput = () => { admin.broadcastText = bcInp.value; };
         const bcBtn = document.createElement('button');
@@ -2628,7 +2759,7 @@
           if (!msg) { setStatus('Enter an announcement message first.'); return; }
           admin.broadcastText = '';
           bcInp.value = '';
-          runCmd('announce', 'all', { text: msg, durationMs: admin.announceDuration || 5500 }, 'Announcement broadcast to all connected players.');
+          runCmd('announce', tgtId, { text: msg, durationMs: admin.announceDuration || 5500 }, `Announcement sent to ${tgtName}.`);
         };
         bcRow.append(bcInp, bcBtn);
 
@@ -2654,7 +2785,7 @@
           pb.textContent = preset;
           pb.onclick = () => {
             LO.audio && LO.audio.click(true);
-            runCmd('announce', 'all', { text: preset, durationMs: admin.announceDuration || 5500 }, `Sent: "${preset}"`);
+            runCmd('announce', tgtId, { text: preset, durationMs: admin.announceDuration || 5500 }, `Sent to ${tgtName}: "${preset}"`);
           };
           durRow.appendChild(pb);
         });
@@ -2666,15 +2797,15 @@
         fxCard.className = 'adm-card';
         const fxH = document.createElement('div');
         fxH.className = 'adm-card-title';
-        fxH.textContent = 'REMOTE DISRUPTION';
+        fxH.textContent = 'SQUAD-WIDE DISRUPTION';
         const fxGrid = document.createElement('div');
         fxGrid.className = 'adm-grid';
         fxGrid.append(
-          mkDirBtn('Hunt Squad (Siren)', 'danger', () => runCmd('hunt_all', 'all', null, 'Sent Siren Head hunting the squad!'), !(Net && Net.inGame)),
-          mkDirBtn('Fast One Wave', 'danger', () => runCmd('fast_wave', 'all', null, 'Triggered Fast One wave across squad!'), !(Net && Net.inGame)),
-          mkDirBtn('Sneaky Wave', 'danger', () => runCmd('sneaky_wave', 'all', null, 'Triggered Sneaky One wave!'), !(Net && Net.inGame)),
-          mkDirBtn('Cut All Lights', '', () => runCmd('cut_lights', 'all', null, 'Cut flashlights across squad!'), !(Net && Net.inGame)),
-          mkDirBtn('Shake + Static', '', () => runCmd('global_shake', 'all', null, 'Triggered screen shake + static burst.'), !(Net && Net.inGame))
+          mkDirBtn('Hunt Squad (Siren)', 'danger', () => runCmd('hunt_all', 'all', null, 'Sent Siren Head hunting the squad!'), !inMatch),
+          mkDirBtn('Fast One Wave', 'danger', () => runCmd('fast_wave', 'all', null, 'Triggered Fast One wave across squad!'), !inMatch),
+          mkDirBtn('Sneaky Wave', 'danger', () => runCmd('sneaky_wave', 'all', null, 'Triggered Sneaky One wave!'), !inMatch),
+          mkDirBtn('Cut Lights (15% Cap)', '', () => runCmd('cut_lights', tgtId, null, `Cut flashlights for ${tgtName}!`), !inMatch),
+          mkDirBtn('Shake + Static', '', () => runCmd('global_shake', tgtId, null, `Triggered screen shake + static on ${tgtName}.`), !inMatch)
         );
         fxCard.append(fxH, fxGrid);
         body.appendChild(fxCard);

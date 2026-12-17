@@ -54,6 +54,9 @@
   const remoteRocks = [];
   const _coopPlayers = [];
   const _coopNames = [];
+  const _coopMimicTargets = [];
+  const _coopMimicTargetPool = [];
+  const _entitiesCtx = { endingQueued: false, isCoop: false, coopNames: null, coopTargets: _coopMimicTargets };
   const _rpList = [];
   const _specTarget = new THREE.Vector3();
   let lastWorldSnap = null;
@@ -545,9 +548,35 @@
     syncTowerState();
     updateMissionUI();
   }
-  function triggerBerserkTimeout(fromNet) {
-    if (state === 'berserk_timeout' || state === 'title' || state === 'ending' || state === 'credits') return;
-    if (!fromNet && Net && Net.isHost && Net.isHost()) {
+  let _adminBlindTimer = null;
+  function setAdminBlind(on, durationSec) {
+    clearTimeout(_adminBlindTimer);
+    _adminBlindTimer = null;
+    const el = $('admin-blind-overlay');
+    if (el) el.classList.toggle('show', !!on);
+    const dur = Number(durationSec) || 0;
+    if (on && dur > 0) {
+      _adminBlindTimer = setTimeout(() => {
+        const b = $('admin-blind-overlay');
+        if (b) b.classList.remove('show');
+      }, dur * 1000);
+    }
+  }
+
+  function triggerBerserkTimeout(fromNet, opts) {
+    const localOnly = !!(opts && opts.localOnly);
+    const kickReason = (opts && opts.kickReason) ? String(opts.kickReason) : '';
+    const forceFromAdmin = !!(localOnly || (opts && opts.force));
+    if (state === 'berserk_timeout' || state === 'ending' || state === 'credits') return;
+    if (state === 'title') {
+      if (kickReason && Net && Net.isCoop && Net.isCoop() && typeof handleCoopForceExit === 'function') {
+        handleCoopForceExit(kickReason);
+      }
+      if (!forceFromAdmin || state === 'title') return;
+    }
+    setAdminBlind(false);
+    mission.berserkKickReason = kickReason;
+    if (!fromNet && !localOnly && Net && Net.isHost && Net.isHost()) {
       Net.broadcast({ type: 'berserk_timeout' });
     }
     state = 'berserk_timeout';
@@ -605,7 +634,13 @@
     }
     if (t >= 2.25) {
       if (LO.TVFX && LO.TVFX.clear) LO.TVFX.clear();
-      goTitle();
+      const kr = mission.berserkKickReason;
+      mission.berserkKickReason = '';
+      if (kr && typeof handleCoopForceExit === 'function') {
+        handleCoopForceExit(kr);
+      } else {
+        goTitle();
+      }
     }
   }
   function updateMissionUI() {
@@ -2227,6 +2262,39 @@
         remotePlayers.delete(id);
       }
     });
+  }
+
+  function getEntitiesCoopCtx() {
+    const isCoopNow = !!(Net && Net.isCoop && Net.isCoop());
+    _coopNames.length = 0;
+    _coopMimicTargets.length = 0;
+    if (isCoopNow && Net && Array.isArray(Net.players)) {
+      let tIdx = 0;
+      for (let i = 0; i < Net.players.length; i++) {
+        const np = Net.players[i];
+        if (!np || np.id === Net.localId || np.left || np.hiddenAdmin) continue;
+        if (np.name) _coopNames.push(np.name);
+        const rp = remotePlayers.get(np.id);
+        if (np.alive === false || (rp && rp.alive === false)) continue;
+        let rec = _coopMimicTargetPool[tIdx];
+        if (!rec) {
+          rec = { id: null, name: '', color: '#4a78a8', jacketHex: 0x365270, flashOn: false };
+          _coopMimicTargetPool[tIdx] = rec;
+        }
+        tIdx++;
+        rec.id = np.id;
+        rec.name = (rp && rp.name) || np.name || 'Investigator';
+        rec.color = (rp && rp.color) || np.color || '#4a78a8';
+        rec.jacketHex = (rp && rp.jacketHex !== undefined) ? rp.jacketHex : (np.jacketHex !== undefined ? np.jacketHex : 0x365270);
+        rec.flashOn = !!(rp && rp.flashOn);
+        _coopMimicTargets.push(rec);
+      }
+    }
+    _entitiesCtx.endingQueued = !!endingQueued;
+    _entitiesCtx.isCoop = isCoopNow;
+    _entitiesCtx.coopNames = isCoopNow ? _coopNames : null;
+    _entitiesCtx.coopTargets = _coopMimicTargets;
+    return _entitiesCtx;
   }
 
   let _invState = {
@@ -4650,6 +4718,7 @@
     cleanupGhostReplay();
     clearGlitch();
     clearFlashStrobe();
+    setAdminBlind(false);
     A.silenceWorld(false);
     if (cutscene) endCutscene();
     LO.TVFX.clear();
@@ -5544,6 +5613,7 @@
     clearBerserkChroma();
     clearFlashStrobe();
     clearFallFx();
+    setAdminBlind(false);
     if (gateRadioActive) { gateRadioActive = false; A.stopGateRadio && A.stopGateRadio(true); }
     if (state === 'play' && (!Net || !Net.isCoop())) A.silenceWorld(true);
     if (sneaky && cause !== 'sneaky' && sneaky.attacking) sneaky.vanish(player, false);
@@ -5580,9 +5650,9 @@
     A.playMusic(null, 0.5);
     startDeathSound();
     A.playJumpscareSting && A.playJumpscareSting(cause);
-    if (!Net || !Net.isCoop()) {
-      const handledV285 = !!(entitiesV285 && entitiesV285.triggerJumpscare && entitiesV285.triggerJumpscare(cause, camera, player));
-      if (!handledV285) startClassicJumpscare(cause);
+    const handledV285 = !!(entitiesV285 && entitiesV285.triggerJumpscare && entitiesV285.triggerJumpscare(cause, camera, player));
+    if (!handledV285 && (!Net || !Net.isCoop())) {
+      startClassicJumpscare(cause);
     }
     A.setMothFlutter(0);
   }
@@ -5592,6 +5662,7 @@
     clearBerserkChroma();
     clearFlashStrobe();
     clearFallFx();
+    setAdminBlind(false);
     if (sneaky && sneaky.attacking) sneaky.vanish(player, false);
     if (fastone && (!Net || !Net.isCoop())) fastone.reset();
     if (state === 'play' && !siren.catchDisabled && (!Net || !Net.isCoop())) A.silenceWorld(true);
@@ -5640,7 +5711,7 @@
     const P = deathP || LO.TVFX.profile(S.fastDeath);
     LO.TVFX.dying(dieT, dieCause, P);    // red flood + the creature, red static, grey static
     if (dieCause !== 'siren' || (Net && Net.isCoop())) {
-      if ((!Net || !Net.isCoop()) && entitiesV285 && entitiesV285._jumpscare && entitiesV285.updateJumpscare) {
+      if (entitiesV285 && entitiesV285._jumpscare && entitiesV285.updateJumpscare) {
         entitiesV285.updateJumpscare(dt, camera, player);
         if (dieT > P.end && state === 'dying') finishDeath();
         return;
@@ -6999,16 +7070,7 @@
           try { hazards.update(simDt, player, siren, gameTime); } catch (e) { reportLoopErr('hazards', e); }
         }
         if (state === 'play' && !entLock && entitiesV285 && entitiesV285.update) {
-          let coopNames = null;
-          if (isCoop && Net && Array.isArray(Net.players)) {
-            _coopNames.length = 0;
-            for (let i = 0; i < Net.players.length; i++) {
-              const np = Net.players[i];
-              if (np && np.id !== Net.localId && !np.left && !np.hiddenAdmin && np.name) _coopNames.push(np.name);
-            }
-            coopNames = _coopNames;
-          }
-          try { entitiesV285.update(simDt, player, camera, siren, gameTime, { endingQueued, coopNames }); } catch (e) { reportLoopErr('entitiesV285', e); }
+          try { entitiesV285.update(simDt, player, camera, siren, gameTime, getEntitiesCoopCtx()); } catch (e) { reportLoopErr('entitiesV285', e); }
         }
         if (state === 'play') {
           updateCorkboardEasterEgg();
@@ -7816,6 +7878,7 @@
         if (!player || !world) return;
         coopTeamWiped = false;
         clearTimeout(deathTimer);
+        setAdminBlind(false);
         LO.TVFX && LO.TVFX.clear && LO.TVFX.clear();
         document.body.classList.remove('spectating');
         const sb = $('spectate-bar'); if (sb) sb.classList.remove('show');
@@ -7831,11 +7894,17 @@
         player.exhausted = false;
         player.windedTimer = 0;
         player.trapSlowTimer = 0;
+        player.rootPinTimer = 0;
         player.silentTime = 0;
         player.silentTick = 0;
         player.calm = false;
         player.noSilent = false;
         player.adminFrozen = false;
+        player.adminSpeedMult = 1;
+        player.adminSpeedTimer = 0;
+        player.adminInvertTimer = 0;
+        player.adminNoiseTimer = 0;
+        player.adminGod = false;
         state = 'play';
         player.enabled = !(LO.admin && LO.admin.open);
         const dest = (Number.isFinite(Number(x)) && Number.isFinite(Number(z)))
@@ -7844,7 +7913,10 @@
         teleportLocalPlayer(dest.x, dest.y, dest.z);
         if (Net && Net.getPlayer) {
           const me = Net.getPlayer(Net.localId);
-          if (me) { me.alive = true; me.health = 100; me.hiddenAdmin = false; Net.localHiddenAdmin = false; }
+          if (me) {
+            me.alive = true; me.health = 100; me.hiddenAdmin = false; Net.localHiddenAdmin = false;
+            me.adminFrozen = false; me.adminSpeedMult = 1; me.adminBlind = false; me.adminGod = false; me.adminInverted = false;
+          }
         }
         show('hud');
         A.silenceWorld && A.silenceWorld(false);
@@ -7944,7 +8016,7 @@
             }
             if (renderer && scene && camera) renderer.render(scene, camera);
           }
-          showHint(msg.targetName ? `Teleported to ${msg.targetName}.` : 'Teleported by Admin.', 2400);
+          showHint(msg.label || (msg.targetName ? `Teleported to ${msg.targetName}.` : 'Teleported by Admin.'), 2400);
         } else if (kind === 'heal') {
           if (player) {
             player.health = 100;
@@ -7952,19 +8024,54 @@
             player.exhausted = false;
             player.windedTimer = 0;
             player.trapSlowTimer = 0;
+            player.rootPinTimer = 0;
+            player.adminFrozen = false;
+            player.adminSpeedMult = 1;
+            player.adminSpeedTimer = 0;
+            player.adminInvertTimer = 0;
+            player.adminNoiseTimer = 0;
+            setAdminBlind(false);
             if (Net && Net.isCoop()) syncLocalPlayerNetState();
             updateCoopTeamHUD();
-            showHint('Health restored to 100 HP by Admin.', 2500);
+            showHint('Restored to 100 HP & cleared debuffs (Admin).', 2600);
           }
         } else if (kind === 'dmg') {
           if (player && player.alive && player.damage) {
-            player.damage(Number(msg.amount) || 25, 'siren');
-            showHint('Struck by Admin (-25 HP).', 2200);
+            const amt = Math.max(1, Number(msg.amount) || 25);
+            const wasGod = !!(LO.admin && LO.admin.god);
+            const wasPGod = !!player.adminGod;
+            if (msg.force) { if (LO.admin) LO.admin.god = false; player.adminGod = false; }
+            player.damage(amt, msg.cause || 'siren');
+            if (msg.force) { if (LO.admin) LO.admin.god = wasGod; player.adminGod = wasPGod; }
+            showHint(`Struck by Admin (-${amt} HP).`, 2200);
+          }
+        } else if (kind === 'set_hp_one') {
+          if (player && player.alive) {
+            player.health = 1;
+            player.shake = Math.max(player.shake || 0, 1.0);
+            A.staticBurst && A.staticBurst(null, 0.55, 0.75);
+            if (Net && Net.isCoop()) syncLocalPlayerNetState();
+            updateCoopTeamHUD();
+            showHint('Vitality crushed to 1 HP by Admin!', 2800);
           }
         } else if (kind === 'kill') {
-          if (state === 'play' && player && player.alive) {
-            dieBy(msg.cause || 'siren');
+          if (player && player.alive && (state === 'play' || state === 'paused' || state === 'spectate')) {
+            if (state === 'paused') { hideAllScreens(); show('hud'); state = 'play'; }
+            if (LO.admin && LO.admin.open) LO.admin.closePanel(true);
+            const wasGod = !!(LO.admin && LO.admin.god);
+            const wasPGod = !!player.adminGod;
+            if (LO.admin) LO.admin.god = false;
+            player.adminGod = false;
+            if (siren) siren.catchDisabled = false;
+            const cause = msg.cause || 'siren';
+            if (cause === 'siren' && typeof onCaught === 'function') onCaught();
+            else dieBy(cause);
+            if (LO.admin) LO.admin.god = wasGod;
+            player.adminGod = wasPGod;
           }
+        } else if (kind === 'timeout_kick') {
+          const reason = msg.reason || 'Timed out (0.1s Berserk Kick) by Admin.';
+          triggerBerserkTimeout(true, { localOnly: true, kickReason: reason });
         } else if (kind === 'revive') {
           reviveLocalPlayer(msg.x, msg.y, msg.z);
           showHint('Revived by Admin!', 2800);
@@ -7977,6 +8084,80 @@
           if (player) {
             player.adminFrozen = !!msg.frozen;
             showHint(player.adminFrozen ? 'Frozen in place by Admin.' : 'Unfrozen by Admin.', 2600);
+          }
+        } else if (kind === 'set_speed') {
+          if (player) {
+            const m = Math.max(0.05, Math.min(8, Number(msg.mult) || 1));
+            player.adminSpeedMult = m;
+            player.adminSpeedTimer = Math.max(0, Number(msg.duration) || 0);
+            if (Math.abs(m - 1) < 0.05) {
+              showHint('Movement speed restored to 1.0x.', 2200);
+            } else {
+              showHint(m < 1 ? `Movement CRIPPLED (${m}x speed) by Admin!` : `Movement HYPER BOOST (${m}x speed) by Admin!`, 2600);
+            }
+          }
+        } else if (kind === 'invert_controls') {
+          if (player) {
+            const dur = Math.max(0, Number(msg.duration) || 0);
+            player.adminInvertTimer = dur;
+            showHint(dur > 0 ? `Movement controls INVERTED for ${Math.round(dur)}s!` : 'Movement controls restored.', 2600);
+          }
+        } else if (kind === 'root_pin') {
+          if (player && player.alive) {
+            const dur = Math.max(1, Number(msg.duration) || 6);
+            player.rootPinTimer = Math.max(player.rootPinTimer || 0, dur);
+            player.trapSlowTimer = Math.max(player.trapSlowTimer || 0, dur);
+            player.shake = Math.max(player.shake || 0, 0.85);
+            A.rootSnare && A.rootSnare();
+            showHint('SNARED IN PLACE by Admin! Mash SPACE to struggle free!', 3200);
+          }
+        } else if (kind === 'drain_stamina') {
+          if (player) {
+            const dur = Math.max(1, Number(msg.duration) || 8);
+            player.stamina = 0;
+            player.exhausted = true;
+            player.windedTimer = Math.max(player.windedTimer || 0, dur);
+            player.adrenaline = 0;
+            player.adrenalineArmed = false;
+            showHint(`Stamina drained & winded (${Math.round(dur)}s) by Admin!`, 2600);
+          }
+        } else if (kind === 'adrenaline_boost') {
+          if (player) {
+            const dur = Math.max(2, Number(msg.duration) || 10);
+            player.adrenaline = Math.max(player.adrenaline || 0, dur);
+            player.exhausted = false;
+            player.windedTimer = 0;
+            player.stamina = player.maxStamina || 100;
+            A.adrenaline && A.adrenaline();
+            showHint(`Adrenaline Surge granted (${Math.round(dur)}s) by Admin!`, 2600);
+          }
+        } else if (kind === 'blind') {
+          const on = msg.enabled !== false;
+          const dur = Math.max(0, Number(msg.duration) || 0);
+          setAdminBlind(on, dur);
+          if (on) {
+            A.staticBurst && A.staticBurst(null, 0.65, 0.7);
+            showHint(dur > 0 ? `Blackout Blinded (${Math.round(dur)}s) by Admin!` : 'Screen Blackout enabled by Admin!', 2400);
+          } else {
+            showHint('Vision restored by Admin.', 2200);
+          }
+        } else if (kind === 'strip_gear') {
+          if (player) {
+            if (player.hidden || player.hideAnim) player.ejectFromHide && player.ejectFromHide();
+            player.hasMap = false;
+            player.mapOpen = false;
+            show('map-overlay', false);
+            document.body.classList.remove('map-open');
+            player.rocks = 0;
+            player.battery = 0;
+            player.flashOn = false;
+            A.click && A.click(false);
+            showHint('Map, rocks & flashlight battery STRIPPED by Admin!', 3200);
+          }
+        } else if (kind === 'god_grant') {
+          if (player) {
+            player.adminGod = !!msg.enabled;
+            showHint(player.adminGod ? 'Invincibility GRANTED by Admin!' : 'Invincibility REVOKED by Admin.', 2800);
           }
         } else if (kind === 'mute') {
           if (Net && Net.setAdminForceMuted) {
@@ -7998,16 +8179,68 @@
         } else if (kind === 'cut_lights') {
           if (player) {
             player.flashOn = false;
-            player.battery = Math.min(player.battery || 100, 15);
+            player.battery = msg.drainFull ? 0 : Math.min(player.battery || 100, 15);
             A.click && A.click(false);
-            showHint('Power Surge! Flashlight cut out (Admin).', 2600);
+            showHint(msg.drainFull ? 'Flashlight Battery DRAINED (0%) by Admin!' : 'Power Surge! Flashlight cut out (Admin).', 2600);
           }
         } else if (kind === 'shake') {
           if (player) {
-            player.shake = Math.max(player.shake || 0, 1.15);
-            player.triggerDizzy && player.triggerDizzy(0.95);
+            player.shake = Math.max(player.shake || 0, 1.35);
+            player.triggerDizzy && player.triggerDizzy(1.1);
           }
-          A.staticBurst && A.staticBurst(null, 0.9, 0.5);
+          A.staticBurst && A.staticBurst(null, 1.1, 0.75);
+        } else if (kind === 'loud_noise') {
+          A.init && A.init();
+          const preset = msg.preset || 'siren_blare';
+          if (preset === 'siren_blare') {
+            A.siren && A.siren(null, 'blare', 2.4);
+            A.boom && A.boom(1.8);
+            if (player) { player.shake = Math.max(player.shake || 0, 1.4); player.triggerDizzy && player.triggerDizzy(0.85); }
+          } else if (preset === 'death_scream') {
+            A.deathScream && A.deathScream();
+            A.staticBurst && A.staticBurst(null, 1.4, 0.95);
+            if (player) player.shake = Math.max(player.shake || 0, 1.5);
+          } else if (preset === 'ear_ringing') {
+            A.playRinging && A.playRinging();
+            A.staticBurst && A.staticBurst(null, 2.2, 1.0);
+            A.radioGarble && A.radioGarble(null, 2.0, 0.9);
+            if (player) player.triggerDizzy && player.triggerDizzy(1.25);
+          } else if (preset === 'jumpscare') {
+            A.playJumpscareSting && A.playJumpscareSting(msg.cause || 'mimic');
+            A.trailhoundAttack && A.trailhoundAttack();
+            if (player) player.shake = Math.max(player.shake || 0, 1.6);
+          } else if (preset === 'mimic_screech') {
+            A.mimicScreech && A.mimicScreech(player && player.pos);
+            A.tenantScream && A.tenantScream();
+            if (player) player.shake = Math.max(player.shake || 0, 1.25);
+          } else if (preset === 'noise_beacon') {
+            if (player) {
+              const dur = Math.max(4, Number(msg.duration) || 12);
+              player.adminNoiseTimer = Math.max(player.adminNoiseTimer || 0, dur);
+              player.spike = Math.max(player.spike || 0, 85);
+              player.shake = Math.max(player.shake || 0, 1.1);
+            }
+            A.siren && A.siren(null, 'blare', 1.8);
+            A.radioGarble && A.radioGarble(null, 1.5, 0.9);
+            showHint('85m LOUD NOISE BEACON ON YOU — Siren Head is locking in!', 3800);
+          }
+        } else if (kind === 'entity_attack') {
+          if (player && player.alive && (state === 'play' || state === 'paused')) {
+            const ent = msg.entity || 'fastone';
+            if (ent === 'fastone' && fastone && fastone.triggerLocalAttack) {
+              fastone.triggerLocalAttack(player, gameTime);
+            } else if (ent === 'sneaky' && sneaky) {
+              sneaky.cooldown = 0;
+              if (sneaky.forceSpawn && camera) sneaky.forceSpawn(player, camera);
+              else { sneaky.waveActive = true; sneaky.timer = 0.25; }
+            } else if (ent === 'mimic' && entitiesV285 && entitiesV285.forceMimic) {
+              entitiesV285.forceMimic(player, getEntitiesCoopCtx());
+            } else if (ent === 'trailhound' && entitiesV285 && entitiesV285.forceTrailhound) {
+              entitiesV285.forceTrailhound(player);
+            } else if (ent === 'timber' && entitiesV285 && entitiesV285.forceTimber) {
+              entitiesV285.forceTimber(player);
+            }
+          }
         } else if (kind === 'announce') {
           showAdminAnnouncement(msg.text, msg.durationMs);
         }
@@ -8088,21 +8321,109 @@
             }, tid);
           });
           recordAudit('SQUAD', 'BRING', `Brought ${targetLabel} to ${actorLabel}`);
+        } else if (cmd === 'tp_to_siren') {
+          if (siren && siren.pos) {
+            const ang = Math.atan2(siren.pos.x, siren.pos.z);
+            targets.forEach((tid, idx) => {
+              const a = ang + (idx - (targets.length - 1) * 0.5) * 0.55;
+              const tx = siren.pos.x + Math.sin(a) * 4.5;
+              const tz = siren.pos.z + Math.cos(a) * 4.5;
+              const ty = (world && world.floorHeightAt) ? world.floorHeightAt(tx, tz, 1) : 0;
+              Net.broadcastAdminFx({
+                kind: 'teleport',
+                x: tx,
+                y: ty,
+                z: tz,
+                lookX: siren.pos.x,
+                lookY: (siren.pos.y || 0) + 5.5,
+                lookZ: siren.pos.z,
+                label: 'Dropped right in front of Siren Head!',
+              }, tid);
+            });
+            recordAudit('WORLD', 'TP TO SIREN', `Teleported ${targetLabel} directly in front of Siren Head`);
+          }
+        } else if (cmd === 'scatter_tp') {
+          targets.forEach(tid => {
+            let sx = 0, sz = 0, sy = 0;
+            for (let attempt = 0; attempt < 24; attempt++) {
+              const r = 32 + Math.random() * 98;
+              const a = Math.random() * Math.PI * 2;
+              const cx = Math.cos(a) * r;
+              const cz = Math.sin(a) * r;
+              let blocked = false;
+              const cols = (world && world.queryColliders) ? world.queryColliders(cx, cz, 1.4) : (world && world.colliders ? world.colliders : []);
+              for (let ci = 0; ci < cols.length; ci++) {
+                const c = cols[ci];
+                if (!c || c.disabled || c.maxY < 0.3 || c.minY > 1.8) continue;
+                if (cx + 0.7 > c.minX && cx - 0.7 < c.maxX && cz + 0.7 > c.minZ && cz - 0.7 < c.maxZ) { blocked = true; break; }
+              }
+              if (!blocked) {
+                sx = cx; sz = cz;
+                sy = (world && world.floorHeightAt) ? world.floorHeightAt(sx, sz, 1) : 0;
+                break;
+              }
+            }
+            Net.broadcastAdminFx({ kind: 'teleport', x: sx, y: sy, z: sz, label: 'Randomly scattered across Hollow Creek!' }, tid);
+          });
+          recordAudit('SQUAD', 'SCATTER TP', `Randomly teleported ${targetLabel}`);
+        } else if (cmd === 'swap_players') {
+          if (targetId && targetId !== 'all' && targetId !== senderId) {
+            const sPos = senderPos();
+            const tPos = getPlayerPos(targetId);
+            Net.broadcastAdminFx({ kind: 'teleport', x: tPos.x, y: tPos.y, z: tPos.z, label: `Swapped positions with ${targetLabel}!` }, senderId);
+            Net.broadcastAdminFx({ kind: 'teleport', x: sPos.x, y: sPos.y, z: sPos.z, label: `Swapped positions with ${actorLabel}!` }, targetId);
+            recordAudit('SQUAD', 'SWAP', `Swapped positions between ${actorLabel} and ${targetLabel}`);
+          }
         } else if (cmd === 'heal') {
           targets.forEach(tid => {
             const p = Net.getPlayer(tid);
-            if (p) p.health = 100;
+            if (p) {
+              p.health = 100;
+              p.adminFrozen = false;
+              p.adminSpeedMult = 1;
+              p.adminBlind = false;
+              p.adminInverted = false;
+            }
             Net.broadcastAdminFx({ kind: 'heal' }, tid);
           });
-          recordAudit('SQUAD', 'HEAL', `Restored ${targetLabel} to 100 HP`);
+          recordAudit('SQUAD', 'HEAL', `Restored ${targetLabel} to 100 HP & cleared debuffs`);
         } else if (cmd === 'dmg') {
-          const amt = Number(extra.amount) || 25;
-          Net.broadcastAdminFx({ kind: 'dmg', amount: amt }, targetId);
+          const amt = Math.max(1, Number(extra.amount) || 25);
+          Net.broadcastAdminFx({ kind: 'dmg', amount: amt, cause: extra.cause || 'siren', force: !!extra.force }, targetId);
           recordAudit('SQUAD', 'DAMAGE', `Damaged ${targetLabel} (-${amt} HP)`);
+        } else if (cmd === 'set_hp_one') {
+          targets.forEach(tid => {
+            const p = Net.getPlayer(tid);
+            if (p && p.alive !== false) p.health = 1;
+            Net.broadcastAdminFx({ kind: 'set_hp_one' }, tid);
+          });
+          recordAudit('MODERATION', '1 HP', `Crushed ${targetLabel} down to 1 HP`);
         } else if (cmd === 'kill') {
           const cause = extra.cause || 'siren';
           Net.broadcastAdminFx({ kind: 'kill', cause }, targetId);
           recordAudit('MODERATION', 'KILL', `Eliminated ${targetLabel} (${cause})`);
+        } else if (cmd === 'timeout_kick') {
+          const reason = String(extra.reason || 'Timed out (0.1s Berserk Kick) by Admin.').slice(0, 140);
+          let kickedCount = 0;
+          targets.forEach(tid => {
+            if (!tid || tid === 'host' || tid === senderId) return;
+            kickedCount++;
+            Net.broadcastAdminFx({ kind: 'timeout_kick', reason }, tid);
+            setTimeout(() => {
+              if (Net && Net.kickPeer && Net.getPlayer) {
+                const pl = Net.getPlayer(tid);
+                if (pl && !pl.left) Net.kickPeer(tid, reason);
+              }
+            }, 2650);
+          });
+          if (kickedCount > 0) {
+            recordAudit('MODERATION', '0.1S TIMEOUT KICK', `0.1s Berserk Timeout Kicked ${targetLabel} (${reason})`);
+          }
+        } else if (cmd === 'match_timeout') {
+          if (Net.inGame) {
+            triggerBerserkTimeout(false);
+            recordAudit('WORLD', 'GLOBAL 0.1S TIMEOUT', 'Triggered 0.1s Berserk Timeout across entire match', 'All Players');
+          }
         } else if (cmd === 'revive') {
           coopTeamWiped = false;
           const sPos = senderPos();
@@ -8112,6 +8433,10 @@
             p.alive = true;
             p.health = 100;
             p.adminFrozen = false;
+            p.adminSpeedMult = 1;
+            p.adminBlind = false;
+            p.adminGod = false;
+            p.adminInverted = false;
             const rp = remotePlayers.get(tid);
             if (rp) { rp.alive = true; rp.health = 100; if (rp.root) rp.root.visible = true; }
             const off = extra.atSender ? { x: sPos.x + Math.cos(idx) * 1.8, y: sPos.y, z: sPos.z + Math.sin(idx) * 1.8 } : (world && world.spawn ? world.spawn : { x: 0, y: 0, z: 0 });
@@ -8131,6 +8456,99 @@
             Net.broadcastAdminFx({ kind: 'freeze', frozen: fr }, tid);
           });
           recordAudit('MODERATION', fr ? 'FREEZE' : 'UNFREEZE', `${fr ? 'Froze' : 'Unfroze'} movement for ${targetLabel}`);
+        } else if (cmd === 'set_speed') {
+          const mult = Math.max(0.05, Math.min(8, Number(extra.mult) || 1));
+          const dur = Math.max(0, Number(extra.duration) || 0);
+          targets.forEach(tid => {
+            const p = Net.getPlayer(tid);
+            if (p) p.adminSpeedMult = mult;
+            Net.broadcastAdminFx({ kind: 'set_speed', mult, duration: dur }, tid);
+          });
+          recordAudit('MODERATION', 'SPEED SCALE', `Set ${targetLabel} speed to ${mult}x${dur > 0 ? ` (${dur}s)` : ''}`);
+        } else if (cmd === 'invert_controls') {
+          const dur = Math.max(0, Number(extra.duration) || 0);
+          targets.forEach(tid => {
+            const p = Net.getPlayer(tid);
+            if (p) p.adminInverted = dur > 0;
+            Net.broadcastAdminFx({ kind: 'invert_controls', duration: dur }, tid);
+          });
+          recordAudit('MODERATION', 'INVERT WASD', dur > 0 ? `Inverted controls for ${targetLabel} (${dur}s)` : `Restored controls for ${targetLabel}`);
+        } else if (cmd === 'root_pin') {
+          const dur = Math.max(1, Number(extra.duration) || 6);
+          Net.broadcastAdminFx({ kind: 'root_pin', duration: dur }, targetId);
+          recordAudit('MODERATION', 'ROOT SNARE', `Pinned ${targetLabel} with Root-Snare (${dur}s)`);
+        } else if (cmd === 'drain_stamina') {
+          const dur = Math.max(1, Number(extra.duration) || 8);
+          Net.broadcastAdminFx({ kind: 'drain_stamina', duration: dur }, targetId);
+          recordAudit('MODERATION', 'DRAIN STAMINA', `Drained stamina & winded ${targetLabel} (${dur}s)`);
+        } else if (cmd === 'adrenaline_boost') {
+          const dur = Math.max(2, Number(extra.duration) || 10);
+          Net.broadcastAdminFx({ kind: 'adrenaline_boost', duration: dur }, targetId);
+          recordAudit('SQUAD', 'ADRENALINE', `Granted ${dur}s Adrenaline Surge to ${targetLabel}`);
+        } else if (cmd === 'blind') {
+          const on = extra.enabled !== false;
+          const dur = Math.max(0, Number(extra.duration) || 0);
+          targets.forEach(tid => {
+            const p = Net.getPlayer(tid);
+            if (p) p.adminBlind = on;
+            Net.broadcastAdminFx({ kind: 'blind', enabled: on, duration: dur }, tid);
+          });
+          recordAudit('MODERATION', on ? 'BLACKOUT BLIND' : 'UNBLIND', on ? `Blinded ${targetLabel}${dur > 0 ? ` (${dur}s)` : ''}` : `Restored vision for ${targetLabel}`);
+        } else if (cmd === 'strip_gear') {
+          Net.broadcastAdminFx({ kind: 'strip_gear' }, targetId);
+          recordAudit('MODERATION', 'STRIP GEAR', `Stripped map, rocks & battery from ${targetLabel}`);
+        } else if (cmd === 'god_grant') {
+          const on = !!extra.enabled;
+          targets.forEach(tid => {
+            const p = Net.getPlayer(tid);
+            if (p) p.adminGod = on;
+            Net.broadcastAdminFx({ kind: 'god_grant', enabled: on }, tid);
+          });
+          recordAudit('SQUAD', 'GOD MODE', `${on ? 'Granted' : 'Revoked'} Invincibility for ${targetLabel}`);
+        } else if (cmd === 'loud_noise') {
+          const preset = String(extra.preset || 'siren_blare');
+          const dur = Math.max(4, Number(extra.duration) || 12);
+          Net.broadcastAdminFx({ kind: 'loud_noise', preset, cause: extra.cause || 'mimic', duration: dur }, targetId);
+          if (preset === 'noise_beacon' && siren && Net.inGame) {
+            const firstTid = targets[0] || 'host';
+            const pos = getPlayerPos(firstTid);
+            siren.fenceLockPos = null; siren.ignorePlayerUntil = 0; siren.fenceDistractUntil = 0;
+            siren.anger = Math.max(siren.anger || 0, 88);
+            siren.lastHeard.set(pos.x, pos.y || 0, pos.z);
+            siren.lastHeardTime = gameTime;
+            if (siren.hearNoise) siren.hearNoise(pos, 95, firstTid);
+          }
+          recordAudit('MODERATION', 'LOUD NOISE', `Blasted "${preset}" audio at ${targetLabel}`);
+        } else if (cmd === 'siren_hunt_target') {
+          if (siren && Net.inGame) {
+            const tid = (targetId === 'all' ? (senderId === 'host' ? 'host' : targets[0]) : targetId) || 'host';
+            const pos = getPlayerPos(tid);
+            if (extra.warpClose) {
+              const ang = Math.random() * Math.PI * 2;
+              siren.pos.set(pos.x + Math.cos(ang) * 28, 0, pos.z + Math.sin(ang) * 28);
+              if (siren.root) siren.root.visible = true;
+            }
+            siren.anger = 100;
+            siren.fenceLockPos = null; siren.ignorePlayerUntil = 0; siren.fenceDistractUntil = 0;
+            siren.lastHeard.set(pos.x, pos.y || 0, pos.z);
+            siren.lastHeardTime = gameTime;
+            siren.startHunt(Math.hypot(pos.x - siren.pos.x, pos.z - siren.pos.z));
+            Net.broadcastAdminFx({ kind: 'announce', text: targetId === 'all' ? 'Siren Head is hunting the squad!' : `Siren Head locked onto ${targetLabel}!`, durationMs: 4200 }, targetId);
+            recordAudit('WORLD', 'SIREN LOCK', `Sent Siren Head hunting ${targetLabel}${extra.warpClose ? ' (warped close)' : ''}`);
+          }
+        } else if (cmd === 'entity_attack') {
+          const ent = String(extra.entity || 'fastone');
+          Net.broadcastAdminFx({ kind: 'entity_attack', entity: ent }, targetId);
+          recordAudit('WORLD', 'ENTITY ASSAULT', `Dispatched ${ent} onto ${targetLabel}`);
+        } else if (cmd === 'storm_burst') {
+          if (Net.inGame) {
+            storm.phase = 'peak';
+            storm.timer = Math.max(storm.timer || 0, 26);
+            storm.peakRain = 1;
+            const ang = Math.random() * Math.PI * 2;
+            triggerStormLightning(1.18, Math.cos(ang), Math.sin(ang), 0.35, false);
+            recordAudit('WORLD', 'STORM BURST', 'Summoned peak rainstorm & close lightning strike', 'Room');
+          }
         } else if (cmd === 'mute') {
           const muted = !!extra.muted;
           targets.forEach(tid => {
@@ -8266,8 +8684,8 @@
             recordAudit('WORLD', 'SNEAKY ONE', 'Dispatched The Sneaky One wave', 'All Players');
           }
         } else if (cmd === 'cut_lights') {
-          Net.broadcastAdminFx({ kind: 'cut_lights' }, targetId);
-          recordAudit('WORLD', 'CUT LIGHTS', `Triggered flashlight power surge on ${targetLabel}`);
+          Net.broadcastAdminFx({ kind: 'cut_lights', drainFull: !!extra.drainFull }, targetId);
+          recordAudit('WORLD', 'CUT LIGHTS', `Triggered flashlight power surge${extra.drainFull ? ' (0% Drain)' : ''} on ${targetLabel}`);
         } else if (cmd === 'global_shake') {
           Net.broadcastAdminFx({ kind: 'shake' }, targetId);
           recordAudit('WORLD', 'TREMOR', `Triggered static & tremor burst on ${targetLabel}`);
@@ -9275,8 +9693,9 @@ function boot() {
       getFastOne: () => fastone,
       getHazards: () => hazards,
       getEntitiesV285: () => entitiesV285,
+      getCoopEntitiesCtx: getEntitiesCoopCtx,
       forceTrailhound: () => entitiesV285 && player && entitiesV285.forceTrailhound(player),
-      forceMimic: () => entitiesV285 && player && entitiesV285.forceMimic(player, { coopNames: Net && Net.players ? Net.players.map(p => p.name) : [] }),
+      forceMimic: () => entitiesV285 && player && entitiesV285.forceMimic(player, getEntitiesCoopCtx()),
       forceTimber: () => entitiesV285 && player && entitiesV285.forceTimber(player),
       triggerMorseEasterEgg: () => queueWaterTowerMorse('HELP RUN'),
       toggleDeathArchive: () => { if (deathRoom) { deathRoom.toggleArchiveTape(); syncDeathArchiveHint(); } },
@@ -9493,6 +9912,9 @@ function boot() {
             ? { x: player.pos.x, y: player.pos.y, z: player.pos.z }
             : (rp && rp.pos ? { x: rp.pos.x, y: rp.pos.y, z: rp.pos.z } : { x: 0, y: 0, z: 0 });
           const hp = isMe && player ? player.health : (rp ? rp.health : p.health);
+          const speedMult = isMe && player && player.adminSpeedMult !== undefined
+            ? player.adminSpeedMult
+            : (p.adminSpeedMult !== undefined ? p.adminSpeedMult : 1);
           return {
             id: p.id,
             slot: p.slot,
@@ -9504,6 +9926,10 @@ function boot() {
             alive: p.alive !== false && !p.left,
             hidden: !!(isMe && player ? (player.hidden || player.hideAnim) : p.hidden),
             frozen: !!(isMe && player ? player.adminFrozen : p.adminFrozen),
+            speedMult,
+            blind: !!((isMe ? ($('admin-blind-overlay') && $('admin-blind-overlay').classList.contains('show')) : p.adminBlind)),
+            inverted: !!(isMe && player ? (player.adminInvertTimer > 0) : p.adminInverted),
+            god: !!(isMe && player ? player.adminGod : p.adminGod),
             ping: typeof p.ping === 'number' ? Math.round(p.ping) : null,
             health: typeof hp === 'number' ? Math.max(0, Math.round(hp)) : 100,
             hasMic: !!vs.hasMic,
