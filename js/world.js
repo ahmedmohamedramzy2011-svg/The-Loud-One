@@ -3348,6 +3348,124 @@
     };
     const wingFenceGeo25 = makeWingFenceGeo(2.54, [-0.90, -0.45, 0.0, 0.45, 0.90]);
     const wingFenceGeo06 = makeWingFenceGeo(0.62, [0.0]);
+    const gatePostMat = mat({ map: T('wood'), color: 0x3e352c, roughness: 0.94, metalness: 0.02 });
+    const gateCapMat = mat({ map: T('wood'), color: 0x312a23, roughness: 0.94, metalness: 0.02 });
+    const gateRailMat = mat({ map: T('wood'), color: 0x504538, roughness: 0.91, metalness: 0.02 });
+    const gateSlatMat = mat({ map: T('wood'), color: 0x5c5042, roughness: 0.89, metalness: 0.02 });
+    const gateSlatAltMat = mat({ map: T('wood'), color: 0x675a4b, roughness: 0.89, metalness: 0.02 });
+    const gateIronMat = mat({ color: 0x22262b, roughness: 0.44, metalness: 0.68 });
+    function addGateOrientedBox(material, w, h, d, wx, wy, wz, ry, grainMode) {
+      const g = new THREE.BoxGeometry(w, h, d);
+      const uvs = g.attributes.uv;
+      for (let i = 0; i < uvs.count; i++) {
+        const u = uvs.getX(i), v = uvs.getY(i);
+        if (grainMode === 'v') uvs.setXY(i, v * 0.85, u * 0.45);
+        else if (grainMode === 'h') uvs.setXY(i, u * 1.25, v * 0.35);
+      }
+      _q.setFromEuler(_e.set(0, ry || 0, 0));
+      g.applyMatrix4(_m4.compose(_p.set(wx, wy, wz), _q, _s.set(1, 1, 1)));
+      const map = decoMap();
+      if (!map.has(material)) map.set(material, []);
+      map.get(material).push(g.index ? g.toNonIndexed() : g);
+    }
+    function addGateOrientedStrut(material, x0, y0, z0, x1, y1, z1, w, d) {
+      _dir.set(x1 - x0, y1 - y0, z1 - z0);
+      const len = _dir.length();
+      if (len < 1e-4) return;
+      _dir.divideScalar(len);
+      const g = new THREE.BoxGeometry(w, len, d);
+      const uvs = g.attributes.uv;
+      for (let i = 0; i < uvs.count; i++) {
+        const u = uvs.getX(i), v = uvs.getY(i);
+        uvs.setXY(i, v * 1.15, u * 0.35);
+      }
+      _q.setFromUnitVectors(_up, _dir);
+      g.applyMatrix4(_m4.compose(_p.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5), _q, _s.set(1, 1, 1)));
+      const map = decoMap();
+      if (!map.has(material)) map.set(material, []);
+      map.get(material).push(g.index ? g.toNonIndexed() : g);
+    }
+    function buildOpenWoodlandGate(px, pz, r, outX, outZ) {
+      const alongX = r === 0;
+      const uX = alongX ? 1 : 0, uZ = alongX ? 0 : 1;
+      const toWorld = (u, v) => [px + u * uX + v * outX, pz + u * uZ + v * outZ];
+
+      // Twin heavy weathered timber gate posts (right post cleanly encloses adjacent +3.09 fence post)
+      [-2.91, 3.08].forEach(uPos => {
+        const [gx, gz] = toWorld(uPos, 0);
+        addGateOrientedBox(gateCapMat, 0.36, 0.14, 0.36, gx, 0.07, gz, r, 'h');
+        addGateOrientedBox(gatePostMat, 0.28, 2.50, 0.28, gx, 1.25, gz, r, 'v');
+        addGateOrientedBox(gateIronMat, 0.305, 0.07, 0.305, gx, 2.26, gz, r);
+        addGateOrientedBox(gateCapMat, 0.36, 0.07, 0.36, gx, 2.535, gz, r, 'h');
+        addGateOrientedBox(gatePostMat, 0.24, 0.055, 0.24, gx, 2.598, gz, r, 'h');
+        collider(gx - 0.17, gx + 0.17, gz - 0.17, gz + 0.17, 2.62);
+      });
+
+      // Double-leaf wooden gate wings swung wide open outward into the woodland trail apron
+      const wingLen = 2.72;
+      const wings = [
+        { hingeU: -2.74, hingeV: 0.16, dirU: Math.cos(134 * Math.PI / 180), dirV: Math.sin(134 * Math.PI / 180) },
+        { hingeU: 2.91, hingeV: 0.16, dirU: -Math.cos(129 * Math.PI / 180), dirV: Math.sin(129 * Math.PI / 180) },
+      ];
+      wings.forEach((wg, wi) => {
+        const [hx, hz] = toWorld(wg.hingeU, wg.hingeV);
+        const wxAxis = wg.dirU * uX + wg.dirV * outX;
+        const wzAxis = wg.dirU * uZ + wg.dirV * outZ;
+        const ry = Math.atan2(-wzAxis, wxAxis);
+        const txAxis = Math.sin(ry), tzAxis = Math.cos(ry);
+        const slatSide = (txAxis * (px - hx) + tzAxis * (pz - hz)) >= 0 ? 1 : -1;
+        const placeWing = (matUse, lenW, h, thickD, s, y, t, grain) => {
+          const cx = hx + s * wxAxis + t * txAxis;
+          const cz = hz + s * wzAxis + t * tzAxis;
+          addGateOrientedBox(matUse, lenW, h, thickD, cx, y, cz, ry, grain);
+        };
+
+        // Timber frame: heel stile, latch stile, 3 horizontal rails, and diagonal Z-brace
+        placeWing(gateRailMat, 0.12, 1.98, 0.085, 0.065, 1.13, 0, 'v');
+        placeWing(gateRailMat, 0.12, 1.98, 0.085, wingLen - 0.065, 1.13, 0, 'v');
+        placeWing(gateRailMat, wingLen, 0.11, 0.07, wingLen * 0.5, 0.44, 0, 'h');
+        placeWing(gateRailMat, wingLen, 0.095, 0.065, wingLen * 0.5, 1.16, 0, 'h');
+        placeWing(gateRailMat, wingLen, 0.11, 0.07, wingLen * 0.5, 1.92, 0, 'h');
+
+        const s0 = 0.11, s1 = wingLen - 0.11;
+        addGateOrientedStrut(
+          gateRailMat,
+          hx + s0 * wxAxis, 0.48, hz + s0 * wzAxis,
+          hx + s1 * wxAxis, 1.88, hz + s1 * wzAxis,
+          0.095, 0.065
+        );
+
+        // 6 spaced weathered vertical wooden pickets matching adjacent perimeter fence
+        const slatPositions = [0.36, 0.75, 1.14, 1.53, 1.92, 2.31];
+        slatPositions.forEach((sp, si) => {
+          const jH = (((si + wi * 3) * 37) % 5 - 2) * 0.025;
+          const sh = 2.00 + jH;
+          const sMat = (si + wi) % 2 === 0 ? gateSlatMat : gateSlatAltMat;
+          placeWing(sMat, 0.21, sh, 0.042, sp, 0.14 + sh * 0.5, slatSide * 0.056, 'v');
+        });
+
+        // Forged iron strap hinges + hinge barrels + bolts
+        [0.44, 1.92].forEach(hy => {
+          decoCyl(gateIronMat, 0.034, 0.034, 0.16, hx, hy, hz, 8);
+          placeWing(gateIronMat, 0.16, 0.10, 0.10, -0.05, hy, 0);
+          placeWing(gateIronMat, 0.72, 0.068, 0.088, 0.36, hy, 0);
+          placeWing(gateIronMat, 0.045, 0.045, 0.11, 0.24, hy, 0);
+          placeWing(gateIronMat, 0.045, 0.045, 0.11, 0.58, hy, 0);
+        });
+
+        // Forged iron slide latch, drop-rod & pull handle on latch stile
+        placeWing(gateIronMat, 0.034, 0.64, 0.034, wingLen - 0.04, 0.88, 0);
+        placeWing(gateIronMat, 0.08, 0.048, 0.095, wingLen - 0.04, 0.58, 0);
+        placeWing(gateIronMat, 0.22, 0.052, 0.095, wingLen - 0.03, 1.16, 0);
+        placeWing(gateIronMat, 0.065, 0.13, 0.032, wingLen + 0.035, 1.24, 0);
+
+        // Tight segmented AABB colliders along the open wooden wing
+        [0.48, 1.36, 2.24].forEach(cs => {
+          const cx = hx + cs * wxAxis, cz = hz + cs * wzAxis;
+          collider(cx - 0.34, cx + 0.34, cz - 0.34, cz + 0.34, 2.35);
+        });
+      });
+    }
     [[0, E - 0.5, 0], [0, -E + 0.5, 0], [E - 0.5, 0, Math.PI / 2], [-E + 0.5, 0, Math.PI / 2]].forEach(([x, z, r]) => {
       // Seal negative (-112.5..-110.0) and positive (+112.0..+112.5) corner seams on all 4 sides
       [[-111.25, 1.32, wingFenceGeo25], [112.25, 0.38, wingFenceGeo06]].forEach(([off, halfSpan, wGeo]) => {
@@ -3361,7 +3479,7 @@
       for (let k = -HALF; k < HALF; k += 6) {
         if (z < 0 && r === 0 && Math.abs(k + 3) < 7) continue; // entrance gap
         const px = r ? x : k + 3, pz = r ? k + 3 : z;
-        // 3 permanent broken woodland trail gates (East -> Lookout, North -> Ranger Evidence, West -> Forest Loop)
+        // 3 permanent wide-open wooden woodland trail gates (East -> Lookout, North -> Ranger Evidence, West -> Forest Loop)
         const isPermGate = forestRing && (
           (r !== 0 && x > 0 && Math.abs(pz - 27) < 3.1) ||
           (r === 0 && z > 0 && Math.abs(px + 27) < 3.1) ||
@@ -3378,16 +3496,9 @@
         if (isPermGate) {
           p.visible = false;
           col.disabled = true;
-          // permanent weathered gate posts & fallen gate slats framing the woodland trail entry
-          const alongX = r === 0;
-          [-2.91, 2.91].forEach(off => {
-            const gx = px + (alongX ? off : 0), gz = pz + (alongX ? 0 : off);
-            decoBox(M.trim, 0.22, 2.42, 0.22, gx, 1.21, gz);
-            decoBox(M.trim, 0.28, 0.09, 0.28, gx, 2.46, gz);
-            collider(gx - 0.16, gx + 0.16, gz - 0.16, gz + 0.16, 2.4);
-          });
-          decoBox(M.wood, 0.20, 0.05, 1.85, px + (alongX ? -0.9 : 1.2), 0.04, pz + (alongX ? 1.1 : -0.8), 0, 0.42, 0);
-          decoBox(M.wood, 0.18, 0.05, 1.55, px + (alongX ? 1.1 : -1.1), 0.04, pz + (alongX ? -0.9 : 0.9), 0, -0.55, 0);
+          const outX = r === 0 ? 0 : (x > 0 ? 1 : -1);
+          const outZ = r === 0 ? (z > 0 ? 1 : -1) : 0;
+          buildOpenWoodlandGate(px, pz, r, outX, outZ);
         }
         W.fences.push({
           mesh: p,
@@ -3561,9 +3672,9 @@
     const ringPerches = [];
     if (forestRing) {
       // Reserve gate aprons, landmark clearings, south highway & hero pine corridor
-      reserveBox(107, 121, 21, 33, 'trail');
-      reserveBox(-33, -21, 107, 121, 'trail');
-      reserveBox(-121, -107, -33, -21, 'trail');
+      reserveBox(107, 121, 19.5, 33.5, 'trail');
+      reserveBox(-34.5, -20.5, 107, 121, 'trail');
+      reserveBox(-121, -107, -34.5, -20.5, 'trail');
       reserveBox(129.5, 146.5, 20.5, 33.5, 'landmark'); // Fire Lookout Tower clearing
       reserveBox(-34.5, -19.5, 130.5, 145.5, 'landmark'); // Wrecked Ranger Truck clearing
       reserveBox(-14, 14, -520, -HALF, 'road');
