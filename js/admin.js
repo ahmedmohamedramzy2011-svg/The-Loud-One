@@ -1142,8 +1142,51 @@
         break;
       case 'p-rocks':
         if (!ensurePlayContext()) return;
-        player.rocks = LO.MAX_ROCKS || 3;
+        player.rocks = (LO.ITEM_CAPS ? LO.ITEM_CAPS.rocks : 3) + (player._gearTacticalPouch ? 1 : 0);
         setStatus(`Inventory set to ${player.rocks} rocks.`);
+        break;
+      case 'p-items-max': {
+        if (!ensurePlayContext() || !H.giveSurvivalItems) return;
+        const it = H.giveSurvivalItems();
+        setStatus(it
+          ? `Refilled items — Bat:${it.batteries} · Bandage:${it.bandages} · Flare:${it.flares} · Rock:${it.rocks}.`
+          : 'Survival items refilled.');
+        break;
+      }
+      case 'p-give-nvg':
+        if (!ensurePlayContext() || !H.giveNvg) return;
+        H.giveNvg(false);
+        setStatus('NVG granted & crate marked collected ([4] toggles NVG, [V] triggers NVG Flash).');
+        break;
+      case 'p-toggle-nvg': {
+        if (!ensurePlayContext() || !H.toggleNvg) return;
+        const wasEnabled = player.enabled;
+        player.enabled = true;
+        const on = H.toggleNvg();
+        player.enabled = wasEnabled;
+        setStatus(on ? 'Night Vision Goggles ENABLED.' : 'Night Vision Goggles DISABLED.');
+        break;
+      }
+      case 'p-nvg-flash-cd':
+        if (!ensurePlayContext() || !H.resetNvgFlashCd) return;
+        H.resetNvgFlashCd();
+        setStatus('NVG Flash cooldown reset to 0s (press V while NVG is active).');
+        break;
+      case 'p-tracker-ping':
+        if (!ensurePlayContext() || !H.pingTracker) return;
+        H.pingTracker();
+        setStatus('Motion Tracker ping fired!');
+        break;
+      case 'p-give-adr-shot': {
+        if (!ensurePlayContext() || !H.giveAdrenalineShot) return;
+        const shots = H.giveAdrenalineShot();
+        setStatus(`Adrenaline Shots carried: ${shots} ([6] to inject).`);
+        break;
+      }
+      case 'p-unlock-gear':
+        if (!H.unlockAllGearQa) return;
+        H.unlockAllGearQa();
+        setStatus('QA: All 6 Challenge Gear unlocked & enabled (and granted in current run if active).');
         break;
       case 'p-adrenaline':
         if (!ensurePlayContext()) return;
@@ -1226,7 +1269,12 @@
       case 'ev-ending':
         if (!ensurePlayContext()) return;
         admin.closePanel(true);
-        H.startEnding();
+        H.startEnding('standard');
+        return;
+      case 'ev-ending-secret':
+        if (!ensurePlayContext() || !H.triggerSecretOverrideNow) return;
+        admin.closePanel(true);
+        H.triggerSecretOverrideNow();
         return;
       case 'ev-reset':
         if (!ensurePlayContext()) return;
@@ -1533,6 +1581,22 @@
       case 'w-wind':
         admin.windOverride = H.setWindOverride ? H.setWindOverride(arg) : (arg || 'normal');
         setStatus(`Wind / Atmosphere override: ${admin.windOverride.toUpperCase()}`);
+        break;
+      case 'w-storm-peak':
+        if (!ensurePlayContext() || !H.forceStorm) return;
+        H.forceStorm('peak');
+        if (H.strikeLightning) H.strikeLightning();
+        setStatus('Forced PEAK RAINSTORM + lightning bolt (noise masked -45%)!');
+        break;
+      case 'w-storm-calm':
+        if (!ensurePlayContext() || !H.forceStorm) return;
+        H.forceStorm('calm');
+        setStatus('Cleared storm to CALM night sky.');
+        break;
+      case 'w-storm-bolt':
+        if (!ensurePlayContext() || !H.strikeLightning) return;
+        H.strikeLightning();
+        setStatus('Struck lightning bolt & queued directional thunder!');
         break;
       case 'tp-coords':
         if (!ensurePlayContext()) return;
@@ -1873,13 +1937,27 @@
         btn('Damage -25 HP', 'p-dmg'),
         btn('Refill Stamina', 'p-stamina'),
         btn('Refill Battery 100%', 'p-battery'),
-        btn('Give 3 Rocks', 'p-rocks'),
+        btn('Give Max Survival Items', 'p-items-max', null, 'primary'),
+        btn('Give Max Rocks', 'p-rocks'),
         btn('Trigger Adrenaline', 'p-adrenaline'),
         btn('Reset Adr. Cooldown', 'p-adrenaline-cd'),
         btn('Apply Winded (5s)', 'p-winded'),
-        btn('Clear Bear Trap Slow', 'p-clear-slow'),
+        btn('Clear Slow / Pin / Static', 'p-clear-slow'),
         btn('Test Dizzy + Shake', 'p-dizzy'),
         btn('Give Town Map', 'p-give-map', null, 'primary'),
+      ]));
+
+      const plNow = H && H.getPlayer && H.getPlayer();
+      const gearTitle = plNow
+        ? `CHALLENGE GEAR & GADGETS · NVG:${plNow.hasNvg ? (plNow.nvgOn ? 'ON' : 'READY') : 'NONE'} · TRK:${plNow.hasTracker ? ((plNow.trackerCd || 0) > 0 ? Math.ceil(plNow.trackerCd) + 's' : 'READY') : 'LOCKED'} · ADR SHOTS:${plNow.adrenalineShots || 0}`
+        : 'CHALLENGE GEAR & GADGETS';
+      body.appendChild(group(gearTitle, [
+        btn('Give NVG Crate Item', 'p-give-nvg', null, 'primary'),
+        btn('Toggle NVG Vision', 'p-toggle-nvg'),
+        btn('Reset NVG Flash CD [V]', 'p-nvg-flash-cd'),
+        btn('Ping Motion Tracker [5]', 'p-tracker-ping', null, 'primary'),
+        btn('Give +1 Adrenaline Shot [6]', 'p-give-adr-shot', null, 'primary'),
+        btn('Unlock All 6 Gear (QA)', 'p-unlock-gear', null, 'danger'),
       ]));
 
       const speedCard = document.createElement('div');
@@ -1960,7 +2038,8 @@
       bulk.append(
         btn('Collect 4 / 5', 'ev-4'),
         btn('Collect 5 / 5 (Unlock / Queue)', 'ev-all', null, 'primary'),
-        btn('Trigger Ending Cutscene', 'ev-ending'),
+        btn('Trigger Standard Ending', 'ev-ending', null, 'primary'),
+        btn('Trigger SECRET Ending (Terminated)', 'ev-ending-secret', null, 'danger'),
         btn('Reset Evidence', 'ev-reset'),
         btn('Unlock Hint Now', 'ev-hint')
       );
@@ -1990,6 +2069,7 @@
         btn('TP Cell Tower Deck', 'm-tp-tower-top'),
         btn('Start 50s Uplink Now', 'm-upload-start', null, 'danger'),
         btn('Skip Upload -> Berserk Evac!', 'm-upload-finish', null, 'danger'),
+        btn('Override Tower (SECRET ENDING)', 'ev-ending-secret', null, 'danger'),
         btn('Evac Timer -> 10s', 'm-evac-set10', null, 'danger'),
         btn('Evac Timer -> 30s', 'm-evac-set30'),
         btn(ms && ms.evacFrozen ? 'Unfreeze Evac Clock' : 'Freeze Evac Clock', 'm-evac-freeze'),
@@ -2031,6 +2111,16 @@
         btn('Time +5m', 'w-time-add', 300),
         btn('Restart Run (Skip Intro)', 'restart-run'),
         btn('Quit To Title', 'go-title'),
+      ]));
+
+      const stormLive = H && H.getStormState ? H.getStormState() : null;
+      const stormLbl = stormLive
+        ? `DYNAMIC STORM & WEATHER — ${String(stormLive.phase).toUpperCase()} · RAIN ${Math.round((stormLive.rain || 0) * 100)}% · NOISE MASK -${Math.round((1 - (stormLive.muffle || 1)) * 100)}%`
+        : 'DYNAMIC STORM & WEATHER CONTROL';
+      body.appendChild(group(stormLbl, [
+        btn('Force Peak Rainstorm', 'w-storm-peak', null, 'primary'),
+        btn('Strike Lightning Bolt', 'w-storm-bolt', null, 'danger'),
+        btn('Clear Storm to Calm', 'w-storm-calm'),
       ]));
 
       const windCard = document.createElement('div');
@@ -2128,10 +2218,14 @@
       }
       const repCnt = H && H.getReplayCount ? H.getReplayCount() : 0;
       const evSum = ev285 && ev285.getSummary ? ev285.getSummary() : null;
+      const stDbg = H && H.getStormState ? H.getStormState() : null;
+      const stormDbgTxt = stDbg
+        ? `Phase: <b>${String(stDbg.phase).toUpperCase()}</b> · Rain: <b>${Math.round((stDbg.rain || 0) * 100)}%</b> · Noise Mask: <b>-${Math.round((1 - (stDbg.muffle || 1)) * 100)}%</b>`
+        : '-';
       dBody.innerHTML =
         `Siren Head: <b>${shDist}</b> · Nearest Moth: <b>${mothDist}</b> · Nearest Evidence: <b>${evDist}</b> · Nearest Hide Spot: <b>${hideDist}</b><br>` +
         `Trailhound: <b>${evSum ? String(evSum.houndState).toUpperCase() : '-'} (${houndDist})</b> · Mimic: <b>${evSum ? String(evSum.mimicState).toUpperCase() : '-'} (${mimicDist})</b> · False Pine: <b>${timberDist}</b><br>` +
-        `Replay Buffer: <b>${repCnt}</b> frames`;
+        `Storm: ${stormDbgTxt} · Replay Buffer: <b>${repCnt}</b> frames`;
       distCard.append(dh, dBody);
       body.appendChild(distCard);
 
@@ -2409,7 +2503,8 @@
         mkDirBtn('Give Map (All)', '', () => runCmd('give_map', 'all', null, 'Granted Town Map to squad.'), !inCoop),
         mkDirBtn('Force Start Match', 'primary', () => runCmd('start_match', 'all', null, 'Force-starting match...'), !inCoop || !!(Net && Net.inGame)),
         mkDirBtn('Skip Cutscene', '', () => runCmd('skip_cutscene', 'all', null, 'Skipped opening cutscene for squad.'), !inCoop),
-        mkDirBtn('Force Ending', 'primary', () => runCmd('force_ending', 'all', null, 'Triggered ending sequence for squad.'), !inCoop || !(Net && Net.inGame)),
+        mkDirBtn('Force Standard Ending', 'primary', () => runCmd('force_ending', 'all', null, 'Triggered standard ending sequence for squad.'), !inCoop || !(Net && Net.inGame)),
+        mkDirBtn('Force SECRET Ending', 'danger', () => runCmd('force_ending', 'all', { endingType: 'secret_override' }, 'Triggered SECRET ENDING (Signal Terminated) for squad!'), !inCoop || !(Net && Net.inGame)),
         mkDirBtn('Force Team Wipe', 'danger', () => runCmd('force_wipe', 'all', null, 'Triggered squad wipe!'), !inCoop || !(Net && Net.inGame)),
         mkDirBtn(`Unban All (${bannedCnt})`, '', () => runCmd('unban_all', 'all', null, 'Cleared room ban list.'), !inCoop || bannedCnt === 0)
       );
@@ -3277,6 +3372,21 @@
     const ev285 = H.getEntitiesV285 && H.getEntitiesV285();
     const evSum = ev285 && ev285.getSummary ? ev285.getSummary() : null;
     const msLive = H && H.getMissionState ? H.getMissionState() : null;
+    const stLive = H && H.getStormState ? H.getStormState() : null;
+    const gearParts = [];
+    if (player) {
+      gearParts.push(`BAT:${player.batteries || 0}`);
+      gearParts.push(`BND:${player.bandages || 0}`);
+      gearParts.push(`FLR:${player.flares || 0}`);
+      gearParts.push(`RCK:${player.rocks || 0}`);
+      if (player.hasNvg) gearParts.push(`NVG:${player.nvgOn ? 'ON' : 'RDY'}(V:${Math.ceil(player.nvgFlashCd || 0)}s)`);
+      if (player.hasTracker) gearParts.push(`TRK:${Math.ceil(player.trackerCd || 0)}s`);
+      if (player.adrenalineShots) gearParts.push(`SHOT:${player.adrenalineShots}`);
+    }
+    const itemsGearTxt = gearParts.length ? gearParts.join(' · ') : '-';
+    const stormTxt = stLive
+      ? `${String(stLive.phase).toUpperCase()} (${Math.round((stLive.rain || 0) * 100)}% · MASK -${Math.round((1 - (stLive.muffle || 1)) * 100)}%)`
+      : '-';
     const v285Txt = evSum
       ? `HOUND:${String(evSum.houndState).toUpperCase()} · MIMIC:${String(evSum.mimicState).toUpperCase()} · PINES:${evSum.timberAwake}/${evSum.timberCount} · SNARES:${evSum.snaresArmed}/${evSum.snaresTotal} · CROWS:${evSum.flocksReady}/${evSum.flocksTotal}`
       : '-';
@@ -3288,11 +3398,13 @@
       `<div><b>STATE</b> ${st.toUpperCase()} (${LO.settings ? 'v' + LO.settings.gameVersion : ''})</div>` +
       `<div><b>POS</b> ${px}, ${py}, ${pz}</div>` +
       `<div><b>PLAYER</b> ${hp}HP · ${staTxt} · ${bat}% BAT · ${noise}m NOISE · MAP ${mapTxt}${slowTxt}${pinTxt}</div>` +
+      `<div><b>GEAR</b> ${itemsGearTxt}</div>` +
       `<div><b>ADRENALINE</b> ${adr}${player && player.windedTimer > 0 ? ` · WINDED ${player.windedTimer.toFixed(1)}s` : ''}</div>` +
       `<div><b>SIREN</b> ${shState} · ${shDist} · ANGER ${shAnger}</div>` +
       `<div><b>AMBUSH</b> FAST:${foTxt} · SNEAKY:${snTxt}</div>` +
       `<div><b>v2.8.5</b> ${v285Txt}</div>` +
       `<div><b>MISSION</b> ${msTxt}</div>` +
+      `<div><b>WEATHER</b> ${stormTxt}</div>` +
       `<div><b>WORLD</b> EV ${H.getEvidenceCount()}/5 · FENCES BROKEN ${brokenFences} · SMASHED ${smashedBldgs} · HAZ ${hazCnt}</div>` +
       `<div><b>PERF</b> CALLS ${dc} · TRIS ${tris}</div>`;
   }

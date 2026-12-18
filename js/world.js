@@ -7170,6 +7170,32 @@
 
     W.placeEvidence(opts.evSeed);
     W._bobbingPickups = W.pickups.filter(p => p.type !== 'rock');
+    // Save safe consumable anchor positions so reused worlds still shuffle loot every run
+    W._pickupAnchors = W._bobbingPickups.map(p => ({ x: p.pos.x, y: p.baseY, z: p.pos.z, rotY: p.mesh ? p.mesh.rotation.y : 0 }));
+    W.shufflePickups = function (seed) {
+      if (!W._bobbingPickups || !W._pickupAnchors || W._pickupAnchors.length < 2) return;
+      const r = seed !== undefined ? mulberry(((seed >>> 0) ^ 0x9e3779b9) >>> 0) : Math.random;
+      // Group-safe Fisher-Yates across all consumable anchor spots (batteries, bandages, flares)
+      const idxs = new Array(W._pickupAnchors.length);
+      for (let i = 0; i < idxs.length; i++) idxs[i] = i;
+      for (let i = idxs.length - 1; i > 0; i--) {
+        const j = (r() * (i + 1)) | 0;
+        const tmp = idxs[i]; idxs[i] = idxs[j]; idxs[j] = tmp;
+      }
+      for (let i = 0; i < W._bobbingPickups.length; i++) {
+        const pk = W._bobbingPickups[i];
+        const a = W._pickupAnchors[idxs[i]];
+        if (!pk || !a) continue;
+        pk.baseY = a.y;
+        pk.pos.set(a.x, a.y, a.z);
+        if (pk.mesh) {
+          pk.mesh.rotation.y = a.rotY + r() * 1.4;
+          pk.mesh.updateMatrix();
+        }
+      }
+      W._pickupsDirty = true;
+    };
+    if (opts.seed !== undefined) W.shufflePickups(opts.seed);
     for (let i = 0; i < W.fences.length; i++) W.fences[i].idx = i;
     for (let i = 0; i < W.hideSpots.length; i++) W.hideSpots[i].idx = i;
     for (let i = 0; i < W.pickups.length; i++) W.pickups[i].idx = i;

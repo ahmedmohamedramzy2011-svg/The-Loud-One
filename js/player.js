@@ -6,6 +6,10 @@
   const V3 = THREE.Vector3;
   const RADIUS = 0.35;
   const _throwDir = new V3();
+  const _flOrigin = new V3();
+  const _flVel = new V3();
+  const _rockVel = new V3();
+  const _rockLandPos = new V3();
 
   // noise radii in metres: how far away Siren Head can hear each thing
   const NOISE = {
@@ -19,10 +23,37 @@
   const MAX_BATTERIES = 2;
   const MAX_BANDAGES = 2;
   const MAX_FLARES = 2;
+  function kb(action) {
+    return (LO.Settings && LO.Settings.getKeybind) ? LO.Settings.getKeybind(action) : '';
+  }
+  function gearOn(id) {
+    return !!(LO.Settings && LO.Settings.isGearEnabled && LO.Settings.isGearEnabled(id));
+  }
+  function hasInfBattery() {
+    return !!((LO.admin && LO.admin.infBattery) || (LO.activeRunMods && LO.activeRunMods.infBattery));
+  }
+  function activeDiff() {
+    return (LO.getActiveDifficulty && LO.getActiveDifficulty()) || { enemySpeed: 1, damageMult: 1, batteryDrain: 1, staminaDrain: 1, hearMult: 1 };
+  }
+  let _cachedPouchBonus = 0;
+  function refreshCapsCache() {
+    _cachedPouchBonus = gearOn('tacticalPouch') ? 1 : 0;
+  }
+  function getItemCaps() {
+    const bonus = _cachedPouchBonus;
+    return {
+      batteries: MAX_BATTERIES + bonus,
+      bandages: MAX_BANDAGES + bonus,
+      flares: MAX_FLARES + bonus,
+      rocks: MAX_ROCKS + bonus,
+    };
+  }
   // THE EXPOSURE: appears in the viewfinder after 4s of camera use, lunges at 10s
   const EXPO = { SHOW: 4, LUNGE: 10, DECAY: 0.6, WASTED: 2.5, LUNGE_DMG: 40, BANISH_DMG: 25 };
   LO.EXPO = EXPO;
   LO.MAX_ROCKS = MAX_ROCKS;
+  LO.getItemCaps = getItemCaps;
+  LO.refreshItemCaps = refreshCapsCache;
   LO.ITEM_CAPS = { batteries: MAX_BATTERIES, bandages: MAX_BANDAGES, flares: MAX_FLARES, rocks: MAX_ROCKS };
   // THE SILENT ONE (Phenomenon-249): drawn to complete silence
   const SILENT_WARN = 20, SILENT_ATTACK = 30, SILENT_DAMAGE = 10, SILENT_TICK = 1.0;
@@ -99,6 +130,15 @@
     this.nvgOn = false;
     this.nvgFlashCd = 0;
     this.nvgFlashPulse = 0;
+    this.refreshGearCache();
+    this.trackerPulseT = 0;
+    this.trackerCd = 0;
+    this.adrenalineShots = this._gearAdrenaline ? 1 : 0;
+    this.sprintToggled = false;
+    this.crouchToggled = false;
+    this.runItemsUsed = 0;
+    this.runDamageTaken = 0;
+    this.runBatteryDepleted = false;
     this.cameraUp = false;
     this.hidden = null;
     this.hideAnim = null;
@@ -118,6 +158,7 @@
     this._handInertiaX = 0;
     this._handInertiaY = 0;
     if (this.handRoot) this.handRoot.visible = false;
+    this._handLightState = 0;
     if (this.handLight) {
       this.handLight.intensity = 0;
       this.handLight.color.setHex(0xdce6ff);
@@ -133,10 +174,7 @@
     }
     (this.projectiles || []).forEach(r => r.mesh.parent && r.mesh.parent.remove(r.mesh));
     this.projectiles = [];
-    (this.activeFlares || []).forEach(f => {
-      if (f.mesh && f.mesh.parent) f.mesh.parent.remove(f.mesh);
-    });
-    this.activeFlares = [];
+    this._releaseAllFlares();
     this.health = 100;          // never regenerates
     this.downed = false;
     this.bleedout = 0;
@@ -301,20 +339,34 @@
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
       self.keys[e.code] = true;
       if (!self.enabled || self.alive === false) return;
-      if (e.code === 'Space') e.preventDefault();
+      const kJump = kb('jump') || 'Space';
+      if (e.code === kJump || e.code === 'Space') e.preventDefault();
       if (self.downed) return;
-      if (e.code === 'KeyF') self.toggleFlash();
-      if (e.code === 'KeyE' && !e.repeat) self.interact();
-      if (e.code === 'KeyQ' && !self.mapOpen) self.cameraUp = !self.cameraUp;
-      if (e.code === 'KeyG' && !e.repeat) self.throwRock();
-      if ((e.code === 'Digit1' || e.code === 'Numpad1') && !e.repeat) self.selectItem('battery');
-      if ((e.code === 'Digit2' || e.code === 'Numpad2') && !e.repeat) self.selectItem('bandage');
-      if ((e.code === 'Digit3' || e.code === 'Numpad3') && !e.repeat) self.selectItem('flare');
-      if ((e.code === 'Digit4' || e.code === 'Numpad4') && !e.repeat) self.toggleNvg();
-      if (e.code === 'KeyV' && !e.repeat && self.nvgOn) {
+      if (!e.repeat && e.code === (kb('sprint') || 'ShiftLeft') && LO.settings.sprintMode === 'toggle') {
+        self.sprintToggled = !self.sprintToggled;
+      }
+      if (!e.repeat && e.code === (kb('crouch') || 'KeyC') && LO.settings.crouchMode === 'toggle') {
+        self.crouchToggled = !self.crouchToggled;
+        if (self.crouchToggled) self.sprintToggled = false;
+      }
+      if (!e.repeat && e.code === (kb('flashlight') || 'KeyF')) self.toggleFlash();
+      if (e.code === (kb('interact') || 'KeyE') && !e.repeat) self.interact();
+      if (!e.repeat && e.code === (kb('camera') || 'KeyQ') && !self.mapOpen) self.cameraUp = !self.cameraUp;
+      if (e.code === (kb('throwRock') || 'KeyG') && !e.repeat) self.throwRock();
+      if ((e.code === (kb('slotBattery') || 'Digit1') || e.code === 'Numpad1') && !e.repeat) self.selectItem('battery');
+      if ((e.code === (kb('slotBandage') || 'Digit2') || e.code === 'Numpad2') && !e.repeat) self.selectItem('bandage');
+      if ((e.code === (kb('slotFlare') || 'Digit3') || e.code === 'Numpad3') && !e.repeat) self.selectItem('flare');
+      if ((e.code === (kb('nvg') || 'Digit4') || e.code === 'Numpad4') && !e.repeat) self.toggleNvg();
+      if (e.code === (kb('nvgFlash') || 'KeyV') && !e.repeat && self.nvgOn) {
         self.triggerNvgFlash();
       }
-      if (e.code === 'KeyM' || e.code === 'Tab') {
+      if ((e.code === (kb('motionTracker') || 'Digit5') || e.code === 'Numpad5') && !e.repeat) {
+        self.triggerTracker();
+      }
+      if ((e.code === (kb('adrenaline') || 'Digit6') || e.code === 'Numpad6') && !e.repeat) {
+        self.useAdrenalineShot();
+      }
+      if (e.code === (kb('map') || 'KeyM') || e.code === 'Tab') {
         e.preventDefault();
         if (!e.repeat && (!LO.ver || LO.ver().townMap)) self.toggleMap();
       }
@@ -495,6 +547,47 @@
     return true;
   };
 
+  Player.prototype.triggerTracker = function () {
+    if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
+    if (!this.hasTracker) {
+      this.hint && this.hint('Motion Tracker is locked. Check Progress menu for unlock criteria.', 2800);
+      LO.audio.click && LO.audio.click(false);
+      return false;
+    }
+    if ((this.trackerCd || 0) > 0) {
+      this.hint && this.hint(`Motion Tracker recharging (${this.trackerCd.toFixed(1)}s).`, 1600);
+      LO.audio.click && LO.audio.click(false);
+      return false;
+    }
+    this.trackerPulseT = 3.5;
+    this.trackerCd = 12.0;
+    LO.audio.trackerPing && LO.audio.trackerPing();
+    this.addNoise(4, 'tracker');
+    this.onTrackerPing && this.onTrackerPing();
+    return true;
+  };
+
+  Player.prototype.useAdrenalineShot = function () {
+    if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
+    if ((this.adrenalineShots || 0) <= 0) {
+      LO.audio.click && LO.audio.click(false);
+      this.hint && this.hint('No Adrenaline Shot carried.', 1800);
+      return false;
+    }
+    this.adrenalineShots--;
+    this.runItemsUsed = (this.runItemsUsed || 0) + 1;
+    // Bypass long cooldown so emergency syringe always fires
+    this.adrenalineCooldown = 0;
+    this.triggerAdrenaline(8.5);
+    this.exhausted = false;
+    this.windedTimer = 0;
+    this.stamina = this.maxStamina || 100;
+    LO.audio.adrenalineInject && LO.audio.adrenalineInject();
+    this.hint && this.hint('Adrenaline Shot injected — 8.5s speed & stamina surge!', 2600);
+    this.onAdrenalineUsed && this.onAdrenalineUsed();
+    return true;
+  };
+
   Player.prototype.nearestNvgCrate = function () {
     if (!this.world || !this.world.nvgCrate || this.hasNvg) return null;
     const c = this.world.nvgCrate;
@@ -521,6 +614,8 @@
     this.crowStaticTimer = Math.max(0, (this.crowStaticTimer || 0) - dt);
     this.nvgFlashCd = Math.max(0, (this.nvgFlashCd || 0) - dt);
     this.nvgFlashPulse = Math.max(0, (this.nvgFlashPulse || 0) - dt * 3.8);
+    this.trackerCd = Math.max(0, (this.trackerCd || 0) - dt);
+    this.trackerPulseT = Math.max(0, (this.trackerPulseT || 0) - dt);
     if (this.downed) {
       this.flashOn = false;
       this.nvgOn = false;
@@ -705,16 +800,29 @@
     } else {
       this.hideTime = Math.max(0, this.hideTime - dt * 0.5);
       // ---------- movement ----------
-      const wantCrouch = !this.downed && (k.KeyC || k.ControlLeft || k.ControlRight);
+      const kCrouch = kb('crouch') || 'KeyC';
+      const kFwd = kb('moveForward') || 'KeyW';
+      const kBack = kb('moveBack') || 'KeyS';
+      const kLeft = kb('moveLeft') || 'KeyA';
+      const kRight = kb('moveRight') || 'KeyD';
+      const kSprint = kb('sprint') || 'ShiftLeft';
+      const crouchKeyHeld = !!(k[kCrouch] || k.ControlLeft || k.ControlRight);
+      const wantCrouch = !this.downed && (LO.settings.crouchMode === 'toggle' ? !!(this.crouchToggled || k.ControlLeft || k.ControlRight) : crouchKeyHeld);
       this.crouch += ((wantCrouch ? 1 : 0) - this.crouch) * Math.min(1, dt * 10);
-      let fwd = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
-      let str = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+      let fwd = (k[kFwd] || k.ArrowUp ? 1 : 0) - (k[kBack] || k.ArrowDown ? 1 : 0);
+      let str = (k[kRight] || k.ArrowRight ? 1 : 0) - (k[kLeft] || k.ArrowLeft ? 1 : 0);
       // analog touch joystick
       const tm = this.touchMove;
       let analog = 1;
       if (tm && Math.hypot(tm.x, tm.y) > 0.15) { fwd = -tm.y; str = tm.x; analog = Math.min(1, Math.hypot(tm.x, tm.y)); }
       moving = fwd !== 0 || str !== 0;
-      const wantSprint = !this.downed && (k.ShiftLeft || k.ShiftRight) && moving && fwd > 0.3 && !wantCrouch && !this.cameraUp;
+      if (!moving && this.sprintToggled && LO.settings.sprintMode === 'toggle') {
+        // Keep toggle armed briefly only if moving forward
+      }
+      const sprintHeld = LO.settings.sprintMode === 'toggle'
+        ? !!(this.sprintToggled || k.ShiftRight)
+        : !!(k[kSprint] || k.ShiftLeft || k.ShiftRight);
+      const wantSprint = !this.downed && sprintHeld && moving && fwd > 0.3 && !wantCrouch && !this.cameraUp;
       if (this.adrenaline > 0) this.exhausted = false;
       if (this.windedTimer > 0) this.exhausted = true;
       else if (this.exhausted && this.stamina > 35) this.exhausted = false;
@@ -738,7 +846,8 @@
         str = 0;
       }
       const pSpeedMult = (this.adminSpeedMult !== undefined && isFinite(this.adminSpeedMult)) ? this.adminSpeedMult : 1;
-      const speedMult = (adm.speedMult || 1) * pSpeedMult;
+      const turboMult = (LO.activeRunMods && LO.activeRunMods.turboMode) ? 1.35 : 1;
+      const speedMult = (adm.speedMult || 1) * pSpeedMult * turboMult;
       const sprintSpeed = this.adrenaline > 0 ? 13.8 : (this.evacSpeedBoost ? 9.8 : 6.9);
       let speed = this.downed
         ? (1.18 * Math.max(0.5, analog) * speedMult)
@@ -774,27 +883,30 @@
         }
 
         // Root-Snare struggle vs normal jump
+        const kJump = kb('jump') || 'Space';
+        const jumpDown = !!(k[kJump] || k.Space);
         if (this.rootPinTimer > 0 && !this.adminFrozen) {
-          if (k.Space) {
-            k.Space = false;
+          if (jumpDown) {
+            k[kJump] = false; k.Space = false;
             this.rootPinTimer = Math.max(0, this.rootPinTimer - 0.65);
             this.shake = Math.max(this.shake, 0.16);
             this.spike = Math.max(this.spike, 4.5);
             LO.audio.rootSnareFree && LO.audio.rootSnareFree();
           }
-        } else if (!this.adminFrozen && !this.downed && k.Space && this.onGround && (adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina) || this.stamina > 12) && !wantCrouch) {
-          this.vel.y = adm.superJump ? 8.8 : 4.6; this.onGround = false;
+        } else if (!this.adminFrozen && !this.downed && jumpDown && this.onGround && (adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina) || this.stamina > 12) && !wantCrouch) {
+          const lowG = !!(LO.activeRunMods && LO.activeRunMods.lowGravity);
+          this.vel.y = (adm.superJump ? 8.8 : 4.6) * (lowG ? 1.32 : 1); this.onGround = false;
           this.fallPeakY = this.pos.y;
           if (!(adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina))) this.stamina -= 12;
           this.spike = Math.max(this.spike, NOISE.jump);
           this.onDiscreteNoise && this.onDiscreteNoise(this.pos, NOISE.jump, 'jump');
           LO.audio.jumpGrunt();
-          k.Space = false;
+          k[kJump] = false; k.Space = false;
         }
         const prevY = this.pos.y, wasOnGround = this.onGround;
         if (wasOnGround) this.fallPeakY = prevY;
         else this.fallPeakY = Math.max(this.fallPeakY !== undefined ? this.fallPeakY : prevY, prevY);
-        this.vel.y -= 13 * dt;
+        this.vel.y -= (13 * ((LO.activeRunMods && LO.activeRunMods.lowGravity) ? 0.48 : 1)) * dt;
         this.pos.addScaledVector(this.vel, dt);
         this.fallPeakY = Math.max(this.fallPeakY, this.pos.y);
         const floorY = W.floorHeightAt ? W.floorHeightAt(this.pos.x, this.pos.z, prevY) : 0;
@@ -849,7 +961,8 @@
           this.stamina = maxStam;
         } else {
           const Vst = LO.ver ? LO.ver() : { staminaBuff: true };
-          const baseDrain = Vst.staminaBuff ? (this.evacSpeedBoost ? 8.0 : 10.5) : 21;
+          const dStam = activeDiff().staminaDrain || 1;
+          const baseDrain = (Vst.staminaBuff ? (this.evacSpeedBoost ? 8.0 : 10.5) : 21) * dStam;
           this.stamina -= (this.adrenaline > 0 ? 4.5 : baseDrain) * dt;
           if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; this.panting = 1; }
         }
@@ -888,39 +1001,43 @@
 
     // ---------- battery ----------
     const admB = LO.admin || {};
+    const dBat = activeDiff().batteryDrain || 1;
+    const hbOn = !!this._gearHighBeam;
     if (this.nvgOn && (this.hidden || this.mapOpen || this.cameraUp || !this.hasNvg)) {
       this.nvgOn = false;
     }
-    if (admB.infBattery) {
+    if (hasInfBattery()) {
       this.battery = 100;
     } else if (this.flashOn) {
-      this.battery = Math.max(0, this.battery - dt * 100 / 360);
-      if (this.battery <= 0) { this.flashOn = false; LO.audio.click(false); this.hint && this.hint('The flashlight died.'); }
+      this.battery = Math.max(0, this.battery - (dt * 100 / 360) * dBat * (hbOn ? 0.72 : 1));
+      if (this.battery <= 0) { this.runBatteryDepleted = true; this.flashOn = false; LO.audio.click(false); this.hint && this.hint('The flashlight died.'); }
     } else if (this.nvgOn) {
-      this.battery = Math.max(0, this.battery - dt * 100 / 260);
-      if (this.battery <= 0) { this.nvgOn = false; LO.audio.nvgToggle && LO.audio.nvgToggle(false); this.hint && this.hint('Night vision battery depleted.'); }
+      this.battery = Math.max(0, this.battery - (dt * 100 / 260) * dBat);
+      if (this.battery <= 0) { this.runBatteryDepleted = true; this.nvgOn = false; LO.audio.nvgToggle && LO.audio.nvgToggle(false); this.hint && this.hint('Night vision battery depleted.'); }
     }
     let flick = 0;
     if (this.flashOn && this.battery < 15 && Math.random() < 0.08) flick = 1;
     // the Sneaky One makes the light stutter while it's behind you
     if (this.flickerForce && Math.random() < 0.35) flick = 1;
-    this.flash.distance = admB.flashBoost ? 115 : 48;
+    this.flash.distance = admB.flashBoost ? 115 : (hbOn ? 70 : 48);
     this.flash.angle = admB.flashBoost ? 0.72 : 0.5;
-    this.flash.intensity = this.flashOn ? (flick ? (this.flickerForce ? 0.02 : 0.3) : 1) * (LO.settings.lighting === 'simple' ? 3 : 8) * (admB.flashBoost ? 2.4 : 1) * Math.min(1, 0.4 + this.battery / 40) : 0;
+    this.flash.intensity = this.flashOn ? (flick ? (this.flickerForce ? 0.02 : 0.3) : 1) * (LO.settings.lighting === 'simple' ? 3 : 8) * (admB.flashBoost ? 2.4 : (hbOn ? 1.35 : 1)) * Math.min(1, 0.4 + this.battery / 40) : 0;
     LO.audio.setFlashlightBuzz(this.flashOn, this.battery < 15 ? 1 : 0);
 
     // ---------- noise ----------
     // every source STACKS: walking with the light on is louder than either alone
     const Vn = LO.ver ? LO.ver() : { forestRing: true };
+    const bootsMult = this._gearSilentBoots ? 0.55 : 1;
     let n = 0;
     if (this.downed) {
       n = moving ? 2 : 0;
     } else {
       if (this.flashOn) n += NOISE.flashlight;
       if (this.nvgOn) n += NOISE.nvg;
-      if (this.moving && !this.hidden) {
-        n += this.sprinting ? NOISE.sprint : this.crouch > 0.5 ? NOISE.crouch : NOISE.walk;
-        if (Vn.forestRing && inForest) n += this.sprinting ? 8 : this.crouch > 0.5 ? 2.5 : 5;
+      const ghostSteps = !!(LO.activeRunMods && LO.activeRunMods.ghostSteps);
+      if (this.moving && !this.hidden && !ghostSteps) {
+        n += (this.sprinting ? NOISE.sprint : this.crouch > 0.5 ? NOISE.crouch : NOISE.walk) * bootsMult;
+        if (Vn.forestRing && inForest) n += (this.sprinting ? 8 : this.crouch > 0.5 ? 2.5 : 5) * bootsMult;
       }
       n += this.spike;
       if (indoor) n *= 0.6;
@@ -949,6 +1066,7 @@
     // ---------- pickups ----------
     const pickups = W.pickups;
     if (!this.downed && !this.hidden) {
+      const caps = getItemCaps();
       for (let pi = 0; pi < pickups.length; pi++) {
         const p = pickups[pi];
         if (p.taken) continue;
@@ -957,56 +1075,56 @@
         if (pdx * pdx + pdz * pdz < 1.96 &&
             Math.abs((p.baseY !== undefined ? p.baseY : (p.pos.y || 0)) - (this.pos.y + 0.5)) < 1.9) {
           if (p.type === 'rock') {
-            if (this.rocks >= MAX_ROCKS) {
-              if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`You can only carry ${MAX_ROCKS} rocks.`); }
+            if (this.rocks >= caps.rocks) {
+              if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`You can only carry ${caps.rocks} rocks.`); }
               continue;
             }
             p.taken = true; p.mesh.visible = false;
             this.rocks++;
             LO.audio.click(false);
             this.onPickup && this.onPickup(pi, 'rock');
-            this.hint && this.hint(`Rock picked up (${this.rocks}/${MAX_ROCKS}). ${LO.isTouch ? 'Tap THROW' : 'Press G'} to throw and distract it.`);
+            this.hint && this.hint(`Rock picked up (${this.rocks}/${caps.rocks}). ${LO.isTouch ? 'Tap THROW' : 'Press G'} to throw and distract it.`);
             continue;
           }
           if (p.type === 'bandage') {
-            if (this.bandages >= MAX_BANDAGES) {
-              if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`Bandages full (${MAX_BANDAGES}/${MAX_BANDAGES}).`); }
+            if (this.bandages >= caps.bandages) {
+              if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`Bandages full (${caps.bandages}/${caps.bandages}).`); }
               continue;
             }
             p.taken = true; p.mesh.visible = false;
             this.bandages++;
             LO.audio.pickup();
             this.onPickup && this.onPickup(pi, 'bandage');
-            this.hint && this.hint(`Bandage picked up (${this.bandages}/${MAX_BANDAGES}). Press 2 to equip, then Click or press 2 to heal.`);
+            this.hint && this.hint(`Bandage picked up (${this.bandages}/${caps.bandages}). Press 2 to equip, then Click or press 2 to heal.`);
             continue;
           }
           if (p.type === 'flare') {
-            if (this.flares >= MAX_FLARES) {
-              if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`Noise Flares full (${MAX_FLARES}/${MAX_FLARES}).`); }
+            if (this.flares >= caps.flares) {
+              if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`Noise Flares full (${caps.flares}/${caps.flares}).`); }
               continue;
             }
             p.taken = true; p.mesh.visible = false;
             this.flares++;
             LO.audio.pickup();
             this.onPickup && this.onPickup(pi, 'flare');
-            this.hint && this.hint(`Noise Flare picked up (${this.flares}/${MAX_FLARES}). Press 3 to equip, then Click or press 3 to throw.`);
+            this.hint && this.hint(`Noise Flare picked up (${this.flares}/${caps.flares}). Press 3 to equip, then Click or press 3 to throw.`);
             continue;
           }
-          // battery pickup: store spare (up to 2) or auto-charge if spares are full
-          if (this.batteries < MAX_BATTERIES) {
+          // battery pickup: store spare (up to cap) or auto-charge if spares are full
+          if (this.batteries < caps.batteries) {
             p.taken = true; p.mesh.visible = false;
             this.batteries++;
             LO.audio.pickup();
             this.onPickup && this.onPickup(pi, 'battery');
-            this.hint && this.hint(`Battery collected (${this.batteries}/${MAX_BATTERIES}). Press 1 to equip, then Click or press 1 to load.`);
+            this.hint && this.hint(`Battery collected (${this.batteries}/${caps.batteries}). Press 1 to equip, then Click or press 1 to load.`);
           } else if (this.battery < 98) {
             p.taken = true; p.mesh.visible = false;
             this.battery = Math.min(100, this.battery + 45);
             LO.audio.pickup();
             this.onPickup && this.onPickup(pi, 'battery');
-            this.hint && this.hint('Spare Batteries full (2/2) — loaded +45% charge directly.');
+            this.hint && this.hint(`Spare Batteries full (${caps.batteries}/${caps.batteries}) — loaded +45% charge directly.`);
           } else {
-            if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`Batteries full (${MAX_BATTERIES}/${MAX_BATTERIES}).`); }
+            if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`Batteries full (${caps.batteries}/${caps.batteries}).`); }
           }
         }
       }
@@ -1125,7 +1243,10 @@
     }
     this.vfTimer -= dt;
     if (this.cameraUp && this.vfTimer <= 0) { this.vfTimer = 0.12; this.vfTarget = this.findEvidence(); }
-    this.burst.intensity *= Math.exp(-dt * 25);
+    if (this.burst.intensity > 0) {
+      this.burst.intensity *= Math.exp(-dt * 25);
+      if (this.burst.intensity < 0.002) this.burst.intensity = 0;
+    }
 
     this.applyCamera(dt, time);
   };
@@ -1177,9 +1298,10 @@
     this.shockwave = Math.max(0, (this.shockwave || 0) - dt * 1.32);
     this.shockwaveT = (this.shockwaveT || 0) + dt;
     const perfProf = (LO.Settings && LO.Settings.getPerfProfile) ? LO.Settings.getPerfProfile() : null;
-    const shScale = perfProf ? perfProf.shakeScale : 1;
-    const swScale = perfProf ? perfProf.shockwaveScale : 1;
-    const dzScale = perfProf ? perfProf.dizzyScale : 1;
+    const accFx = LO.settings.reducedFlashShake ? 0.25 : 1;
+    const shScale = (perfProf ? perfProf.shakeScale : 1) * accFx;
+    const swScale = (perfProf ? perfProf.shockwaveScale : 1) * accFx;
+    const dzScale = (perfProf ? perfProf.dizzyScale : 1) * accFx;
     const sw = (this.shockwave || 0) * swScale;
     const swt = this.shockwaveT || 0;
     const sh = this.shake * shScale;
@@ -1363,8 +1485,10 @@
     const mesh = new THREE.Mesh(rockGeo, rockMat);
     mesh.position.copy(this.camera.position).addScaledVector(dir, 0.6);
     this.scene.add(mesh);
-    const vel = dir.clone().multiplyScalar(17); vel.y += 4.5;
-    this.projectiles.push({ mesh, vel, spin: new V3(Math.random() * 9, Math.random() * 9, 0) });
+    _rockVel.copy(dir).multiplyScalar(17);
+    _rockVel.y += 4.5;
+    const vel = _rockVel.clone();
+    this.projectiles.push({ mesh, vel, spinX: Math.random() * 9, spinY: Math.random() * 9 });
     this.onRockThrow && this.onRockThrow(mesh.position, vel);
     this.spike = Math.max(this.spike, 3);   // the throw itself is quiet
     LO.audio.jumpGrunt();
@@ -1387,13 +1511,14 @@
       const hit = hitCollider(cols, p.y, nx, nz) || (W.evColliders.length && hitCollider(W.evColliders, p.y, nx, nz));
       if (hit) { r.vel.x *= -0.15; r.vel.z *= -0.15; } else { p.x = nx; p.z = nz; }
       p.y += r.vel.y * dt;
-      r.mesh.rotation.x += r.spin.x * dt; r.mesh.rotation.y += r.spin.y * dt;
+      r.mesh.rotation.x += r.spinX * dt; r.mesh.rotation.y += r.spinY * dt;
       const rockFloor = (W.floorHeightAt ? W.floorHeightAt(p.x, p.z, p.y) : 0) + 0.12;
       if (p.y <= rockFloor) {
         p.y = rockFloor;
         this.projectiles.splice(i, 1);
         LO.audio.rockClack(p);
-        this.onRockLand && this.onRockLand(p.clone());
+        _rockLandPos.copy(p);
+        this.onRockLand && this.onRockLand(_rockLandPos);
         // the rock stays where it lands and can be picked up again
         W.pickups.push({ type: 'rock', mesh: r.mesh, pos: r.mesh.position, baseY: rockFloor, taken: false });
       }
@@ -1433,33 +1558,47 @@
     const skinMat = new THREE.MeshLambertMaterial({ color: 0xb6876d });
     const knuckleMat = new THREE.MeshLambertMaterial({ color: 0xa4755b });
 
+    // Share geometries across left & right arms (halves GPU buffer allocations)
+    const armSleeveGeo = new THREE.CylinderGeometry(0.042, 0.052, 0.28, 10);
+    const armCuffGeo = new THREE.CylinderGeometry(0.040, 0.043, 0.045, 10);
+    const armPalmGeo = new THREE.BoxGeometry(0.068, 0.026, 0.082);
+    const fingerSeg1Geo = new THREE.BoxGeometry(0.013, 0.015, 0.036);
+    const fingerSeg2Geo = new THREE.BoxGeometry(0.012, 0.013, 0.028);
+    const thumbGeo = new THREE.BoxGeometry(0.015, 0.015, 0.038);
+
     function buildArm(side) {
       const armPivot = new THREE.Group();
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 0.28, 10), sleeveMat);
+      const sleeve = new THREE.Mesh(armSleeveGeo, sleeveMat);
       sleeve.rotation.x = Math.PI * 0.5;
       sleeve.position.set(0, -0.015, 0.19);
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.043, 0.045, 10), cuffMat);
+      sleeve.frustumCulled = false;
+      const cuff = new THREE.Mesh(armCuffGeo, cuffMat);
       cuff.rotation.x = Math.PI * 0.5;
       cuff.position.set(0, -0.012, 0.055);
-      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.026, 0.082), skinMat);
+      cuff.frustumCulled = false;
+      const palm = new THREE.Mesh(armPalmGeo, skinMat);
       palm.position.set(0, -0.008, -0.008);
+      palm.frustumCulled = false;
       const fingerGroup = new THREE.Group();
       fingerGroup.position.set(0, -0.004, -0.048);
       for (let f = 0; f < 4; f++) {
         const fx = (f - 1.5) * 0.0155 * side;
-        const seg1 = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.015, 0.036), knuckleMat);
+        const seg1 = new THREE.Mesh(fingerSeg1Geo, knuckleMat);
         seg1.position.set(fx, -0.004, -0.016);
         seg1.rotation.x = 0.55;
-        const seg2 = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.013, 0.028), skinMat);
+        seg1.frustumCulled = false;
+        const seg2 = new THREE.Mesh(fingerSeg2Geo, skinMat);
         seg2.position.set(fx, -0.018, -0.034);
         seg2.rotation.x = 1.15;
+        seg2.frustumCulled = false;
         fingerGroup.add(seg1, seg2);
       }
       const thumbPivot = new THREE.Group();
       thumbPivot.position.set(-0.034 * side, 0.002, 0.008);
-      const thumb1 = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.015, 0.038), skinMat);
+      const thumb1 = new THREE.Mesh(thumbGeo, skinMat);
       thumb1.position.set(-0.008 * side, 0.008, -0.018);
       thumb1.rotation.set(0.32, 0.36 * side, 0);
+      thumb1.frustumCulled = false;
       thumbPivot.add(thumb1);
 
       const itemAnchor = new THREE.Group();
@@ -1633,6 +1772,15 @@
     }
   };
 
+  Player.prototype.refreshGearCache = function () {
+    refreshCapsCache();
+    this._gearSilentBoots = gearOn('silentBoots');
+    this._gearTacticalPouch = gearOn('tacticalPouch');
+    this._gearHighBeam = gearOn('highBeamTorch');
+    this._gearAdrenaline = gearOn('adrenalineShot');
+    this.hasTracker = gearOn('motionTracker');
+  };
+
   Player.prototype.getItemCount = function (type) {
     if (type === 'battery') return this.batteries || 0;
     if (type === 'bandage') return this.bandages || 0;
@@ -1655,7 +1803,7 @@
     if (this.handAnim && this.handAnim.mode === 'using') return false;
 
     const count = this.getItemCount(type);
-    const infBat = type === 'battery' && !!(LO.admin && LO.admin.infBattery);
+    const infBat = type === 'battery' && hasInfBattery();
     if (!infBat && count <= 0) {
       if (this.equippedItem === type) this.equippedItem = null;
       LO.audio.click && LO.audio.click(false);
@@ -1686,7 +1834,7 @@
     if (this.hidden || this.onLadder || this.onZipline || this.mapOpen || this.cameraUp) return false;
     if (this.handAnim && this.handAnim.mode === 'using') return false;
 
-    const infBat = !!(LO.admin && LO.admin.infBattery);
+    const infBat = hasInfBattery();
     const order = [null];
     if (infBat || (this.batteries || 0) > 0) order.push('battery');
     if ((this.bandages || 0) > 0) order.push('bandage');
@@ -1772,7 +1920,7 @@
       if (anim.t >= anim.dur) {
         this.handAnim = null;
         anim = null;
-        if (this.equippedItem && this.getItemCount(this.equippedItem) <= 0 && !(this.equippedItem === 'battery' && LO.admin && LO.admin.infBattery)) {
+        if (this.equippedItem && this.getItemCount(this.equippedItem) <= 0 && !(this.equippedItem === 'battery' && hasInfBattery())) {
           this.equippedItem = null;
         }
       }
@@ -1976,16 +2124,22 @@
     }
     if (this.handLight) {
       if (flareGlowAmt > 0.01) {
-        this.handLight.color.setHex(0xff5229);
-        this.handLight.distance = 2.4;
-        this.handLight.decay = 1.65;
-        this.handLight.position.set(0.18, -0.08, -0.36);
+        if (this._handLightState !== 2) {
+          this._handLightState = 2;
+          this.handLight.color.setHex(0xff5229);
+          this.handLight.distance = 2.4;
+          this.handLight.decay = 1.65;
+          this.handLight.position.set(0.18, -0.08, -0.36);
+        }
         this.handLight.intensity = Math.max(0.55 * raiseEase, 1.55 * flareGlowAmt);
       } else {
-        this.handLight.color.setHex(0xdce6ff);
-        this.handLight.distance = 1.05;
-        this.handLight.decay = 2.0;
-        this.handLight.position.set(0.04, 0.16, -0.18);
+        if (this._handLightState !== 1) {
+          this._handLightState = 1;
+          this.handLight.color.setHex(0xdce6ff);
+          this.handLight.distance = 1.05;
+          this.handLight.decay = 2.0;
+          this.handLight.position.set(0.04, 0.16, -0.18);
+        }
         this.handLight.intensity = 0.55 * raiseEase;
       }
     }
@@ -1993,7 +2147,7 @@
 
   Player.prototype.useBattery = function () {
     if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
-    const infBat = !!(LO.admin && LO.admin.infBattery);
+    const infBat = hasInfBattery();
     if (!infBat && (this.batteries || 0) <= 0) {
       LO.audio.click && LO.audio.click(false);
       this.onItemEmpty && this.onItemEmpty('battery');
@@ -2005,6 +2159,7 @@
       return false;
     }
     if (!infBat) this.batteries--;
+    this.runItemsUsed = (this.runItemsUsed || 0) + 1;
     this.battery = Math.min(100, this.battery + 45);
     this.handAnim = { item: 'battery', mode: 'using', t: 0, dur: 0.54, slammed: false };
     this.handRaise = Math.max(this.handRaise || 0, 0.55);
@@ -2027,6 +2182,7 @@
       return false;
     }
     this.bandages--;
+    this.runItemsUsed = (this.runItemsUsed || 0) + 1;
     this.health = Math.min(100, (this.health || 0) + 40);
     this.dizzy = 0;
     this.trapSlowTimer = Math.min(this.trapSlowTimer || 0, 0.4);
@@ -2071,16 +2227,34 @@
     return grp;
   };
 
+  Player.prototype._releaseAllFlares = function () {
+    if (!this._flarePool) this._flarePool = [];
+    if (this.activeFlares) {
+      for (let i = 0; i < this.activeFlares.length; i++) {
+        const f = this.activeFlares[i];
+        if (f.mesh) {
+          f.mesh.visible = false;
+          if (f.mesh.parent) f.mesh.parent.remove(f.mesh);
+          this._flarePool.push(f.mesh);
+        }
+      }
+    }
+    this.activeFlares = [];
+  };
+
   Player.prototype.spawnFlareProjectile = function (origin, vel, isRemote) {
-    const grp = this._createFlareMesh();
+    if (!this._flarePool) this._flarePool = [];
+    const grp = this._flarePool.pop() || this._createFlareMesh();
     const glow = grp.userData.glow;
+    grp.visible = true;
     grp.position.copy(origin);
-    this.scene.add(grp);
+    grp.rotation.set(0, 0, 0);
+    if (!grp.parent && this.scene) this.scene.add(grp);
     LO.audio.flareIgnite && LO.audio.flareIgnite(origin);
     this.activeFlares.push({
       mesh: grp,
       glow,
-      vel: vel.clone(),
+      vel: new V3(vel.x, vel.y, vel.z),
       landed: false,
       life: 10.5,
       pulseCd: 0.2,
@@ -2097,11 +2271,16 @@
       return false;
     }
     this.flares--;
+    this.runItemsUsed = (this.runItemsUsed || 0) + 1;
     const dir = _throwDir;
     this.camera.getWorldDirection(dir);
-    const origin = this.camera.position.clone().addScaledVector(dir, 0.55);
-    const vel = dir.clone().multiplyScalar(15.5); vel.y += 4.2;
-    this._pendingFlare = { origin, vel };
+    _flOrigin.copy(this.camera.position).addScaledVector(dir, 0.55);
+    _flVel.copy(dir).multiplyScalar(15.5);
+    _flVel.y += 4.2;
+    this._pendingFlare = {
+      origin: { x: _flOrigin.x, y: _flOrigin.y, z: _flOrigin.z },
+      vel: { x: _flVel.x, y: _flVel.y, z: _flVel.z },
+    };
     this.handAnim = { item: 'flare', mode: 'using', t: 0, dur: 0.46 };
     this.handRaise = Math.max(this.handRaise || 0, 0.65);
     if (this.flares <= 0 && this.equippedItem === 'flare') this.equippedItem = null;
@@ -2154,7 +2333,12 @@
         }
       }
       if (f.life <= 0) {
-        if (f.mesh && f.mesh.parent) f.mesh.parent.remove(f.mesh);
+        if (f.mesh) {
+          f.mesh.visible = false;
+          if (f.mesh.parent) f.mesh.parent.remove(f.mesh);
+          if (!this._flarePool) this._flarePool = [];
+          this._flarePool.push(f.mesh);
+        }
         this.activeFlares.splice(i, 1);
       }
     }
@@ -2193,13 +2377,18 @@
     if ((LO.admin && LO.admin.god) || this.adminGod) return;
     const isHardcore = !!(LO.activeRunMods && LO.activeRunMods.hardcore);
     const hasHealth = !LO.ver || LO.ver().health;
-    if (isHardcore && amount > 0) {
+    const dDmg = (activeDiff().damageMult || 1) * (LO.activeRunMods && LO.activeRunMods.glassCannon ? 2 : 1);
+    const scaled = Math.max(0, Math.round(amount * dDmg));
+    if (isHardcore && scaled > 0) {
+      this.runDamageTaken = (this.runDamageTaken || 0) + Math.max(scaled, this.health);
       this.health = 0;
     } else {
-      this.health = hasHealth ? Math.max(0, this.health - amount) : 0;
+      const actual = hasHealth ? Math.min(this.health, scaled) : this.health;
+      this.runDamageTaken = (this.runDamageTaken || 0) + Math.max(0, actual);
+      this.health = hasHealth ? Math.max(0, this.health - scaled) : 0;
     }
     this.shake = Math.max(this.shake, 0.3);
-    this.onDamage && this.onDamage(amount, cause);
+    this.onDamage && this.onDamage(scaled, cause);
     if (this.health <= 0) this.onDeath && this.onDeath(cause);
   };
 

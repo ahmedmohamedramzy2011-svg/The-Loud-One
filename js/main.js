@@ -73,6 +73,7 @@
   let _lastSentMetaHealth = -1, _lastSentMetaHideIdx = -1, _lastSentMetaDowned = null;
   let _startGameTimer = null;
   let _loadToken = 0;
+  let _endingPrepToken = 0;
   let _pendingBeginPlay = false;
   let _compiledWarmOnce = false;
   let _lastTipIdx = -1;
@@ -126,54 +127,94 @@
   let currentEvSeed = null;
   let entitiesV285 = null;
 
-  const MOD_PRESET_DESCS = {
-    standard: 'Classic Hollow Creek rules — 100 HP, normal fog, and standard stamina drain.',
-    hardcore: 'Hardcore Permadeath — any hit or fatal hazard is an instant 1-hit kill, and Retry is disabled.',
-    foggy: 'Foggy Night — thick midnight fog cuts visibility across Hollow Creek and dims moonlight.',
-    stamina: 'Infinite Stamina — endless sprinting and jumping with no exhaustion or panting.',
+  const MOD_KEYS = (LO.MODIFIER_KEYS && LO.MODIFIER_KEYS.length) ? LO.MODIFIER_KEYS : [
+    'hardcore', 'foggy', 'infStamina', 'infBattery', 'turboMode',
+    'lowGravity', 'ghostSteps', 'pitchBlack', 'bloodMoon', 'glassCannon',
+  ];
+  const MOD_LABELS = {
+    hardcore: 'Hardcore Permadeath',
+    foggy: 'Foggy Night',
+    infStamina: 'Infinite Stamina',
+    infBattery: 'Infinite Battery',
+    turboMode: 'Hyper Speed',
+    lowGravity: 'Low Gravity',
+    ghostSteps: 'Ghost Steps',
+    pitchBlack: 'Pitch Black',
+    bloodMoon: 'Frenzy Predators',
+    glassCannon: 'Double Damage',
   };
-
+  const MOD_DESCS = {
+    hardcore: '1-hit kill, no retry or revive',
+    foggy: 'thick mist & dimmer moonlight',
+    infStamina: 'never tire or pant',
+    infBattery: 'flashlight & NVG never drain',
+    turboMode: '+35% move speed',
+    lowGravity: '×0.48 gravity, higher jump',
+    ghostSteps: 'silent footsteps',
+    pitchBlack: 'near-total darkness',
+    bloodMoon: '+30% enemy speed & +25% hearing',
+    glassCannon: '2× damage taken',
+  };
+  const MOD_PRESETS = {
+    sandbox: ['infStamina', 'infBattery', 'turboMode', 'lowGravity', 'ghostSteps'],
+    chaos: ['hardcore', 'foggy', 'pitchBlack', 'bloodMoon', 'glassCannon'],
+    hardcore: ['hardcore'],
+    clear: [],
+  };
+  function hasAnyModifier(mods) {
+    if (LO.hasActiveModifiers) return LO.hasActiveModifiers(mods);
+    if (!mods || typeof mods !== 'object') return false;
+    return MOD_KEYS.some(k => !!mods[k]);
+  }
+  function normalizeDiffId(raw) {
+    return (LO.Settings && LO.Settings.normalizeDifficulty) ? LO.Settings.normalizeDifficulty(raw) : (['easy', 'normal', 'hard', 'nightmare'].includes(raw) ? raw : 'normal');
+  }
   function normalizeModifiers(raw) {
     const r = (raw && typeof raw === 'object') ? raw : {};
-    const valid = ['standard', 'hardcore', 'foggy', 'stamina', 'custom'];
-    const preset = valid.includes(r.preset) ? r.preset : 'standard';
-    if (preset === 'hardcore') return { preset: 'hardcore', hardcore: true, foggy: false, infStamina: false };
-    if (preset === 'foggy') return { preset: 'foggy', hardcore: false, foggy: true, infStamina: false };
-    if (preset === 'stamina') return { preset: 'stamina', hardcore: false, foggy: false, infStamina: true };
-    if (preset === 'custom') {
-      return {
-        preset: 'custom',
-        hardcore: !!r.hardcore,
-        foggy: !!r.foggy,
-        infStamina: !!r.infStamina,
-      };
-    }
-    return { preset: 'standard', hardcore: false, foggy: false, infStamina: false };
+    const difficulty = normalizeDiffId(r.difficulty);
+    const out = { preset: 'standard', difficulty };
+    // Preserve legacy single-preset objects for backward compatibility
+    const legacyPreset = r.preset;
+    MOD_KEYS.forEach(k => { out[k] = !!r[k]; });
+    if (legacyPreset === 'hardcore' && !hasAnyModifier(out)) out.hardcore = true;
+    else if (legacyPreset === 'foggy' && !hasAnyModifier(out)) out.foggy = true;
+    else if (legacyPreset === 'stamina' && !hasAnyModifier(out)) out.infStamina = true;
+    out.preset = hasAnyModifier(out) ? 'custom' : 'standard';
+    return out;
+  }
+  function stripModifiers(mods) {
+    const out = { preset: 'standard', difficulty: normalizeDiffId(mods && mods.difficulty) };
+    MOD_KEYS.forEach(k => { out[k] = false; });
+    return out;
   }
 
   function formatModifierLabel(mods) {
     const m = normalizeModifiers(mods);
     const active = [];
-    if (m.hardcore) active.push('Hardcore Permadeath');
-    if (m.foggy) active.push('Foggy Night');
-    if (m.infStamina) active.push('Infinite Stamina');
+    if (m.difficulty && m.difficulty !== 'normal') active.push(m.difficulty.toUpperCase());
+    MOD_KEYS.forEach(k => { if (m[k]) active.push(MOD_LABELS[k] || k); });
     return active.length ? active.join(' + ') : 'Standard';
   }
 
   function describeModifiers(mods) {
     const m = normalizeModifiers(mods);
-    if (m.preset !== 'custom') return MOD_PRESET_DESCS[m.preset] || MOD_PRESET_DESCS.standard;
-    const active = [];
-    if (m.hardcore) active.push('Hardcore Permadeath (1-hit kill, no retry)');
-    if (m.foggy) active.push('Foggy Night (heavy mist & dimmer moonlight)');
-    if (m.infStamina) active.push('Infinite Stamina (never tire or pant)');
-    return active.length
-      ? 'Custom Mix: ' + active.join(' · ') + '.'
-      : 'Custom Mix (none selected) — behaves like Standard rules.';
+    const active = MOD_KEYS.filter(k => !!m[k]);
+    if (!active.length) {
+      return 'No modifiers selected yet — toggle any modifier above (or pick a preset).';
+    }
+    return `Unranked (${active.length} active): ` + active.map(k => `${MOD_LABELS[k]} (${MOD_DESCS[k]})`).join(' · ') + '.';
   }
 
+  let soloModeTab = 'standard';
+  let hostModeTab = 'standard';
   let soloModifiers = normalizeModifiers(null);
   let hostModifiers = normalizeModifiers(null);
+  function getEffectiveSoloModifiers() {
+    return soloModeTab === 'modifiers' ? normalizeModifiers(soloModifiers) : stripModifiers(soloModifiers);
+  }
+  function getEffectiveHostModifiers() {
+    return hostModeTab === 'modifiers' ? normalizeModifiers(hostModifiers) : stripModifiers(hostModifiers);
+  }
   LO.activeRunMods = normalizeModifiers(null);
   let gateQuietTime = 0;
   let gateRadioActive = false;
@@ -200,7 +241,13 @@
     berserkT: 0,
     ziplineGrace: false,
     ziplineWarnShown: false,
+    secretOverride: false,
   };
+  let _runStormSurvived = false;
+  let _ambientCueCd = 22;
+  let _lastDeathCtx = null;
+  let _warnedLowBat = false;
+  let _warnedSilent = false;
   let _dishStallSayAt = -999;
   const _projVec = new THREE.Vector3();
   const _mc = {};
@@ -433,6 +480,11 @@
     mission.berserkT = 0;
     mission.ziplineGrace = false;
     mission.ziplineWarnShown = false;
+    mission.secretOverride = false;
+    _runStormSurvived = false;
+    _ambientCueCd = 22;
+    _warnedLowBat = false;
+    _warnedSilent = false;
     _dishStallSayAt = -999;
     releaseEntityLockout();
     stopMissionAudioAndOverlays();
@@ -463,6 +515,7 @@
       evacTimer: mission.evacTimer,
       evacFrozen: !!mission.evacFrozen,
       ziplineGrace: !!mission.ziplineGrace,
+      secretOverride: !!mission.secretOverride,
     }, extra || {}));
   }
   function abortUploadPhase(fromNet) {
@@ -591,6 +644,19 @@
     }
     if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync();
   }
+  function triggerSecretOverride(fromNet) {
+    if (!V().extendedMission || mission.phase !== 'evacuate' || mission.secretOverride) return;
+    mission.secretOverride = true;
+    // No white evacuation car in this ending — player escapes immediately in their own car!
+    if (world && world.setEvacCarActive) world.setEvacCarActive(false);
+    if (A.setEvacAlarm) A.setEvacAlarm(false);
+    if (A.playOverrideBurst) A.playOverrideBurst();
+    if (!fromNet && Net && Net.isHost && Net.isHost()) {
+      broadcastMissionSync({ secretOverride: true });
+      if (Net.broadcast) Net.broadcast({ type: 'ending_start', endingType: 'secret_override' });
+    }
+    startEnding('secret_override');
+  }
   function applyMissionSync(m) {
     if (!m || !V().extendedMission) return;
     if (m.fuelMask !== undefined) applyFuelMask(m.fuelMask);
@@ -609,7 +675,11 @@
       beginUploadPhase(true);
     } else if (m.phase === 'evacuate' && mission.phase !== 'evacuate') {
       beginEvacuatePhase(true);
-    } else if (m.phase && m.phase !== mission.phase) {
+    }
+    if (m.secretOverride && !mission.secretOverride && mission.phase === 'evacuate') {
+      triggerSecretOverride(true);
+    }
+    if (m.phase && m.phase !== mission.phase) {
       if (mission.phase === 'uploading' && m.phase === 'gather') {
         abortUploadPhase(true);
         return;
@@ -1518,6 +1588,7 @@
       const D = DEATHS[dieCause] || DEATHS.siren;
       $('death-title').textContent = D.title;
       $('death-tip').textContent = D.tips[(Math.random() * D.tips.length) | 0] || '';
+      renderDeathRecap();
       A.playMusic('title', 1.5);
     }
     updateMatchIdWatermark();
@@ -1745,6 +1816,26 @@
     if (cell) cell.textContent = kLabel;
     const chatHint = $('hud-chat-hint');
     if (chatHint) chatHint.innerHTML = `[T] / [Enter] Chat &nbsp;·&nbsp; [${escHtml(kLabel)}] Mic`;
+    if (LO.Settings && LO.Settings.getKeybind && LO.Settings.formatKeyCode) {
+      const f = a => LO.Settings.formatKeyCode(LO.Settings.getKeybind(a));
+      const setTxt = (id, t) => { const el = $(id); if (el) el.textContent = t; };
+      setTxt('kb-tbl-move', `${f('moveForward')} ${f('moveLeft')} ${f('moveBack')} ${f('moveRight')}`);
+      setTxt('kb-tbl-sprint', f('sprint'));
+      setTxt('kb-tbl-jump', f('jump'));
+      setTxt('kb-tbl-crouch', `${f('crouch')} / Ctrl`);
+      setTxt('kb-tbl-flash', f('flashlight'));
+      setTxt('kb-tbl-cam', f('camera'));
+      setTxt('kb-tbl-use', f('interact'));
+      setTxt('kb-tbl-items', `${f('slotBattery')} / ${f('slotBandage')} / ${f('slotFlare')}`);
+      setTxt('kb-tbl-nvg', f('nvg'));
+      setTxt('kb-tbl-nvgf', f('nvgFlash'));
+      setTxt('kb-tbl-trk', f('motionTracker'));
+      setTxt('kb-tbl-adr', f('adrenaline'));
+      setTxt('kb-tbl-rock', f('throwRock'));
+      setTxt('kb-tbl-map', `${f('map')} / Tab`);
+      setTxt('item-key-trk', f('motionTracker'));
+      setTxt('item-key-adr', f('adrenaline'));
+    }
   }
 
   function updateVoiceUI() {
@@ -2246,8 +2337,11 @@
       : (LO.admin && LO.admin.fullbright)
         ? 0.0035
         : ({ near: 0.034, medium: 0.022, far: 0.014 }[S.viewDistance] || 0.022);
-    if (LO.activeRunMods && LO.activeRunMods.foggy && !(LO.admin && (LO.admin.noFog || LO.admin.fullbright))) {
-      return Math.max(base, 0.052);
+    if (LO.activeRunMods && !(LO.admin && (LO.admin.noFog || LO.admin.fullbright))) {
+      let dens = base;
+      if (LO.activeRunMods.foggy) dens = Math.max(dens, 0.052);
+      if (LO.activeRunMods.pitchBlack) dens = Math.max(dens, 0.044);
+      return dens;
     }
     return base;
   }
@@ -2285,6 +2379,10 @@
       document.body.classList.toggle('pixelated', !isTitleUltra && S.renderScale < 0.75);
       document.body.classList.toggle('low-perf', !isTitleUltra && (S.quality === 'low' || S.lighting === 'simple'));
       document.body.classList.toggle('mobile-opt', !!LO.isTouch);
+      document.body.classList.toggle('hud-high-contrast', !!S.highContrastHud);
+      document.body.classList.toggle('sub-large', S.subtitleSize === 'large');
+      document.body.classList.toggle('sub-xl', S.subtitleSize === 'xl');
+      document.body.classList.toggle('reduced-fx', !!S.reducedFlashShake);
       renderer.toneMappingExposure = 1.15 * S.brightness;
       if (camera) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); }
       if (scene && scene.fog && state !== 'ending') {
@@ -2305,8 +2403,10 @@
       const lightBoost = V().darkLight ? 1 : 1.45;
       const foggyHemiMult = (LO.activeRunMods && LO.activeRunMods.foggy) ? 0.52 : 1;
       const foggyMoonMult = (LO.activeRunMods && LO.activeRunMods.foggy) ? 0.42 : 1;
-      world.hemi.intensity = world.baseLight.hemi * lightBoost * foggyHemiMult;
-      world.moonLight.intensity = world.baseLight.moon * lightBoost * foggyMoonMult;
+      const blackHemiMult = (LO.activeRunMods && LO.activeRunMods.pitchBlack) ? 0.24 : 1;
+      const blackMoonMult = (LO.activeRunMods && LO.activeRunMods.pitchBlack) ? 0.16 : 1;
+      world.hemi.intensity = world.baseLight.hemi * lightBoost * foggyHemiMult * blackHemiMult;
+      world.moonLight.intensity = world.baseLight.moon * lightBoost * foggyMoonMult * blackMoonMult;
     }
     applyDisplay();
   }
@@ -2554,6 +2654,11 @@
     if (player && player.setCompileWarmup) player.setCompileWarmup(true);
     if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(true);
     if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(true);
+    let _prevNvgCrateVis = false;
+    if (nvgCrateObj && nvgCrateObj.group) {
+      _prevNvgCrateVis = nvgCrateObj.group.visible;
+      nvgCrateObj.group.visible = true;
+    }
     if (fastone) {
       fastone.getWalkGrid && fastone.getWalkGrid();
       fastone.root.visible = true;
@@ -2585,6 +2690,7 @@
         world.hideSpots[0]._hlGroup.visible = false;
       }
     }
+    if (nvgCrateObj && nvgCrateObj.group) nvgCrateObj.group.visible = _prevNvgCrateVis;
     if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(false);
     if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(false);
     if (player && player.setCompileWarmup) player.setCompileWarmup(false);
@@ -2773,6 +2879,12 @@
         siren.hearNoise(player.pos, 14);
       }
     };
+    player.onTrackerPing = () => {
+      triggerItemSlotClass($('slot-trk'), 'anim-equip', 380);
+    };
+    player.onAdrenalineUsed = () => {
+      triggerItemSlotClass($('slot-adr'), 'anim-consume', 520);
+    };
     player.onFuelPickup = can => {
       if (!V().extendedMission || !can || can.taken) return;
       can.taken = true;
@@ -2820,7 +2932,10 @@
     };
     player.getTowerPrompt = () => {
       if (!V().extendedMission) return '[E] Cell Tower Console';
-      if (mission.phase === 'evacuate') return 'TRANSMITTED — REACH THE WHITE CAR AT THE SOUTH GATE!';
+      if (mission.phase === 'evacuate') {
+        if (mission.secretOverride) return 'TRANSMITTER OVERLOADING...';
+        return '<kbd>E</kbd>OVERLOAD RADIO TOWER (SECRET ENDING)';
+      }
       if (mission.phase === 'uploading') {
         if (isUploadStalledForDish()) {
           if (player && player.hasDish) return '<kbd>E</kbd>Install Satellite Dish &amp; Resume Uplink (50%)';
@@ -2859,7 +2974,14 @@
       }
     };
     player.onTowerUpload = ct => {
-      if (!V().extendedMission || mission.phase === 'evacuate') return;
+      if (!V().extendedMission) return;
+      if (mission.phase === 'evacuate') {
+        if (!mission.secretOverride) {
+          if (Net && Net.isClient()) Net.sendToHost({ type: 'tower_override' });
+          else triggerSecretOverride(false);
+        }
+        return;
+      }
       if (mission.phase === 'uploading') {
         if (isUploadStalledForDish()) {
           if (player && player.hasDish) {
@@ -2968,6 +3090,7 @@
     player.onReviveTeammate = rp => {
       if (!rp || !Net || !Net.isCoop()) return;
       A.reviveSuccess && A.reviveSuccess();
+      if (LO.Settings && LO.Settings.recordRevive) LO.Settings.recordRevive(LO.activeRunMods);
       if (Net.isClient()) {
         Net.sendToHost({ type: 'revive_teammate', targetId: rp.id });
       } else if (Net.isHost()) {
@@ -3806,6 +3929,244 @@
       g.classList.toggle('hidden', settingsTab !== 'all' && cat !== settingsTab);
     });
   }
+  let bestiaryTab = 'bestiary';
+  function setBestiaryTab(tab) {
+    bestiaryTab = (tab === 'progress') ? 'progress' : 'bestiary';
+    document.querySelectorAll('#bp-tabs button[data-bptab]').forEach(b => {
+      const on = b.dataset.bptab === bestiaryTab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('#bestiary .bp-pane').forEach(p => {
+      p.classList.toggle('hidden', p.dataset.bpane !== bestiaryTab);
+    });
+  }
+  function renderKeybindRemapList() {
+    const wrap = $('keybind-remap-list');
+    if (!wrap || !LO.Settings || !LO.Settings.KEYBIND_ACTIONS) return;
+    const fmt = LO.Settings.formatKeyCode || (c => c);
+    wrap.innerHTML = '';
+    LO.Settings.KEYBIND_ACTIONS.forEach(act => {
+      const row = document.createElement('div');
+      row.className = 'opt-row kb-remap-row';
+      const lbl = document.createElement('div');
+      lbl.className = 'opt-label';
+      lbl.textContent = act.label;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'keybind-btn';
+      btn.textContent = fmt(LO.Settings.getKeybind(act.id));
+      btn.onclick = ev => {
+        ev.stopPropagation();
+        cancelKeybindListen();
+        btn.classList.add('listening');
+        btn.textContent = 'PRESS KEY...';
+        const cleanup = () => {
+          window.removeEventListener('keydown', onKey, true);
+          window.removeEventListener('pointerdown', onOutside, true);
+          btn.classList.remove('listening');
+          btn.textContent = fmt(LO.Settings.getKeybind(act.id));
+          if (activeKeybindCleanup === cleanup) activeKeybindCleanup = null;
+        };
+        const onKey = ke => {
+          ke.preventDefault();
+          ke.stopPropagation();
+          if (ke.code && ke.code !== 'Escape' && ke.code !== 'Unidentified') {
+            LO.Settings.setKeybind(act.id, ke.code);
+            syncVoiceKeybindLabels();
+          }
+          cleanup();
+        };
+        const onOutside = pe => { if (pe.target !== btn) cleanup(); };
+        activeKeybindCleanup = cleanup;
+        window.addEventListener('keydown', onKey, true);
+        window.addEventListener('pointerdown', onOutside, true);
+      };
+      row.append(lbl, btn);
+      wrap.appendChild(row);
+    });
+  }
+
+  function formatRunTime(sec) {
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  function renderProgressPanel() {
+    const statsGrid = $('prog-stats-grid');
+    const medalsGrid = $('prog-medals-grid');
+    const achGrid = $('prog-ach-grid');
+    const gearGrid = $('prog-gear-grid');
+    if (!LO.Settings) return;
+    const st = S.stats || {};
+    const escapes = st.escapes || 0;
+    const total = st.totalRuns || 0;
+    const winRate = total > 0 ? Math.round((escapes / total) * 100) + '%' : '—';
+    const hiDiff = st.highestDifficulty ? String(st.highestDifficulty).toUpperCase() : 'NONE';
+    const bestTime = st.bestEscapeSec !== null && st.bestEscapeSec !== undefined ? formatRunTime(st.bestEscapeSec) : '—';
+    const lowDmg = st.lowestDamageEscape !== null && st.lowestDamageEscape !== undefined ? `${st.lowestDamageEscape} HP` : '—';
+    if (statsGrid) {
+      const cells = [
+        ['TOTAL RUNS', total],
+        ['ESCAPES', escapes],
+        ['SECRET ENDINGS', st.secretEscapes || 0],
+        ['DEATHS', st.deaths || 0],
+        ['WIN RATE', winRate],
+        ['BEST TIME', bestTime],
+        ['HIGHEST TIER', hiDiff],
+        ['LOWEST DMG', lowDmg],
+        ['ITEMS USED', st.totalItemsUsed || 0],
+        ['REVIVES', st.totalRevives || 0],
+      ];
+      statsGrid.innerHTML = cells.map(([k, v]) =>
+        `<div class="prog-stat-card"><div class="prog-stat-label">${escHtml(k)}</div><div class="prog-stat-val">${escHtml(String(v))}</div></div>`
+      ).join('');
+    }
+    if (medalsGrid && LO.Settings.getDifficultyMedals) {
+      const m = LO.Settings.getDifficultyMedals();
+      const medalDefs = [
+        ['easy', 'EASY', 'Standard Escape'],
+        ['normal', 'NORMAL', 'Standard Escape'],
+        ['hard', 'HARD', 'Standard Escape'],
+        ['nightmare', 'NIGHTMARE', 'Standard Escape'],
+        ['secret', 'OVERRIDE', 'Secret Ending'],
+      ];
+      medalsGrid.innerHTML = medalDefs.map(([id, label, sub]) =>
+        `<div class="prog-medal ${m[id] ? 'earned' : 'locked'} medal-${id}">
+          <div class="prog-medal-icon" aria-hidden="true">${m[id] ? (id === 'secret' ? '◈' : '★') : '◇'}</div>
+          <div class="prog-medal-name">${escHtml(label)}</div>
+          <div class="prog-medal-sub">${m[id] ? 'EARNED' : escHtml(sub)}</div>
+        </div>`
+      ).join('');
+    }
+    if (gearGrid) {
+      gearGrid.innerHTML = (LO.Settings.GEAR_CATALOG || []).map(g => {
+        const unlocked = LO.Settings.isGearUnlocked(g.id);
+        const enabled = LO.Settings.isGearEnabled(g.id);
+        const hint = LO.Settings.getGearProgressHint ? LO.Settings.getGearProgressHint(g.id) : '';
+        return `<div class="prog-gear-card ${unlocked ? 'unlocked' : 'locked'}">
+          <div class="prog-gear-top">
+            <div>
+              <div class="prog-gear-name">${escHtml(g.name)}</div>
+              <div class="prog-gear-tag">${escHtml(g.tag)}</div>
+            </div>
+            ${unlocked
+              ? `<button type="button" class="prog-gear-toggle ${enabled ? 'on' : ''}" data-gear-toggle="${escHtml(g.id)}">${enabled ? 'EQUIPPED' : 'OFF'}</button>`
+              : `<span class="prog-gear-lock">LOCKED</span>`}
+          </div>
+          <div class="prog-gear-eff">${escHtml(g.effect)}</div>
+          <div class="prog-gear-req">${unlocked ? 'Challenge completed' : escHtml(g.requirement + (hint && hint !== 'Unlocked' ? ' · ' + hint : ''))}</div>
+        </div>`;
+      }).join('');
+      gearGrid.querySelectorAll('button[data-gear-toggle]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const gid = btn.dataset.gearToggle;
+          if (!gid) return;
+          A.click && A.click(true);
+          LO.Settings.toggleGearEnabled(gid);
+          renderProgressPanel();
+        });
+      });
+    }
+    if (achGrid && LO.Settings.ACHIEVEMENT_CATALOG) {
+      achGrid.innerHTML = LO.Settings.ACHIEVEMENT_CATALOG.map(a => {
+        const got = LO.Settings.isAchievementUnlocked && LO.Settings.isAchievementUnlocked(a.id);
+        return `<div class="prog-ach-card ${got ? 'earned' : 'locked'}">
+          <div class="prog-ach-top">
+            <span class="prog-ach-name">${escHtml(a.name)}</span>
+            <span class="prog-ach-tag">${got ? 'UNLOCKED' : escHtml(a.tag)}</span>
+          </div>
+          <div class="prog-ach-desc">${escHtml(a.desc)}</div>
+        </div>`;
+      }).join('');
+    }
+  }
+
+  let _lastSummaryOpenFrom = 'title';
+  function renderRunSummary(summary) {
+    const sum = summary || (S.stats && S.stats.lastRunSummary);
+    if (!sum) return false;
+    const escaped = sum.outcome === 'escaped';
+    const isSecret = escaped && sum.endingType === 'secret_override';
+    const isUnranked = !!(sum.unranked || hasAnyModifier(sum.modifiers));
+    const kicker = $('sum-kicker');
+    const title = $('sum-title');
+    if (kicker) {
+      kicker.textContent = isUnranked
+        ? 'UNRANKED — MODIFIERS ACTIVE'
+        : (isSecret ? 'SECRET ENDING — BROADCAST OVERRIDDEN' : (escaped ? 'EVACUATION CONFIRMED' : 'INVESTIGATION TERMINATED'));
+      kicker.classList.toggle('unranked', isUnranked);
+      kicker.classList.toggle('win', !isUnranked && escaped);
+      kicker.classList.toggle('loss', !isUnranked && !escaped);
+    }
+    if (title) title.textContent = isSecret ? 'SIGNAL TERMINATED' : (escaped ? 'ESCAPED HOLLOW CREEK' : (sum.cause ? `KIA — ${String(sum.cause).toUpperCase()}` : 'YOU DIED'));
+    const unrNote = $('sum-unranked-note');
+    if (unrNote) unrNote.hidden = !isUnranked;
+    const grid = $('sum-stats-grid');
+    if (grid) {
+      const modStr = formatModifierLabel(Object.assign({ preset: 'custom' }, sum.modifiers || {}, { difficulty: sum.difficulty }));
+      const cells = [
+        ['MODE', isUnranked ? 'UNRANKED (MODS)' : 'RANKED · STANDARD'],
+        ['ENDING', escaped ? (isSecret ? 'SECRET OVERRIDE' : 'STANDARD ESCAPE') : '—'],
+        ['DIFFICULTY', String(sum.difficulty || 'normal').toUpperCase()],
+        ['RUN TIME', formatRunTime(sum.durationSec)],
+        ['DAMAGE TAKEN', `${sum.damageTaken || 0} HP`],
+        ['ITEMS USED', sum.itemsUsed || 0],
+        ['STORM', sum.stormSurvived ? 'SURVIVED' : 'CALM'],
+        ['MODIFIERS', modStr],
+        ['BUILD', 'v' + (sum.version || S.gameVersion || '2.9.2')],
+      ];
+      grid.innerHTML = cells.map(([k, v]) =>
+        `<div class="prog-stat-card"><div class="prog-stat-label">${escHtml(k)}</div><div class="prog-stat-val">${escHtml(String(v))}</div></div>`
+      ).join('');
+    }
+    const recWrap = $('sum-records-wrap');
+    const recList = $('sum-records-list');
+    if (recWrap && recList) {
+      const recs = (!isUnranked ? ([]).concat(sum.newRecords || [], sum.newMedals || []) : []);
+      recWrap.hidden = !recs.length;
+      recList.innerHTML = recs.map(r => `<div class="sum-item">${escHtml(r)}</div>`).join('');
+    }
+    const unlWrap = $('sum-unlocks-wrap');
+    const unlList = $('sum-unlocks-list');
+    if (unlWrap && unlList) {
+      const unls = (!isUnranked && Array.isArray(sum.newUnlocks)) ? sum.newUnlocks : [];
+      unlWrap.hidden = !unls.length;
+      const cat = (LO.Settings && LO.Settings.GEAR_CATALOG) || [];
+      unlList.innerHTML = unls.map(id => {
+        const g = cat.find(x => x.id === id);
+        return `<div class="sum-item unlock">${escHtml(g ? `${g.name} (${g.tag})` : id)}</div>`;
+      }).join('');
+    }
+    const achWrap = $('sum-ach-wrap');
+    const achList = $('sum-ach-list');
+    if (achWrap && achList) {
+      const achs = (!isUnranked && Array.isArray(sum.newAchievements)) ? sum.newAchievements : [];
+      achWrap.hidden = !achs.length;
+      const cat = (LO.Settings && LO.Settings.ACHIEVEMENT_CATALOG) || [];
+      achList.innerHTML = achs.map(id => {
+        const a = cat.find(x => x.id === id);
+        return `<div class="sum-item ach">${escHtml(a ? `${a.name} — ${a.desc}` : id)}</div>`;
+      }).join('');
+    }
+    const retryBtn = $('sum-retry-btn');
+    if (retryBtn) retryBtn.style.display = ((Net && Net.isClient && Net.isClient()) || (LO.activeRunMods && LO.activeRunMods.hardcore)) ? 'none' : '';
+    return true;
+  }
+
+  function openRunSummary(summary, fromState) {
+    if (!renderRunSummary(summary)) return;
+    _lastSummaryOpenFrom = fromState || state || 'title';
+    const el = $('run-summary');
+    if (el) el.classList.add('show');
+  }
+  function closeRunSummary() {
+    const el = $('run-summary');
+    if (el) el.classList.remove('show');
+  }
+
   function renderUnifiedSettings() {
     micCalRefs = null;
     renderOptions('graphics-list', LO.Settings.GRAPHICS_OPTIONS);
@@ -3815,6 +4176,17 @@
     const ctrlOnly = ctrlIdx >= 0 ? aOpts.slice(ctrlIdx) : [];
     renderOptions('audio-list', audioOnly);
     renderOptions('controls-list', ctrlOnly);
+    renderOptions('accessibility-list', LO.Settings.ACCESSIBILITY_OPTIONS || []);
+    renderKeybindRemapList();
+    const rstBtn = $('reset-keybinds-btn');
+    if (rstBtn) {
+      rstBtn.onclick = () => {
+        A.click && A.click(true);
+        LO.Settings.resetKeybinds();
+        renderKeybindRemapList();
+        syncVoiceKeybindLabels();
+      };
+    }
     syncVoiceKeybindLabels();
     setSettingsTab(settingsTab);
     updateMicCalibratorUI(0);
@@ -3970,7 +4342,34 @@
     } else {
       stopMpRoomsPoll();
       if (mpRoomsHooks && mpRoomsHooks.hidePassPrompt) mpRoomsHooks.hidePassPrompt();
+      setHostModeTab(hostModeTab);
     }
+  }
+
+  function setSoloModeTab(tab) {
+    soloModeTab = tab === 'modifiers' ? 'modifiers' : 'standard';
+    const tStd = $('solo-tab-standard');
+    const tMod = $('solo-tab-modifiers');
+    const pStd = $('solo-pane-standard');
+    const pMod = $('solo-pane-modifiers');
+    if (tStd) { tStd.classList.toggle('active', soloModeTab === 'standard'); tStd.setAttribute('aria-selected', soloModeTab === 'standard' ? 'true' : 'false'); }
+    if (tMod) { tMod.classList.toggle('active', soloModeTab === 'modifiers'); tMod.setAttribute('aria-selected', soloModeTab === 'modifiers' ? 'true' : 'false'); }
+    if (pStd) { pStd.classList.toggle('active', soloModeTab === 'standard'); pStd.hidden = soloModeTab !== 'standard'; }
+    if (pMod) { pMod.classList.toggle('active', soloModeTab === 'modifiers'); pMod.hidden = soloModeTab !== 'modifiers'; }
+  }
+
+  function setHostModeTab(tab) {
+    hostModeTab = tab === 'modifiers' ? 'modifiers' : 'standard';
+    const tStd = $('host-tab-standard');
+    const tMod = $('host-tab-modifiers');
+    const pStd = $('host-pane-standard');
+    const pMod = $('host-pane-modifiers');
+    if (tStd) { tStd.classList.toggle('active', hostModeTab === 'standard'); tStd.setAttribute('aria-selected', hostModeTab === 'standard' ? 'true' : 'false'); }
+    if (tMod) { tMod.classList.toggle('active', hostModeTab === 'modifiers'); tMod.setAttribute('aria-selected', hostModeTab === 'modifiers' ? 'true' : 'false'); }
+    if (pStd) pStd.hidden = hostModeTab !== 'standard';
+    if (pMod) pMod.hidden = hostModeTab !== 'modifiers';
+    const hb = $('coop-host-btn');
+    if (hb) hb.textContent = hostModeTab === 'modifiers' ? 'HOST MODDED CO-OP' : 'HOST CO-OP RUN';
   }
 
   function openPanel(id, from) {
@@ -3983,7 +4382,20 @@
       id = 'settings';
       renderUnifiedSettings();
     }
-    if (id === 'bestiary') renderEntitiesSettings();
+    if (id === 'credits-panel') {
+      settingsTab = 'credits';
+      id = 'settings';
+      renderUnifiedSettings();
+    }
+    if (id === 'progress') {
+      bestiaryTab = 'progress';
+      id = 'bestiary';
+    }
+    if (id === 'bestiary') {
+      renderEntitiesSettings();
+      renderProgressPanel();
+      setBestiaryTab(bestiaryTab);
+    }
     if (id === 'versions') renderVersions();
     if (id === 'updates') syncVersionUI();
     if (id === 'coop-join' || id === 'coop-lobby') {
@@ -4014,7 +4426,7 @@
       Net.stopMicMonitor();
       micCalPeakPct = 0;
     }
-    if (id === 'solo-setup') syncCoopVersionBadge();
+    if (id === 'solo-setup') { syncCoopVersionBadge(); setSoloModeTab(soloModeTab); }
     show(id);
     if (id === 'coop-join') {
       setMpTab(mpActiveTab);
@@ -5067,6 +5479,7 @@
 
   function goTitle() {
     _loadToken++;
+    _endingPrepToken++;
     _pendingBeginPlay = false;
     _waitingCoopLaunch = false;
     _pendingCoopLaunch = false;
@@ -5167,7 +5580,7 @@
     currentRunSeed = seed !== undefined ? seed : null;
     currentEvSeed = evSeed !== undefined ? evSeed : null;
     if (!Net || !Net.isCoop || !Net.isCoop()) {
-      LO.activeRunMods = normalizeModifiers(soloModifiers);
+      LO.activeRunMods = getEffectiveSoloModifiers();
     } else if (!LO.activeRunMods) {
       LO.activeRunMods = normalizeModifiers(Net.hostModifiers);
     }
@@ -5211,8 +5624,9 @@
       parkedCar = world.car(c.x, c.z, 0, { paint: carPaint });
     }
     if (parkedCar) parkedCar.visible = false;
-    ensureNvgCrate(false);
+    ensureNvgCrate(false, true);
     const showRocks = V().rocks;
+    if (world.shufflePickups) world.shufflePickups(seed !== undefined ? seed : ((Math.random() * 0x7fffffff) | 0));
     world.pickups.forEach(p => {
       p.taken = (p.type === 'rock' && !showRocks) || (p.type === 'bandage' && !V().health);
       p.mesh.visible = !p.taken;
@@ -5224,6 +5638,8 @@
     siren.glowOverride = undefined; siren.forceLean = undefined; siren.armRaise = 0; siren.neckDip = 0;
     siren.anger = 0; siren.catchDisabled = false; siren.state = 'wander'; siren.path = []; siren.lastHeardTime = -999;
     siren.fenceDistractUntil = 0; siren.ignorePlayerUntil = 0; siren.fenceLockPos = null;
+    if (siren.setPatrolSeed) siren.setPatrolSeed(seed !== undefined ? seed : ((Math.random() * 0x7fffffff) | 0));
+    if (siren.setLightningReveal) siren.setLightningReveal(0);
     siren.spawnFar();
     const slotOff = (Net && Net.isCoop()) ? (Net.localSlot - 1.5) * 1.15 : 0;
     const spawnPos = world.spawn.clone();
@@ -5474,6 +5890,7 @@
     if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
     if (cutscene) endCutscene();
     const myToken = ++_loadToken;
+    _endingPrepToken++;
     _pendingBeginPlay = false;
     cleanupLoadingContinue();
     _waitingCoopLaunch = false;
@@ -5596,9 +6013,13 @@
     ui.caption('');
   }
 
+  let _runStartMs = 0;
+  let _runStatsRecorded = false;
   function beginPlay() {
     if (_runPlayStarted) return;
     _runPlayStarted = true;
+    _runStartMs = Date.now();
+    _runStatsRecorded = false;
     _worldPristine = false;
     if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
     A.silenceWorld(false);
@@ -5915,24 +6336,71 @@
     }, 2500);
   }
 
-  function startEnding() {
+  async function startEnding(endingTypeOverride) {
+    if (state === 'ending' && !endingTypeOverride) return;
+    const prepToken = ++_endingPrepToken;
     restoreNvgLighting();
     if (player) { player.nvgOn = false; }
     const nvgOv = $('nvg-overlay');
     if (nvgOv) nvgOv.classList.remove('active');
     document.body.classList.remove('nvg-on');
-    if (LO.Settings && LO.Settings.unlockNvgForVersion) {
+    const isSecretEnding = endingTypeOverride === 'secret_override' || !!mission.secretOverride;
+    if (isSecretEnding) mission.secretOverride = true;
+    const cLead = $('credits-lead');
+    const cL2 = $('credits-line2');
+    const cL3 = $('credits-line3');
+    if (cLead) cLead.textContent = isSecretEnding ? 'At 5:58 AM, the overcharged cell tower detonated across Hollow Creek.' : 'Siren Head was taken into custody at 6:12 AM.';
+    if (cL2) cL2.textContent = isSecretEnding ? 'The EM blast blew Siren Head\'s sirens clean off and leveled every building to nothing.' : 'Hollow Creek remains closed to the public.';
+    if (cL3) cL3.textContent = isSecretEnding ? 'Police arrived at 6:12 AM to an empty crater. SECRET ENDING — SIGNAL TERMINATED.' : 'The sirens have not been heard since.';
+
+    let pendingUnlockHint = '';
+    if (LO.Settings && LO.Settings.recordRunResult && !_runStatsRecorded) {
+      _runStatsRecorded = true;
+      const runSec = _runStartMs > 0 ? Math.round((Date.now() - _runStartMs) / 1000) : Math.round(gameTime || 0);
+      const res = LO.Settings.recordRunResult({
+        outcome: 'escaped',
+        endingType: isSecretEnding ? 'secret_override' : 'standard',
+        stormSurvived: !!_runStormSurvived,
+        difficulty: (LO.activeRunMods && LO.activeRunMods.difficulty) || 'normal',
+        modifiers: LO.activeRunMods || {},
+        durationSec: runSec,
+        damageTaken: player ? (player.runDamageTaken || 0) : 0,
+        itemsUsed: player ? (player.runItemsUsed || 0) : 0,
+        batteryDepleted: !!(player && player.runBatteryDepleted),
+        version: V().id,
+      });
+      if (res) {
+        const parts = [];
+        if (res.newUnlocks && res.newUnlocks.length) {
+          parts.push('GEAR: ' + res.newUnlocks.map(id => {
+            const g = (LO.Settings.GEAR_CATALOG || []).find(x => x.id === id);
+            return g ? g.name : id;
+          }).join(', '));
+        }
+        if (res.newAchievements && res.newAchievements.length) {
+          parts.push('ACHIEVEMENTS: ' + res.newAchievements.map(id => {
+            const a = (LO.Settings.ACHIEVEMENT_CATALOG || []).find(x => x.id === id);
+            return a ? a.name : id;
+          }).join(', '));
+        }
+        if (parts.length) {
+          pendingUnlockHint = `UNLOCKED ${parts.join(' · ')}!`;
+        }
+      }
+    } else if (LO.Settings && LO.Settings.unlockNvgForVersion && !hasAnyModifier(LO.activeRunMods)) {
       const newlyUnlocked = LO.Settings.unlockNvgForVersion(V().id);
       if (newlyUnlocked) {
-        try { showHint('NIGHT VISION GOGGLES UNLOCKED — check the green-flare crate near the car next run!', 6500); } catch (e) {}
+        pendingUnlockHint = 'NIGHT VISION GOGGLES UNLOCKED — check the green-flare crate near the car next run!';
       }
     }
+
     if (sneaky) sneaky.reset();
     if (fastone) fastone.reset();
     if (moths) { moths.root.visible = false; A.setMothFlutter(0); }
     stopMissionAudioAndOverlays();
     if (world && world.setEvacCarActive) world.setEvacCarActive(false);
     if (siren && siren.setBerserk) siren.setBerserk(false);
+    if (cutscene) endCutscene();
     state = 'ending';
     coopMenuOpen = false;
     spectateId = null;
@@ -5940,8 +6408,12 @@
     const sb = $('spectate-bar'); if (sb) sb.classList.remove('show');
     closeChat(false);
     remotePlayers.forEach(rp => { rp.root.visible = false; if (rp.spot) rp.spot.intensity = 0; });
-    player.enabled = false;
-    player.mapOpen = false;
+    if (player) {
+      player.enabled = false;
+      player.mapOpen = false;
+      player.flashOn = false;
+      if (player.flash) player.flash.intensity = 0;
+    }
     show('map-overlay', false);
     const mb = $('map-hud-badge'); if (mb) mb.classList.remove('show', 'open');
     document.body.classList.remove('map-open', 'has-map');
@@ -5959,21 +6431,78 @@
     A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.15);
     A.setEnvHum && A.setEnvHum(0);
     resetStormState();
-    player.flashOn = false; player.flash.intensity = 0;
     hideAllScreens();
-    ui.fadeOut(1.5);
-    setTimeout(() => {
-      if (state !== 'ending') return;
-      show('cutscene');
-      const skipHint = document.querySelector('.skip-hint');
-      const skipBar = $('skip-bar');
-      if (skipHint) skipHint.style.display = 'none';
-      if (skipBar) skipBar.style.display = 'none';
-      camera.fov = 60; camera.updateProjectionMatrix();
-      cutCtx = makeCutCtx(() => { endCutscene(); rollCredits(); });
-      cutscene = LO.Cutscenes.ending(cutCtx);
-      worldDirty = true;
-    }, 1600);
+
+    // Present smooth loading screen while constructing heavy ending assets & pre-compiling shaders
+    cleanupLoadingContinue();
+    const tipEl = $('loading-tip');
+    if (tipEl) {
+      tipEl.textContent = isSecretEnding
+        ? 'Tip: The overcharged transmitter will obliterate every structure in Hollow Creek — get clear fast!'
+        : pickLoadingTip();
+    }
+    const bgImg = $('loading-bg');
+    if (bgImg) {
+      const wantSrc = _inGameSirenBgUrl || LOADING_BG_SRC;
+      if (bgImg.getAttribute('src') !== wantSrc) bgImg.src = wantSrc;
+    }
+    const fill = $('loading-fill');
+    if (fill) { fill.style.transition = 'none'; fill.style.width = '14%'; }
+    setLoadingProgress(14, isSecretEnding ? 'OVERCHARGING CELL TOWER RELAY...' : 'TRANSMITTING EVIDENCE TO COUNTY...');
+    show('loading-screen');
+    ui.fadeIn(0.2);
+    if (fill) {
+      void fill.offsetWidth;
+      fill.style.transition = '';
+    }
+    await nextPaintFrame();
+    if (prepToken !== _endingPrepToken || state !== 'ending') return;
+
+    setLoadingProgress(48, isSecretEnding ? 'STAGING BLAST & AFTERMATH ASSETS...' : 'DISPATCHING RESPONSE CONVOY...');
+    await nextPaintFrame();
+    if (prepToken !== _endingPrepToken || state !== 'ending') return;
+
+    camera.fov = 60; camera.updateProjectionMatrix();
+    const nextCutCtx = makeCutCtx(() => { endCutscene(); rollCredits(); });
+    const builtCutscene = (isSecretEnding && LO.Cutscenes.secretEnding)
+      ? LO.Cutscenes.secretEnding(nextCutCtx)
+      : LO.Cutscenes.ending(nextCutCtx);
+    if (prepToken !== _endingPrepToken || state !== 'ending') {
+      try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}
+      return;
+    }
+
+    setLoadingProgress(84, 'COMPILING ENDING SHADERS...');
+    await nextPaintFrame();
+    if (prepToken !== _endingPrepToken || state !== 'ending') {
+      try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}
+      return;
+    }
+
+    try {
+      if (renderer && scene && camera) renderer.compile(scene, camera);
+    } catch (e) {}
+
+    setLoadingProgress(100, isSecretEnding ? 'SIGNAL TERMINATED — LAUNCHING...' : 'EVACUATION SEQUENCE READY...');
+    await new Promise(resolve => setTimeout(resolve, 140));
+    if (prepToken !== _endingPrepToken || state !== 'ending') {
+      try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}
+      return;
+    }
+
+    cutCtx = nextCutCtx;
+    cutscene = builtCutscene;
+    worldDirty = true;
+    show('loading-screen', false);
+    show('cutscene');
+    const skipHint = document.querySelector('.skip-hint');
+    const skipBar = $('skip-bar');
+    if (skipHint) skipHint.style.display = 'none';
+    if (skipBar) skipBar.style.display = 'none';
+    ui.fadeIn(0.45);
+    if (pendingUnlockHint) {
+      try { showHint(pendingUnlockHint, 7500); } catch (e) {}
+    }
   }
 
   function rollCredits() {
@@ -6406,6 +6935,33 @@
     if (state !== 'play') return;
     recordReplayFrame(true);
     saveReplayToStorage(cause);
+    const runSecAtDeath = _runStartMs > 0 ? Math.round((Date.now() - _runStartMs) / 1000) : Math.round(gameTime || 0);
+    _lastDeathCtx = {
+      cause: String(cause || 'siren'),
+      timeSec: runSecAtDeath,
+      bat: player ? Math.round(player.battery || 0) : 0,
+      evidence: evidenceCount || 0,
+      evNeed: EVIDENCE_NEEDED || 5,
+      indoor: !!(player && player.indoor),
+      nvg: !!(player && player.nvgOn),
+      rain: storm.rain >= 0.35,
+      noise: player ? Math.round(player.noiseRadius || 0) : 0,
+    };
+    if (LO.Settings && LO.Settings.recordRunResult && !_runStatsRecorded) {
+      _runStatsRecorded = true;
+      LO.Settings.recordRunResult({
+        outcome: 'dead',
+        stormSurvived: !!_runStormSurvived,
+        cause: String(cause || 'siren'),
+        difficulty: (LO.activeRunMods && LO.activeRunMods.difficulty) || 'normal',
+        modifiers: LO.activeRunMods || {},
+        durationSec: runSecAtDeath,
+        damageTaken: player ? (player.runDamageTaken || 0) : 0,
+        itemsUsed: player ? (player.runItemsUsed || 0) : 0,
+        batteryDepleted: !!(player && player.runBatteryDepleted),
+        version: V().id,
+      });
+    }
     dieCause = cause;
     state = 'dying';
     coopMenuOpen = false;
@@ -6612,6 +7168,7 @@
       const D = DEATHS[dieCause] || DEATHS.siren;
       $('death-title').textContent = D.title;
       $('death-tip').textContent = D.tips[(Math.random() * D.tips.length) | 0] || '';
+      renderDeathRecap();
       show('death');
       syncDeathReplayButton();
       $('damage').style.opacity = 0;
@@ -6691,6 +7248,7 @@
         const D = DEATHS[dieCause] || DEATHS.siren;
         $('death-title').textContent = D.title;
         $('death-tip').textContent = D.tips[(Math.random() * D.tips.length) | 0] || '';
+        renderDeathRecap();
         show('death');
         syncDeathReplayButton();
         $('damage').style.opacity = 0;
@@ -6853,10 +7411,44 @@
       if (storm.rain < 0.002 && storm.targetRain === 0) storm.rain = 0;
     }
 
-    storm.flash = Math.max(0, storm.flash - dt * 3.15);
+    storm.flash = Math.max(storm.flash - dt * 3.15, 0);
+    const evFrac = EVIDENCE_NEEDED > 0 ? Math.max(0, Math.min(1, evidenceCount / EVIDENCE_NEEDED)) : 0;
     const isIndoor = passiveSpectate
       ? !!(world && world.isIndoor && camera && world.isIndoor(camera.position))
       : !!(player && player.indoor);
+
+    // Track storm survival achievement & escalate storm pacing with evidence collected
+    if (!isClient && !passiveSpectate && storm.rain >= 0.62) _runStormSurvived = true;
+    if (!isClient && !passiveSpectate && storm.phase === 'calm' && evFrac >= 0.6 && storm.timer > 22) {
+      storm.timer = 22;
+    }
+
+    // Subtle escalating eerie ambient cues as tension rises
+    if (!passiveSpectate && state === 'play' && !A.still && adminWindOverride !== 'still' && A.playAmbientCue) {
+      _ambientCueCd -= dt * (1 + evFrac * 0.9 + storm.rain * 0.5);
+      if (_ambientCueCd <= 0) {
+        _ambientCueCd = 18 + Math.random() * 20;
+        const cueKinds = ['creak', 'groan', 'pulse'];
+        const ck = isIndoor ? (Math.random() < 0.7 ? 'creak' : 'pulse') : cueKinds[(Math.random() * cueKinds.length) | 0];
+        A.playAmbientCue(ck, 0.25 + evFrac * 0.45 + storm.rain * 0.2);
+      }
+    }
+
+    // Contextual entity/survival warning polish
+    if (!passiveSpectate && state === 'play' && player && player.alive !== false) {
+      if ((player.battery || 0) < 10 && (player.battery || 0) > 0 && !_warnedLowBat && (player.flashOn || player.nvgOn)) {
+        _warnedLowBat = true;
+        showHint('LOW BATTERY (<10%) — Press [1] to load a spare before the lights die!', 3600);
+      } else if ((player.battery || 0) >= 20) {
+        _warnedLowBat = false;
+      }
+      if ((player.silentTime || 0) >= 22 && !player.noSilent && V().silentOne && !_warnedSilent) {
+        _warnedSilent = true;
+        showHint('DEAD CALM — Make a small sound or step before The Silent One finds you!', 3600);
+      } else if ((player.silentTime || 0) < 10) {
+        _warnedSilent = false;
+      }
+    }
 
     for (let i = storm.thunderQueue.length - 1; i >= 0; i--) {
       const q = storm.thunderQueue[i];
@@ -6869,35 +7461,75 @@
       }
     }
 
+    const reducedFx = !!(S && S.reducedFlashShake);
+    const visFlash = reducedFx ? storm.flash * 0.42 : storm.flash;
     LO.storm.intensity = storm.rain;
     LO.storm.muffle = 1 - 0.45 * storm.rain;
+
+    // Brief lightning silhouette reveal on Siren Head (zero extra lights!)
+    if (siren && siren.setLightningReveal) {
+      siren.setLightningReveal(visFlash > 0.04 ? Math.min(1, visFlash * 0.95) : 0);
+    }
+
+    // Subtle storm HUD badge showing active noise masking
+    const sBadge = $('storm-hud-badge');
+    if (sBadge) {
+      const showStorm = state === 'play' && storm.rain >= 0.32 && !A.still && adminWindOverride !== 'still';
+      if (sBadge.hidden === showStorm) sBadge.hidden = !showStorm;
+      if (showStorm) {
+        const pct = Math.round((1 - LO.storm.muffle) * 100);
+        const txt = isIndoor ? `STORM · INDOOR MUFFLED` : `RAIN · NOISE MASKED -${pct}%`;
+        if (sBadge.textContent !== txt) sBadge.textContent = txt;
+      }
+    }
 
     if (scene && scene.fog && state !== 'ending') {
       const baseDens = getBaseFogDensity();
       const noFog = !!(LO.admin && LO.admin.noFog);
       const fullbright = !!(LO.admin && LO.admin.fullbright);
       const rainBoost = S.viewDistance === 'near' ? 0.017 : (S.viewDistance === 'far' ? 0.013 : 0.0155);
-      const extraDens = (noFog || fullbright) ? 0 : storm.rain * rainBoost;
-      const flashClear = noFog ? 0 : Math.min(extraDens * 0.4 + 0.002, storm.flash * 0.0032);
+      const tensionDens = (noFog || fullbright) ? 0 : evFrac * 0.0022;
+      const extraDens = (noFog || fullbright) ? 0 : (storm.rain * rainBoost + tensionDens);
+      const flashClear = noFog ? 0 : Math.min(extraDens * 0.4 + 0.002, visFlash * 0.0032);
       scene.fog.density = Math.max(0.0001, baseDens + extraDens - flashClear);
       scene.fog.color.copy(_stormFogBase).lerp(_stormFogRain, storm.rain * 0.65);
-      if (storm.flash > 0.01 && !fullbright) {
-        scene.fog.color.lerp(_stormFogFlash, Math.min(0.85, storm.flash * 0.72));
+      if (visFlash > 0.01 && !fullbright) {
+        scene.fog.color.lerp(_stormFogFlash, Math.min(0.85, visFlash * 0.72));
       }
       if (scene.background && scene.background.isColor) {
         scene.background.copy(_stormBgBase);
-        if (storm.flash > 0.01 && !fullbright) {
-          scene.background.lerp(_stormBgFlash, Math.min(0.85, storm.flash * 0.65));
+        if (visFlash > 0.01 && !fullbright) {
+          scene.background.lerp(_stormBgFlash, Math.min(0.85, visFlash * 0.65));
         }
       }
     }
 
     if (world && world.updateStorm && camera) {
-      world.updateStorm(dt, camera.position, storm.rain, storm.flash, storm.boltX, storm.boltZ);
+      world.updateStorm(dt, camera.position, storm.rain, visFlash, storm.boltX, storm.boltZ);
     }
     if (A.setRain) {
       A.setRain(adminWindOverride === 'still' ? 0 : storm.rain, isIndoor, 0.35);
     }
+  }
+
+  function renderDeathRecap() {
+    const el = $('death-recap');
+    if (!el) return;
+    const c = _lastDeathCtx;
+    if (!c) { el.hidden = true; return; }
+    el.hidden = false;
+    const tags = [];
+    if (c.indoor) tags.push('INDOORS');
+    if (c.rain) tags.push('RAIN MASKED');
+    if (c.nvg) tags.push('NVG ON');
+    if (c.noise >= 30) tags.push('LOUD');
+    else if (c.noise <= 5) tags.push('SILENT');
+    el.innerHTML = [
+      `<span><b>TIME</b> ${escHtml(formatRunTime(c.timeSec))}</span>`,
+      `<span><b>EVIDENCE</b> ${c.evidence}/${c.evNeed}</span>`,
+      `<span><b>BATTERY</b> ${c.bat}%</span>`,
+      tags.length ? `<span><b>STATE</b> ${escHtml(tags.join(' · '))}</span>` : '',
+    ].filter(Boolean).join('');
   }
 
   function updateWindState(dt) {
@@ -6965,7 +7597,8 @@
     _strobe.active = true;
     _strobe.justTriggered = true;
     _strobe.elapsed = 0;
-    _strobe.peak = peak !== undefined ? peak : 0.92;
+    const rawPeak = peak !== undefined ? peak : 0.92;
+    _strobe.peak = S.reducedFlashShake ? rawPeak * 0.28 : rawPeak;
     _strobe.hold = hold !== undefined ? hold : 0.025;
     _strobe.fade = fade !== undefined ? fade : 0.155;
   }
@@ -7216,32 +7849,41 @@
   function triggerItemSlotAnim(slotEl, deltaEl, kind, deltaText) {
     if (!slotEl) return;
     if (slotEl._animTimer) { clearTimeout(slotEl._animTimer); slotEl._animTimer = null; }
+    if (slotEl._animRaf) { cancelAnimationFrame(slotEl._animRaf); slotEl._animRaf = null; }
     slotEl.classList.remove('anim-pickup', 'anim-consume', 'anim-equip', 'anim-holster', 'anim-deny');
-    void slotEl.offsetWidth;
     if (deltaEl) deltaEl.textContent = deltaText || '';
-    slotEl.classList.add(kind === 'pickup' ? 'anim-pickup' : 'anim-consume');
-    slotEl._animTimer = setTimeout(() => {
-      slotEl.classList.remove('anim-pickup', 'anim-consume');
-      slotEl._animTimer = null;
-    }, 740);
+    const cls = kind === 'pickup' ? 'anim-pickup' : 'anim-consume';
+    slotEl._animRaf = requestAnimationFrame(() => {
+      slotEl._animRaf = null;
+      slotEl.classList.add(cls);
+      slotEl._animTimer = setTimeout(() => {
+        slotEl.classList.remove('anim-pickup', 'anim-consume');
+        slotEl._animTimer = null;
+      }, 740);
+    });
   }
   function triggerItemSlotClass(slotEl, cls, ms) {
     if (!slotEl) return;
     if (slotEl._stateTimer) { clearTimeout(slotEl._stateTimer); slotEl._stateTimer = null; }
-    slotEl.classList.remove('anim-equip', 'anim-holster', 'anim-deny');
-    void slotEl.offsetWidth;
-    slotEl.classList.add(cls);
-    slotEl._stateTimer = setTimeout(() => {
-      slotEl.classList.remove(cls);
-      slotEl._stateTimer = null;
-    }, ms || 420);
+    if (slotEl._stateRaf) { cancelAnimationFrame(slotEl._stateRaf); slotEl._stateRaf = null; }
+    slotEl.classList.remove('anim-equip', 'anim-holster', 'anim-deny', 'anim-consume');
+    slotEl._stateRaf = requestAnimationFrame(() => {
+      slotEl._stateRaf = null;
+      slotEl.classList.add(cls);
+      slotEl._stateTimer = setTimeout(() => {
+        slotEl.classList.remove(cls);
+        slotEl._stateTimer = null;
+      }, ms || 420);
+    });
   }
   function clearItemSlotAnims() {
-    ['slot-bat', 'slot-bnd', 'slot-flr', 'slot-nvg'].forEach(id => {
+    ['slot-bat', 'slot-bnd', 'slot-flr', 'slot-nvg', 'slot-trk', 'slot-adr'].forEach(id => {
       const el = $(id);
       if (!el) return;
       if (el._animTimer) { clearTimeout(el._animTimer); el._animTimer = null; }
       if (el._stateTimer) { clearTimeout(el._stateTimer); el._stateTimer = null; }
+      if (el._animRaf) { cancelAnimationFrame(el._animRaf); el._animRaf = null; }
+      if (el._stateRaf) { cancelAnimationFrame(el._stateRaf); el._stateRaf = null; }
       el.classList.remove('anim-pickup', 'anim-consume', 'anim-equip', 'anim-holster', 'anim-deny', 'equipped');
     });
     const eh = $('item-equip-hint');
@@ -7262,7 +7904,7 @@
     _nvgFlareTex = new THREE.CanvasTexture(cv);
     return _nvgFlareTex;
   }
-  function ensureNvgCrate(showInPlay) {
+  function ensureNvgCrate(showInPlay, resetTaken) {
     if (!world || !scene || !world.playerCarPos) return null;
     if (!nvgCrateObj) {
       const c = world.playerCarPos;
@@ -7281,8 +7923,9 @@
       const lid = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.09, 0.62), trimMat);
       lid.position.set(0, 0.49, 0);
       grp.add(lid);
+      const strapGeo = new THREE.BoxGeometry(0.08, 0.52, 0.60);
       [-0.28, 0.28].forEach(sx => {
-        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.52, 0.60), trimMat);
+        const strap = new THREE.Mesh(strapGeo, trimMat);
         strap.position.set(sx, 0.27, 0);
         grp.add(strap);
       });
@@ -7323,9 +7966,9 @@
       nvgCrateObj = { group: grp, x: cx, y: 0, z: cz, taken: false, flareGlow, flareTip };
       world.nvgCrate = nvgCrateObj;
     }
+    if (resetTaken) nvgCrateObj.taken = false;
     const unlocked = !!(LO.Settings && LO.Settings.isNvgUnlocked && LO.Settings.isNvgUnlocked());
     const eligible = !!(showInPlay && V().v292 && unlocked && !nvgCrateObj.taken && !(player && player.hasNvg));
-    nvgCrateObj.taken = false;
     nvgCrateObj.group.visible = eligible;
     return nvgCrateObj;
   }
@@ -7362,10 +8005,13 @@
     _hc.objStepsHtml = _hc.evListHtml = '';
     _hc.batCnt = _hc.bndCnt = _hc.flrCnt = _hc.rckCnt = -1;
     _hc.batUrg = _hc.bndUrg = _hc.downVis = _hc.revVis = null;
-    _hc.nvgOn = null; _hc.nvgHas = null; _hc.nvgFlashTxt = ''; _hc.nvgBatTxt = ''; _hc.nvgSlotState = '';
+    _hc.nvgOn = null; _hc.nvgHas = null; _hc.nvgFlashTxt = ''; _hc.nvgBatTxt = ''; _hc.nvgSlotState = ''; _hc.nvgPulseVis = null;
     _hc.equippedItem = '';
     _hc.equipHintVis = null;
     _hc.equipHintTxt = '';
+    _hc.trkState = ''; _hc.adrState = ''; _hc.diffBadge = ''; _hc.unrankedBadge = '';
+    _hc.trackerHud = ''; _hc.trackerDeg = 9999; _hc.trackerTxt = ''; _hc.soundArcT = 0; _hc.soundArcVis = null;
+    _nvgUnlockedCache = !!(LO.Settings && LO.Settings.isNvgUnlocked && LO.Settings.isNvgUnlocked());
     _hc.downClock = _hc.downW = _hc.revW = '';
     _hc.fallDisp = 'none';
     clearItemSlotAnims();
@@ -7396,6 +8042,43 @@
     }
   }
   let _tenantStepCd = 0.35, _expoStepCd = 0.25, _silentStepCd = 0.3, _silentSide = 1;
+  let _nvgUnlockedCache = false;
+  const _hudThreatSiren = { label: 'SIREN HEAD', x: 0, z: 0, range: 95, color: '#ff4b3a' };
+  const _hudThreatFast = { label: 'FAST ONE', x: 0, z: 0, range: 80, color: '#ff7034' };
+  const _hudThreatHound = { label: 'TRAILHOUND', x: 0, z: 0, range: 55, color: '#e6b85c' };
+  const _hudThreatBuf = [];
+  let _saPathEls = null;
+  function fillHudThreats() {
+    _hudThreatBuf.length = 0;
+    if (siren && siren.pos) {
+      _hudThreatSiren.x = siren.pos.x; _hudThreatSiren.z = siren.pos.z;
+      _hudThreatBuf.push(_hudThreatSiren);
+    }
+    if (fastone && fastone.active && fastone.pos) {
+      _hudThreatFast.x = fastone.pos.x; _hudThreatFast.z = fastone.pos.z;
+      _hudThreatBuf.push(_hudThreatFast);
+    }
+    if (entitiesV285 && entitiesV285.trailhound && entitiesV285.trailhound.active && entitiesV285.trailhound.pos) {
+      const th = entitiesV285.trailhound.pos;
+      _hudThreatHound.x = th.x; _hudThreatHound.z = th.z;
+      _hudThreatBuf.push(_hudThreatHound);
+    }
+    return _hudThreatBuf;
+  }
+  function ensureSoundArcPaths(saSvg) {
+    if (_saPathEls && _saPathEls.length === 3) return _saPathEls;
+    const ns = 'http://www.w3.org/2000/svg';
+    _saPathEls = [];
+    for (let i = 0; i < 3; i++) {
+      const el = document.createElementNS(ns, 'path');
+      el.setAttribute('fill', 'none');
+      el.setAttribute('stroke-linecap', 'round');
+      el.setAttribute('visibility', 'hidden');
+      saSvg.appendChild(el);
+      _saPathEls.push(el);
+    }
+    return _saPathEls;
+  }
   function updateHUD(dt) {
     const verNow = V();
     const adminMap = !!(verNow.townMap && LO.isLocalAdmin && LO.isLocalAdmin());
@@ -7750,7 +8433,7 @@
     }
 
     // Survival item bar counts & highlights
-    const caps = LO.ITEM_CAPS || { batteries: 2, bandages: 2, flares: 2, rocks: 3 };
+    const caps = (LO.getItemCaps && LO.getItemCaps()) || LO.ITEM_CAPS || { batteries: 2, bandages: 2, flares: 2, rocks: 3 };
     const batN = player.batteries || 0;
     const bndN = player.bandages || 0;
     const flrN = player.flares || 0;
@@ -7810,8 +8493,7 @@
     }
 
     // Night Vision Goggles slot & green-tint tactical overlay
-    const nvgUnlocked = !!(LO.Settings && LO.Settings.isNvgUnlocked && LO.Settings.isNvgUnlocked());
-    const nvgShowSlot = !!(verNow.v292 && (nvgUnlocked || player.hasNvg));
+    const nvgShowSlot = !!(verNow.v292 && (_nvgUnlockedCache || player.hasNvg));
     const nvgHas = !!player.hasNvg;
     const nvgOn = !!(player.nvgOn && nvgHas && !player.hidden && !player.downed && !player.mapOpen && !player.cameraUp);
     const nvgCd = Math.max(0, player.nvgFlashCd || 0);
@@ -7839,8 +8521,12 @@
       if (moths && moths.setNvgHidden) moths.setNvgHidden(nvgOn);
     }
     if (nvgOn) {
-      const ov = hudEl('nvgOverlay', () => $('nvg-overlay'));
-      if (ov) ov.classList.toggle('flash-pulse', (player.nvgFlashPulse || 0) > 0.08);
+      const wantPulse = (player.nvgFlashPulse || 0) > 0.08;
+      if (wantPulse !== _hc.nvgPulseVis) {
+        _hc.nvgPulseVis = wantPulse;
+        const ov = hudEl('nvgOverlay', () => $('nvg-overlay'));
+        if (ov) ov.classList.toggle('flash-pulse', wantPulse);
+      }
       const nvgBatTxt = `${Math.round(player.battery || 0)}%`;
       if (nvgBatTxt !== _hc.nvgBatTxt) {
         _hc.nvgBatTxt = nvgBatTxt;
@@ -7855,6 +8541,120 @@
           nf.textContent = nvgFlashTxt;
           nf.classList.toggle('ready', nvgCd <= 0.05);
           nf.disabled = nvgCd > 0.05;
+        }
+      }
+    }
+
+    // Motion Tracker [5] & Adrenaline Shot [6] slots + Difficulty badge + directional Sound Arcs
+    const hasTrk = !!player.hasTracker;
+    const trkCd = Math.max(0, player.trackerCd || 0);
+    const pulseActive = (player.trackerPulseT || 0) > 0;
+    const trkState = `${hasTrk ? 1 : 0}:${Math.ceil(trkCd)}:${pulseActive ? 1 : 0}`;
+    if (trkState !== _hc.trkState) {
+      _hc.trkState = trkState;
+      const slT = hudEl('slotTrk', () => $('slot-trk'));
+      const ctT = hudEl('cntTrk', () => $('item-count-trk'));
+      if (slT) {
+        slT.hidden = !hasTrk;
+        slT.classList.toggle('empty', trkCd > 0.05);
+        slT.classList.toggle('equipped', pulseActive);
+      }
+      if (ctT) ctT.textContent = trkCd > 0.05 ? `${Math.ceil(trkCd)}s` : 'RDY';
+    }
+    const adrOnGear = !!player._gearAdrenaline;
+    const adrN = player.adrenalineShots || 0;
+    const adrState = `${adrOnGear ? 1 : 0}:${adrN}`;
+    if (adrState !== _hc.adrState) {
+      _hc.adrState = adrState;
+      const slA = hudEl('slotAdr', () => $('slot-adr'));
+      const ctA = hudEl('cntAdr', () => $('item-count-adr'));
+      if (slA) {
+        slA.hidden = !adrOnGear;
+        slA.classList.toggle('empty', adrN <= 0);
+      }
+      if (ctA) ctA.textContent = `${adrN}/1`;
+    }
+    const curDiff = (LO.activeRunMods && LO.activeRunMods.difficulty) || 'normal';
+    if (curDiff !== _hc.diffBadge) {
+      _hc.diffBadge = curDiff;
+      const dbEl = hudEl('diffBadge', () => $('diff-hud-badge'));
+      if (dbEl) {
+        dbEl.hidden = curDiff === 'normal';
+        dbEl.textContent = curDiff.toUpperCase();
+        dbEl.dataset.diff = curDiff;
+      }
+    }
+    const isUnranked = hasAnyModifier(LO.activeRunMods) ? '1' : '0';
+    if (isUnranked !== _hc.unrankedBadge) {
+      _hc.unrankedBadge = isUnranked;
+      const ubEl = hudEl('unrankedBadge', () => $('unranked-hud-badge'));
+      if (ubEl) ubEl.hidden = isUnranked !== '1';
+    }
+    const wantArcs = !!S.soundArcs && state === 'play' && !player.downed;
+    const runArcUpdate = wantArcs && (gameTime - (_hc.soundArcT || 0) >= 0.085);
+    const threats = (pulseActive || runArcUpdate) ? fillHudThreats() : null;
+
+    const thHud = hudEl('trackerHud', () => $('tracker-hud'));
+    if (thHud) {
+      if (_hc.trackerHud !== pulseActive) { _hc.trackerHud = pulseActive; thHud.hidden = !pulseActive; }
+      if (pulseActive && threats) {
+        let best = null, bd = Infinity;
+        for (let i = 0; i < threats.length; i++) {
+          const d = Math.hypot(threats[i].x - player.pos.x, threats[i].z - player.pos.z);
+          if (d < bd) { bd = d; best = threats[i]; }
+        }
+        let deg = 0, txt = 'NO CONTACT';
+        if (best) {
+          const ang = Math.atan2(best.x - player.pos.x, best.z - player.pos.z);
+          const rel = ang - (Math.PI - player.yaw);
+          deg = Math.round(((rel * 180 / Math.PI) + 540) % 360 - 180);
+          txt = `${best.label} · ${Math.round(bd)}m`;
+        }
+        if (deg !== _hc.trackerDeg) {
+          _hc.trackerDeg = deg;
+          const arrEl = hudEl('trackerArr', () => $('tracker-arrow'));
+          if (arrEl) arrEl.style.transform = `rotate(${-deg}deg)`;
+        }
+        if (txt !== _hc.trackerTxt) {
+          _hc.trackerTxt = txt;
+          const lblEl = hudEl('trackerLbl', () => $('tracker-label'));
+          if (lblEl) lblEl.textContent = txt;
+        }
+      }
+    }
+    const saSvg = hudEl('soundArcs', () => $('sound-arcs'));
+    if (saSvg) {
+      if (_hc.soundArcVis !== wantArcs) { _hc.soundArcVis = wantArcs; saSvg.hidden = !wantArcs; }
+      if (runArcUpdate && threats) {
+        _hc.soundArcT = gameTime;
+        const pathEls = ensureSoundArcPaths(saSvg);
+        let pi = 0;
+        for (let i = 0; i < threats.length && pi < 3; i++) {
+          const t = threats[i];
+          const dx = t.x - player.pos.x, dz = t.z - player.pos.z;
+          const d = Math.hypot(dx, dz);
+          if (d > t.range || d < 0.5) continue;
+          const intensity = Math.max(0.22, Math.min(1, 1 - d / t.range));
+          const worldBearing = Math.atan2(dx, -dz);
+          const fwdAngle = -player.yaw;
+          const rel = worldBearing - fwdAngle;
+          const span = 0.28 + intensity * 0.25;
+          const a0 = rel - Math.PI / 2 - span;
+          const a1 = rel - Math.PI / 2 + span;
+          const r = 92;
+          const x0 = (120 + Math.cos(a0) * r).toFixed(1);
+          const y0 = (120 + Math.sin(a0) * r).toFixed(1);
+          const x1 = (120 + Math.cos(a1) * r).toFixed(1);
+          const y1 = (120 + Math.sin(a1) * r).toFixed(1);
+          const el = pathEls[pi++];
+          el.setAttribute('d', `M ${x0} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y1}`);
+          el.setAttribute('stroke', t.color);
+          el.setAttribute('stroke-width', (2.5 + intensity * 4.5).toFixed(1));
+          el.setAttribute('opacity', (intensity * 0.9).toFixed(2));
+          el.setAttribute('visibility', 'visible');
+        }
+        while (pi < 3) {
+          pathEls[pi++].setAttribute('visibility', 'hidden');
         }
       }
     }
@@ -8583,15 +9383,19 @@
     document.body.addEventListener('click', e => {
       const stab = e.target.closest('#settings-tabs button[data-stab]');
       if (stab) { A.click(true); setSettingsTab(stab.dataset.stab); return; }
+      const bptab = e.target.closest('#bp-tabs button[data-bptab]');
+      if (bptab) { A.click(true); setBestiaryTab(bptab.dataset.bptab); return; }
       const b = e.target.closest('button[data-action]');
       if (!b) return;
       A.click(true);
       const act = b.dataset.action;
       const inPause = state === 'paused' || coopMenuOpen || !!b.closest('#pause');
       switch (act) {
-        case 'play': openPanel('solo-setup', 'title'); break;
+        case 'play':
+          openPanel('solo-setup', 'title');
+          break;
         case 'solo-start':
-          LO.activeRunMods = normalizeModifiers(soloModifiers);
+          LO.activeRunMods = getEffectiveSoloModifiers();
           startGame(false);
           break;
         case 'multiplayer':
@@ -8623,7 +9427,7 @@
               visibility: mpHostVisibility,
               password: mpHostPassRequired ? rawPass : '',
               roomName: roomNameInp ? roomNameInp.value : '',
-              modifiers: normalizeModifiers(hostModifiers),
+              modifiers: getEffectiveHostModifiers(),
             }).catch(() => {});
           }
           break;
@@ -8658,12 +9462,26 @@
           restoreLocalVersion();
           closePanel();
           break;
-        case 'bestiary': openPanel('bestiary', inPause ? 'pause' : 'title'); break;
+        case 'bestiary':
+          bestiaryTab = 'bestiary';
+          openPanel('bestiary', inPause ? 'pause' : 'title');
+          break;
+        case 'progress':
+          closeRunSummary();
+          bestiaryTab = 'progress';
+          openPanel('bestiary', inPause ? 'pause' : 'title');
+          break;
+        case 'run-summary':
+          openRunSummary(null, state);
+          break;
+        case 'close-summary':
+          closeRunSummary();
+          break;
         case 'settings': settingsTab = 'all'; openPanel('settings', inPause ? 'pause' : 'title'); break;
         case 'graphics': openPanel('graphics', inPause ? 'pause' : 'title'); break;
         case 'audio': openPanel('audio', inPause ? 'pause' : 'title'); break;
         case 'updates': openPanel('updates', 'title'); break;
-        case 'credits-panel': openPanel('credits-panel', 'title'); break;
+        case 'credits-panel': settingsTab = 'credits'; openPanel('settings', inPause ? 'pause' : 'title'); break;
         case 'versions': openPanel('versions', 'title'); break;
         case 'admin':
           if (LO.isTesting && LO.AdminAuth && LO.AdminAuth.getToken() && LO.admin) {
@@ -8908,6 +9726,8 @@
     wireItemSlot('slot-bnd', () => player.selectItem && player.selectItem('bandage'));
     wireItemSlot('slot-flr', () => player.selectItem && player.selectItem('flare'));
     wireItemSlot('slot-nvg', () => player.toggleNvg && player.toggleNvg());
+    wireItemSlot('slot-trk', () => player.triggerTracker && player.triggerTracker());
+    wireItemSlot('slot-adr', () => player.useAdrenalineShot && player.useAdrenalineShot());
     wireItemSlot('slot-rck', () => player.throwRock && player.throwRock());
     const nvgFlashBtn = $('nvg-flash-btn');
     if (nvgFlashBtn) {
@@ -8918,6 +9738,13 @@
     }
     window.addEventListener('resize', applyDisplay);
     LO.events.addEventListener('settings', () => applyDisplay());
+    LO.events.addEventListener('gear-updated', () => {
+      if (LO.refreshItemCaps) LO.refreshItemCaps();
+      if (player && player.refreshGearCache) player.refreshGearCache();
+    });
+    LO.events.addEventListener('progression-updated', () => {
+      _nvgUnlockedCache = !!(LO.Settings && LO.Settings.isNvgUnlocked && LO.Settings.isNvgUnlocked());
+    });
     if (window.LO && LO.Net) {
       const codeDisplay = document.getElementById('coop-room-code');
       const rosterEl = document.getElementById('coop-roster');
@@ -9810,9 +10637,10 @@
           }
         } else if (cmd === 'force_ending') {
           if (Net.inGame) {
-            Net.broadcast({ type: 'ending_start' });
-            startEnding();
-            recordAudit('WORLD', 'FORCE ENDING', 'Triggered match ending sequence', 'Room');
+            const endingType = (extra && extra.endingType === 'secret_override') ? 'secret_override' : undefined;
+            Net.broadcast({ type: 'ending_start', endingType });
+            startEnding(endingType);
+            recordAudit('WORLD', 'FORCE ENDING', `Triggered ${endingType === 'secret_override' ? 'secret Signal Terminated' : 'standard'} ending sequence`, 'Room');
           }
         } else if (cmd === 'force_wipe') {
           if (Net.inGame) {
@@ -10295,82 +11123,130 @@
         });
       }
 
-      const bindModifierControls = (segId, customId, hintId, chkPrefix, getState, setState) => {
-        const segEl = $(segId);
-        const customEl = $(customId);
+      document.querySelectorAll('#solo-mode-tabs button[data-solotab]').forEach(tabBtn => {
+        tabBtn.addEventListener('click', () => {
+          A.click && A.click(true);
+          setSoloModeTab(tabBtn.dataset.solotab);
+        });
+      });
+      document.querySelectorAll('#host-mode-tabs button[data-hosttab]').forEach(tabBtn => {
+        tabBtn.addEventListener('click', () => {
+          A.click && A.click(true);
+          setHostModeTab(tabBtn.dataset.hosttab);
+        });
+      });
+
+      const matchesPreset = (cur, keys) => {
+        const set = new Set(keys);
+        return MOD_KEYS.every(k => !!cur[k] === set.has(k));
+      };
+
+      const bindModifierControls = (presetRowId, hintId, chkPrefix, getState, setState, startBtnId) => {
+        const presetRowEl = $(presetRowId);
         const hintEl = $(hintId);
-        const chkHardcore = $(chkPrefix + 'hardcore');
-        const chkFoggy = $(chkPrefix + 'foggy');
-        const chkStamina = $(chkPrefix + 'stamina');
+        const startBtnEl = startBtnId ? $(startBtnId) : null;
+        const chks = {};
+        MOD_KEYS.forEach(k => { chks[k] = $(chkPrefix + k); });
 
         const syncUI = () => {
           const cur = normalizeModifiers(getState());
-          if (segEl) {
-            segEl.querySelectorAll('button[data-preset]').forEach(btn => {
-              btn.classList.toggle('active', btn.dataset.preset === cur.preset);
+          let activeCount = 0;
+          MOD_KEYS.forEach(k => {
+            if (cur[k]) activeCount++;
+            if (chks[k]) chks[k].checked = !!cur[k];
+          });
+          if (presetRowEl) {
+            presetRowEl.querySelectorAll('button[data-modpreset]').forEach(btn => {
+              const p = btn.dataset.modpreset;
+              const keys = MOD_PRESETS[p];
+              btn.classList.toggle('active', Array.isArray(keys) && keys.length > 0 && matchesPreset(cur, keys));
             });
           }
-          if (customEl) customEl.hidden = cur.preset !== 'custom';
-          if (chkHardcore) chkHardcore.checked = !!cur.hardcore;
-          if (chkFoggy) chkFoggy.checked = !!cur.foggy;
-          if (chkStamina) chkStamina.checked = !!cur.infStamina;
           if (hintEl) hintEl.textContent = describeModifiers(cur);
+          if (startBtnEl) {
+            startBtnEl.textContent = activeCount > 0 ? `START MODDED RUN (${activeCount})` : 'START RUN (NO MODS)';
+          }
         };
 
-        if (segEl) {
-          segEl.querySelectorAll('button[data-preset]').forEach(btn => {
+        if (presetRowEl) {
+          presetRowEl.querySelectorAll('button[data-modpreset]').forEach(btn => {
             btn.addEventListener('click', () => {
               A.click && A.click(true);
-              const preset = btn.dataset.preset || 'standard';
-              if (preset === 'custom') {
-                const prev = getState();
-                setState(normalizeModifiers({
-                  preset: 'custom',
-                  hardcore: !!(prev && prev.hardcore),
-                  foggy: !!(prev && prev.foggy),
-                  infStamina: !!(prev && prev.infStamina),
-                }));
-              } else {
-                setState(normalizeModifiers({ preset }));
-              }
+              const p = btn.dataset.modpreset || 'clear';
+              const keys = MOD_PRESETS[p] || [];
+              const prev = normalizeModifiers(getState());
+              const next = stripModifiers(prev);
+              keys.forEach(k => { next[k] = true; });
+              setState(normalizeModifiers(next));
               syncUI();
             });
           });
         }
 
-        [chkHardcore, chkFoggy, chkStamina].forEach(chk => {
+        MOD_KEYS.forEach(k => {
+          const chk = chks[k];
           if (!chk) return;
           chk.addEventListener('change', () => {
             A.click && A.click(true);
-            setState(normalizeModifiers({
-              preset: 'custom',
-              hardcore: !!(chkHardcore && chkHardcore.checked),
-              foggy: !!(chkFoggy && chkFoggy.checked),
-              infStamina: !!(chkStamina && chkStamina.checked),
-            }));
+            const next = normalizeModifiers(getState());
+            next[k] = !!chk.checked;
+            setState(normalizeModifiers(next));
             syncUI();
           });
         });
 
         syncUI();
+        return syncUI;
       };
 
+      const bindDifficultyControls = (segIds, hintId, getState, setState) => {
+        const segEls = (Array.isArray(segIds) ? segIds : [segIds]).map(id => $(id)).filter(Boolean);
+        const hintEl = $(hintId);
+        const syncUI = () => {
+          const cur = normalizeModifiers(getState());
+          const d = (LO.DIFFICULTIES && LO.DIFFICULTIES[cur.difficulty]) || { label: 'NORMAL', desc: '' };
+          segEls.forEach(segEl => {
+            segEl.querySelectorAll('button[data-diff]').forEach(btn => {
+              btn.classList.toggle('active', btn.dataset.diff === cur.difficulty);
+            });
+          });
+          if (hintEl) hintEl.textContent = d.desc || '';
+        };
+        segEls.forEach(segEl => {
+          segEl.querySelectorAll('button[data-diff]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              A.click && A.click(true);
+              const prev = normalizeModifiers(getState());
+              prev.difficulty = normalizeDiffId(btn.dataset.diff);
+              setState(normalizeModifiers(prev));
+              syncUI();
+            });
+          });
+        });
+        syncUI();
+        return syncUI;
+      };
+      bindDifficultyControls(['solo-diff-seg', 'solo-mod-diff-seg'], 'solo-diff-hint', () => soloModifiers, next => { soloModifiers = next; });
+      bindDifficultyControls(['coop-host-diff-seg', 'coop-host-mod-diff-seg'], 'coop-host-diff-hint', () => hostModifiers, next => { hostModifiers = next; });
+
       bindModifierControls(
-        'solo-mod-seg',
-        'solo-mod-custom',
+        'solo-mod-presets',
         'solo-mod-hint',
         'solo-mod-chk-',
         () => soloModifiers,
-        next => { soloModifiers = next; }
+        next => { soloModifiers = next; },
+        'solo-mod-start-btn'
       );
       bindModifierControls(
-        'coop-host-mod-seg',
-        'coop-host-mod-custom',
+        'coop-host-mod-presets',
         'coop-host-mod-hint',
         'coop-host-mod-chk-',
         () => hostModifiers,
-        next => { hostModifiers = next; }
+        next => { hostModifiers = next; },
+        null
       );
+      setSoloModeTab(soloModeTab);
+      setHostModeTab(hostModeTab);
 
       if (lobbyVisBtn) {
         lobbyVisBtn.addEventListener('click', () => {
@@ -10593,6 +11469,10 @@
           if (Net.isHost() && V().extendedMission && mission.phase === 'gather' && evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) {
             beginUploadPhase(false);
           }
+        } else if (msg.type === 'tower_override') {
+          if (Net.isHost() && V().extendedMission && mission.phase === 'evacuate' && !mission.secretOverride) {
+            triggerSecretOverride(false);
+          }
         } else if (msg.type === 'tower_zipline') {
           if (Net.isHost() && V().extendedMission && mission.phase === 'uploading' && (mission.uploadDuration - mission.uploadProgress) <= 10.25) {
             if (!mission.ziplineGrace) {
@@ -10722,7 +11602,7 @@
             }, 2500);
           }
         } else if (msg.type === 'ending_start') {
-          if (state === 'play' || state === 'spectate' || state === 'paused') startEnding();
+          if (state === 'play' || state === 'spectate' || state === 'paused') startEnding(msg.endingType);
         } else if (msg.type === 'pickup_taken') {
           if (!Net.isHost()) return;
           const p = world && world.pickups && world.pickups[msg.idx];
@@ -11179,7 +12059,127 @@ function boot() {
         if (state === 'play') useHint();
       },
       queueEnding() { if (!endingQueued) queueEnding(); },
-      startEnding() { startEnding(); },
+      startEnding(endingType) { startEnding(endingType); },
+      triggerSecretOverrideNow() {
+        mission.secretOverride = true;
+        if (world && world.setEvacCarActive) world.setEvacCarActive(false);
+        if (A.setEvacAlarm) A.setEvacAlarm(false);
+        if (A.playOverrideBurst) A.playOverrideBurst();
+        if (Net && Net.isHost && Net.isHost()) {
+          broadcastMissionSync({ secretOverride: true });
+          if (Net.broadcast) Net.broadcast({ type: 'ending_start', endingType: 'secret_override' });
+        }
+        startEnding('secret_override');
+        return true;
+      },
+      getStormState: () => ({
+        phase: storm.phase,
+        rain: storm.rain,
+        targetRain: storm.targetRain,
+        timer: storm.timer,
+        flash: storm.flash,
+        intensity: LO.storm ? LO.storm.intensity : storm.rain,
+        muffle: LO.storm ? LO.storm.muffle : 1,
+        thunderQueued: storm.thunderQueue ? storm.thunderQueue.length : 0,
+      }),
+      forceStorm(mode) {
+        if (mode === 'peak') {
+          storm.phase = 'peak';
+          storm.timer = 45;
+          storm.peakRain = 1.0;
+          storm.targetRain = 1.0;
+          storm.rain = Math.max(storm.rain, 0.92);
+          storm.preStrikeDone = true;
+          storm.nextBoltCd = 1.6;
+        } else if (mode === 'calm') {
+          resetStormState(90);
+        }
+        return storm.phase;
+      },
+      strikeLightning() {
+        const ang = Math.random() * Math.PI * 2;
+        triggerStormLightning(1.15, Math.cos(ang), Math.sin(ang), 0.4, false);
+        return true;
+      },
+      giveSurvivalItems() {
+        if (!player) return null;
+        const bonus = (LO.Settings && LO.Settings.isGearEnabled && LO.Settings.isGearEnabled('tacticalPouch')) ? 1 : 0;
+        const caps = LO.ITEM_CAPS || { batteries: 2, bandages: 2, flares: 2, rocks: 3 };
+        player.batteries = (caps.batteries || 2) + bonus;
+        player.bandages = (caps.bandages || 2) + bonus;
+        player.flares = (caps.flares || 2) + bonus;
+        player.rocks = (caps.rocks || 3) + bonus;
+        player.battery = 100;
+        A.pickup && A.pickup();
+        return { batteries: player.batteries, bandages: player.bandages, flares: player.flares, rocks: player.rocks };
+      },
+      giveNvg(activateNow) {
+        if (!player) return false;
+        if (LO.Settings && LO.Settings.unlockNvgForVersion) {
+          LO.Settings.unlockNvgForVersion(V().id);
+        }
+        player.hasNvg = true;
+        player.nvgFlashCd = 0;
+        if (world && world.nvgCrate) {
+          world.nvgCrate.taken = true;
+          if (world.nvgCrate.group) world.nvgCrate.group.visible = false;
+        }
+        if (activateNow && !player.nvgOn && !player.hidden && !player.mapOpen) {
+          player.nvgOn = true;
+          if (player.flashOn) player.flashOn = false;
+          A.nvgToggle && A.nvgToggle(true);
+        } else {
+          A.pickup && A.pickup();
+        }
+        return true;
+      },
+      toggleNvg() {
+        if (!player) return false;
+        if (!player.hasNvg) player.hasNvg = true;
+        return !!(player.toggleNvg && player.toggleNvg());
+      },
+      resetNvgFlashCd() {
+        if (!player) return false;
+        player.nvgFlashCd = 0;
+        return true;
+      },
+      pingTracker() {
+        if (!player) return false;
+        player.hasTracker = true;
+        player.trackerCd = 0;
+        const wasEnabled = player.enabled;
+        player.enabled = true;
+        const ok = !!(player.triggerTracker && player.triggerTracker());
+        player.enabled = wasEnabled;
+        return ok;
+      },
+      giveAdrenalineShot() {
+        if (!player) return 0;
+        player.adrenalineShots = Math.min(3, (player.adrenalineShots || 0) + 1);
+        A.pickup && A.pickup();
+        return player.adrenalineShots;
+      },
+      unlockAllGearQa() {
+        if (LO.Settings && LO.Settings.adminUnlockAllGear) LO.Settings.adminUnlockAllGear();
+        if (player) {
+          if (player.refreshGearCache) player.refreshGearCache();
+          player.hasNvg = true;
+          player.hasTracker = true;
+          player.adrenalineShots = Math.max(player.adrenalineShots || 0, 1);
+          const bonus = 1;
+          const caps = LO.ITEM_CAPS || { batteries: 2, bandages: 2, flares: 2, rocks: 3 };
+          player.batteries = Math.max(player.batteries || 0, (caps.batteries || 2) + bonus);
+          player.bandages = Math.max(player.bandages || 0, (caps.bandages || 2) + bonus);
+          player.flares = Math.max(player.flares || 0, (caps.flares || 2) + bonus);
+          player.rocks = Math.max(player.rocks || 0, (caps.rocks || 3) + bonus);
+        }
+        if (world && world.nvgCrate) {
+          world.nvgCrate.taken = true;
+          if (world.nvgCrate.group) world.nvgCrate.group.visible = false;
+        }
+        if (typeof renderProgressPanel === 'function') renderProgressPanel();
+        return true;
+      },
       getMissionState: () => ({
         phase: mission.phase,
         gensCount: gensCount(),

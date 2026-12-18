@@ -6,7 +6,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.9.6">
+<link rel="stylesheet" href="css/style.css?v=2.9.12">
 </head>
 <body>
 
@@ -40,9 +40,8 @@
     <nav class="menu" id="main-menu">
       <button data-action="play">PLAY</button>
       <button data-action="multiplayer">MULTIPLAYER</button>
-      <button data-action="bestiary">BESTIARY</button>
+      <button data-action="bestiary">BESTIARY &amp; PROGRESS</button>
       <button data-action="updates">UPDATE LOG</button>
-      <button data-action="credits-panel">CREDITS</button>
     </nav>
   </div>
   <div class="title-footer">
@@ -90,35 +89,84 @@
       <h2>SINGLEPLAYER SETUP</h2>
       <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
     </div>
+    <div class="mp-tabs" id="solo-mode-tabs" role="tablist" aria-label="Singleplayer Mode">
+      <button type="button" role="tab" id="solo-tab-standard" data-solotab="standard" class="active" aria-selected="true" aria-controls="solo-pane-standard">STANDARD</button>
+      <button type="button" role="tab" id="solo-tab-modifiers" data-solotab="modifiers" aria-selected="false" aria-controls="solo-pane-modifiers">MODIFIERS</button>
+    </div>
     <div class="mp-tab-body">
-      <div class="mp-host-grid">
-        <div class="mp-field">
-          <div class="coop-label">MODIFIER PRESET</div>
-          <div class="mod-seg" id="solo-mod-seg" role="group" aria-label="Singleplayer Modifier Preset">
-            <button type="button" data-preset="standard" class="active">STANDARD</button>
-            <button type="button" data-preset="hardcore">HARDCORE PERMADEATH</button>
-            <button type="button" data-preset="foggy">FOGGY NIGHT</button>
-            <button type="button" data-preset="stamina">INFINITE STAMINA</button>
-            <button type="button" data-preset="custom">CUSTOM</button>
+      <div id="solo-pane-standard" class="mp-pane active" role="tabpanel" aria-labelledby="solo-tab-standard">
+        <div class="mp-host-grid">
+          <div class="mp-field">
+            <div class="coop-label">DIFFICULTY</div>
+            <div class="mod-seg diff-seg" id="solo-diff-seg" role="group" aria-label="Singleplayer Difficulty">
+              <button type="button" data-diff="easy">EASY</button>
+              <button type="button" data-diff="normal" class="active">NORMAL</button>
+              <button type="button" data-diff="hard">HARD</button>
+              <button type="button" data-diff="nightmare">NIGHTMARE</button>
+            </div>
+            <div id="solo-diff-hint" class="mp-field-hint">Classic Hollow Creek balance — standard enemy speed, damage, and resource drain.</div>
           </div>
-          <div id="solo-mod-custom" class="mod-custom-list" hidden>
-            <label class="mod-check"><input type="checkbox" id="solo-mod-chk-hardcore"><span>Hardcore Permadeath</span></label>
-            <label class="mod-check"><input type="checkbox" id="solo-mod-chk-foggy"><span>Foggy Night</span></label>
-            <label class="mod-check"><input type="checkbox" id="solo-mod-chk-stamina"><span>Infinite Stamina</span></label>
+          <div class="mod-ranked-banner">
+            <strong>RANKED · STANDARD RULES</strong> — No modifiers active. Escapes, win rate, personal records, and all challenge gear unlocks are enabled.
           </div>
-          <div id="solo-mod-hint" class="mp-field-hint">Classic Hollow Creek rules — 100 HP, normal fog, and standard stamina drain.</div>
+          <div class="mp-field mp-ver-row">
+            <div>
+              <div class="coop-label">BUILD VERSION</div>
+              <div class="mp-field-hint">Choose which Hollow Creek build ruleset to play.</div>
+            </div>
+            <button type="button" id="solo-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.2</button>
+          </div>
         </div>
-        <div class="mp-field mp-ver-row">
-          <div>
-            <div class="coop-label">BUILD VERSION</div>
-            <div class="mp-field-hint">Choose which Hollow Creek build ruleset to play.</div>
-          </div>
-          <button type="button" id="solo-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.2</button>
+        <div class="coop-actions">
+          <button type="button" id="solo-start-btn" class="coop-btn primary" data-action="solo-start">START RUN</button>
+          <button type="button" class="coop-btn" data-action="back">BACK</button>
         </div>
       </div>
-      <div class="coop-actions">
-        <button type="button" id="solo-start-btn" class="coop-btn primary" data-action="solo-start">START RUN</button>
-        <button type="button" class="coop-btn" data-action="back">BACK</button>
+
+      <div id="solo-pane-modifiers" class="mp-pane" role="tabpanel" aria-labelledby="solo-tab-modifiers" hidden>
+        <div class="mp-host-grid">
+          <div class="mod-unranked-banner">
+            <strong>UNRANKED — MODIFIERS ACTIVE</strong> — Using any modifier disables stats, win rate, records, revives, and all gear unlocks (including NVG).
+          </div>
+          <div class="mp-field">
+            <div class="coop-label">DIFFICULTY</div>
+            <div class="mod-seg diff-seg" id="solo-mod-diff-seg" role="group" aria-label="Singleplayer Modded Difficulty">
+              <button type="button" data-diff="easy">EASY</button>
+              <button type="button" data-diff="normal" class="active">NORMAL</button>
+              <button type="button" data-diff="hard">HARD</button>
+              <button type="button" data-diff="nightmare">NIGHTMARE</button>
+            </div>
+          </div>
+          <div class="mp-field">
+            <div class="coop-label">QUICK PRESETS</div>
+            <div class="mod-preset-row" id="solo-mod-presets" role="group" aria-label="Singleplayer Modifier Presets">
+              <button type="button" data-modpreset="sandbox">SANDBOX</button>
+              <button type="button" data-modpreset="chaos">CHAOS</button>
+              <button type="button" data-modpreset="hardcore">HARDCORE</button>
+              <button type="button" data-modpreset="clear">CLEAR ALL</button>
+            </div>
+          </div>
+          <div class="mp-field">
+            <div class="coop-label">ACTIVE MODIFIERS</div>
+            <div id="solo-mod-custom" class="mod-custom-list">
+              <label class="mod-check"><input type="checkbox" id="solo-mod-chk-hardcore"><span>Hardcore Permadeath <em>(1-hit kill, no retry)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="solo-mod-chk-foggy"><span>Foggy Night <em>(thick mist &amp; dim moon)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="solo-mod-chk-infStamina"><span>Infinite Stamina <em>(never tire)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="solo-mod-chk-infBattery"><span>Infinite Battery <em>(no light/NVG drain)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="solo-mod-chk-turboMode"><span>Hyper Speed <em>(+35% move speed)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="solo-mod-chk-lowGravity"><span>Low Gravity <em>(×0.48 gravity, high jump)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="solo-mod-chk-ghostSteps"><span>Ghost Steps <em>(silent footsteps)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="solo-mod-chk-pitchBlack"><span>Pitch Black <em>(near-total darkness)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="solo-mod-chk-bloodMoon"><span>Frenzy Predators <em>(+30% speed, +25% hear)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="solo-mod-chk-glassCannon"><span>Double Damage <em>(2× damage taken)</em></span></label>
+            </div>
+            <div id="solo-mod-hint" class="mp-field-hint">No modifiers selected yet — toggle any modifier above for a custom run.</div>
+          </div>
+        </div>
+        <div class="coop-actions">
+          <button type="button" id="solo-mod-start-btn" class="coop-btn primary" data-action="solo-start">START MODDED RUN</button>
+          <button type="button" class="coop-btn" data-action="back">BACK</button>
+        </div>
       </div>
     </div>
   </div>
@@ -167,6 +215,10 @@
       </div>
 
       <div id="mp-pane-host" class="mp-pane" role="tabpanel" aria-labelledby="mp-tab-host" hidden>
+        <div class="mp-tabs mp-sub-tabs" id="host-mode-tabs" role="tablist" aria-label="Co-op Run Ruleset">
+          <button type="button" role="tab" id="host-tab-standard" data-hosttab="standard" class="active" aria-selected="true" aria-controls="host-pane-standard">STANDARD</button>
+          <button type="button" role="tab" id="host-tab-modifiers" data-hosttab="modifiers" aria-selected="false" aria-controls="host-pane-modifiers">MODIFIERS</button>
+        </div>
         <div class="mp-host-grid">
           <div class="mp-field">
             <label class="coop-label" for="coop-host-room-name">ROOM NAME (OPTIONAL)</label>
@@ -192,22 +244,65 @@
             </div>
             <div id="coop-host-pass-hint" class="mp-field-hint">Anyone with access can join without a password.</div>
           </div>
+        </div>
+
+        <div id="host-pane-standard" class="mp-host-grid host-mode-pane">
           <div class="mp-field">
-            <div class="coop-label">MODIFIER PRESET</div>
-            <div class="mod-seg" id="coop-host-mod-seg" role="group" aria-label="Multiplayer Modifier Preset">
-              <button type="button" data-preset="standard" class="active">STANDARD</button>
-              <button type="button" data-preset="hardcore">HARDCORE PERMADEATH</button>
-              <button type="button" data-preset="foggy">FOGGY NIGHT</button>
-              <button type="button" data-preset="stamina">INFINITE STAMINA</button>
-              <button type="button" data-preset="custom">CUSTOM</button>
+            <div class="coop-label">DIFFICULTY</div>
+            <div class="mod-seg diff-seg" id="coop-host-diff-seg" role="group" aria-label="Multiplayer Difficulty">
+              <button type="button" data-diff="easy">EASY</button>
+              <button type="button" data-diff="normal" class="active">NORMAL</button>
+              <button type="button" data-diff="hard">HARD</button>
+              <button type="button" data-diff="nightmare">NIGHTMARE</button>
             </div>
-            <div id="coop-host-mod-custom" class="mod-custom-list" hidden>
-              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-hardcore"><span>Hardcore Permadeath</span></label>
-              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-foggy"><span>Foggy Night</span></label>
-              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-stamina"><span>Infinite Stamina</span></label>
-            </div>
-            <div id="coop-host-mod-hint" class="mp-field-hint">Classic Hollow Creek rules — 100 HP, normal fog, and standard stamina drain.</div>
+            <div id="coop-host-diff-hint" class="mp-field-hint">Classic Hollow Creek balance — standard enemy speed, damage, and resource drain.</div>
           </div>
+          <div class="mod-ranked-banner">
+            <strong>RANKED · STANDARD RULES</strong> — No modifiers active. Escapes, win rate, revives, records, and all challenge gear unlocks are enabled.
+          </div>
+        </div>
+
+        <div id="host-pane-modifiers" class="mp-host-grid host-mode-pane" hidden>
+          <div class="mod-unranked-banner">
+            <strong>UNRANKED — MODIFIERS ACTIVE</strong> — Using any modifier disables stats, win rate, records, revives, and all gear unlocks for everyone in the room.
+          </div>
+          <div class="mp-field">
+            <div class="coop-label">DIFFICULTY</div>
+            <div class="mod-seg diff-seg" id="coop-host-mod-diff-seg" role="group" aria-label="Multiplayer Modded Difficulty">
+              <button type="button" data-diff="easy">EASY</button>
+              <button type="button" data-diff="normal" class="active">NORMAL</button>
+              <button type="button" data-diff="hard">HARD</button>
+              <button type="button" data-diff="nightmare">NIGHTMARE</button>
+            </div>
+          </div>
+          <div class="mp-field">
+            <div class="coop-label">QUICK PRESETS</div>
+            <div class="mod-preset-row" id="coop-host-mod-presets" role="group" aria-label="Multiplayer Modifier Presets">
+              <button type="button" data-modpreset="sandbox">SANDBOX</button>
+              <button type="button" data-modpreset="chaos">CHAOS</button>
+              <button type="button" data-modpreset="hardcore">HARDCORE</button>
+              <button type="button" data-modpreset="clear">CLEAR ALL</button>
+            </div>
+          </div>
+          <div class="mp-field">
+            <div class="coop-label">ACTIVE MODIFIERS</div>
+            <div id="coop-host-mod-custom" class="mod-custom-list">
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-hardcore"><span>Hardcore Permadeath <em>(1-hit kill, no retry)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-foggy"><span>Foggy Night <em>(thick mist &amp; dim moon)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-infStamina"><span>Infinite Stamina <em>(never tire)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-infBattery"><span>Infinite Battery <em>(no light/NVG drain)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-turboMode"><span>Hyper Speed <em>(+35% move speed)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-lowGravity"><span>Low Gravity <em>(×0.48 gravity, high jump)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-ghostSteps"><span>Ghost Steps <em>(silent footsteps)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-pitchBlack"><span>Pitch Black <em>(near-total darkness)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-bloodMoon"><span>Frenzy Predators <em>(+30% speed, +25% hear)</em></span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-glassCannon"><span>Double Damage <em>(2× damage taken)</em></span></label>
+            </div>
+            <div id="coop-host-mod-hint" class="mp-field-hint">No modifiers selected yet — toggle any modifier above for a custom co-op run.</div>
+          </div>
+        </div>
+
+        <div class="mp-host-grid">
           <div class="mp-field mp-ver-row">
             <div>
               <div class="coop-label">BUILD VERSION</div>
@@ -294,6 +389,7 @@
       <button type="button" data-stab="graphics">GRAPHICS</button>
       <button type="button" data-stab="audio">AUDIO</button>
       <button type="button" data-stab="controls">CONTROLS</button>
+      <button type="button" data-stab="credits">CREDITS</button>
     </div>
     <div class="panel-body">
       <div class="settings-group" data-scat="graphics">
@@ -307,43 +403,127 @@
       <div class="settings-group" data-scat="controls">
         <div class="settings-group-head">GAMEPLAY &amp; CONTROLS</div>
         <div class="opt-list" id="controls-list"></div>
-        <div class="opt-section">KEYBINDINGS</div>
+        <div class="opt-list" id="accessibility-list"></div>
+        <div class="opt-section keybind-head-row">
+          <span>KEYBINDINGS</span>
+          <button type="button" id="reset-keybinds-btn" class="mp-mini-btn">RESET DEFAULTS</button>
+        </div>
+        <div id="keybind-remap-list" class="keybind-remap-list"></div>
         <table class="keys">
-          <tr><td>W A S D</td><td>Move</td></tr>
+          <tr><td id="kb-tbl-move">W A S D</td><td>Move</td></tr>
           <tr><td>Mouse</td><td>Look</td></tr>
-          <tr><td>Shift</td><td>Sprint (loud, uses stamina)</td></tr>
-          <tr><td>Space</td><td>Jump (very loud)</td></tr>
-          <tr><td>C / Ctrl</td><td>Crouch (quiet)</td></tr>
-          <tr><td>F</td><td>Flashlight (buzzes)</td></tr>
-          <tr><td>Right mouse / Q</td><td>Raise camera</td></tr>
+          <tr><td id="kb-tbl-sprint">L-Shift</td><td>Sprint (uses stamina)</td></tr>
+          <tr><td id="kb-tbl-jump">Space</td><td>Jump (very loud)</td></tr>
+          <tr><td id="kb-tbl-crouch">C / Ctrl</td><td>Crouch (quiet)</td></tr>
+          <tr><td id="kb-tbl-flash">F</td><td>Flashlight (buzzes)</td></tr>
+          <tr><td>Right mouse / <span id="kb-tbl-cam">Q</span></td><td>Raise camera</td></tr>
           <tr><td>Left mouse</td><td>Take photo (while camera raised)</td></tr>
-          <tr><td>E</td><td>Hide / take Town Map / Revive teammate (hold) / leave</td></tr>
-          <tr><td>1 / 2 / 3</td><td>Equip Battery / Bandage / Flare (press again or Left Click to use)</td></tr>
-          <tr><td>4</td><td>Toggle Night Vision Goggles (unlock by beating v2.9.2+)</td></tr>
-          <tr><td>V / Left Click</td><td>NVG FLASH — dispels The Mimic (10s cooldown)</td></tr>
+          <tr><td id="kb-tbl-use">E</td><td>Hide / take Town Map / Revive teammate (hold) / leave</td></tr>
+          <tr><td id="kb-tbl-items">1 / 2 / 3</td><td>Equip Battery / Bandage / Flare (press again or Left Click to use)</td></tr>
+          <tr><td id="kb-tbl-nvg">4</td><td>Toggle Night Vision Goggles (unlock by beating v2.9.2+)</td></tr>
+          <tr><td><span id="kb-tbl-nvgf">V</span> / Left Click</td><td>NVG FLASH — dispels The Mimic (10s cooldown)</td></tr>
+          <tr><td id="kb-tbl-trk">5</td><td>Motion Tracker Ping (unlock via Progress challenge)</td></tr>
+          <tr><td id="kb-tbl-adr">6</td><td>Use Adrenaline Shot (unlock via Nightmare / Hardcore)</td></tr>
           <tr><td>Mouse Wheel</td><td>Cycle Equipped Item / Holster</td></tr>
-          <tr><td>G</td><td>Throw a rock</td></tr>
+          <tr><td id="kb-tbl-rock">G</td><td>Throw a rock</td></tr>
           <tr><td>H</td><td>Hint (after 3 minutes without new evidence)</td></tr>
-          <tr><td>M / Tab</td><td>Toggle Town Map (once collected)</td></tr>
+          <tr><td id="kb-tbl-map">M / Tab</td><td>Toggle Town Map (once collected)</td></tr>
           <tr><td>T / Enter</td><td>Open &amp; send co-op text chat</td></tr>
-          <tr><td id="keybind-voice-cell">X</td><td>Toggle Voice (mute / unmute microphone globally)</td></tr>
+          <tr><td id="keybind-voice-cell">X</td><td>Toggle Voice (mute / unmute your microphone globally)</td></tr>
           <tr class="admin-only"><td>Ctrl+Shift+F9</td><td>Admin panel</td></tr>
           <tr><td>Esc</td><td>Pause</td></tr>
         </table>
+      </div>
+      <div class="settings-group" data-scat="credits">
+        <div class="settings-group-head">CREDITS</div>
+        <div class="credit-group">
+          <h3>CREATOR &amp; CORE INSPIRATIONS</h3>
+          <div class="credit-item"><b>Siren Head</b> — Created by <span class="credit-src">Trevor Henderson</span>. Original cryptid design, siren-broadcast lore, and sound-mimicry horror that define the core antagonist of Hollow Creek.</div>
+          <div class="credit-item"><b>Death Room Concept &amp; Music</b> — Inspired by <span class="credit-src">Rooms &amp; Doors</span> (Roblox), origin of the dark death room, handwritten notebook + old-school CRT TV concept, and the death screen music.</div>
+          <div class="credit-item"><b>Survival Tips &amp; Entity Mechanics</b> — Inspired by <span class="credit-src">DOORS</span> (by LSPLASH, Roblox), delivering entity-specific survival guidance and monster encounters after each defeat.</div>
+        </div>
+        <div class="credit-group">
+          <h3>ENTITY &amp; GAMEPLAY INSPIRATIONS</h3>
+          <div class="credit-item"><b>The Tenant &amp; The Sneaky One</b> — Hiding-spot impatience and behind-you audio/flicker ambushes inspired by <b>Hide</b> and <b>Screech</b> from <span class="credit-src">DOORS</span> (Roblox).</div>
+          <div class="credit-item"><b>The Fast One (Phenomenon-242)</b> — High-speed rusher telegraphs and locker/dumpster sprint counters inspired by <b>A-60</b> (<span class="credit-src">Rooms &amp; Doors</span>) and <b>Rush / Ambush</b> (<span class="credit-src">DOORS</span>).</div>
+          <div class="credit-item"><b>The Moths (Phenomenon-250)</b> — Inspired by classic <span class="credit-src">Mothman</span> cryptid folklore and light-reactive ambush horror.</div>
+          <div class="credit-item"><b>The Root-Snare &amp; Forest Stalkers</b> — Briar snare traps and weeping-angel woodland ambush mechanics inspired by <b>Snare</b> (<span class="credit-src">DOORS</span>, Roblox) and nocturnal trail folklore.</div>
+          <div class="credit-item"><b>The Exposure &amp; Investigation Loop</b> — Camera viewfinder horror and evidence-gathering stealth inspired by <span class="credit-src">Fatal Frame</span>, <span class="credit-src">Outlast</span>, <span class="credit-src">Phasmophobia</span>, <span class="credit-src">Slender: The Eight Pages</span>, and analog VHS found-footage horror.</div>
+        </div>
+        <div class="credit-group">
+          <h3>DEVELOPMENT &amp; TECHNOLOGY</h3>
+          <div class="credit-item"><b>Design, Code &amp; Updates</b> — The Loud One Project (Claude Code &amp; Gemini)</div>
+          <div class="credit-item"><b>3D Rendering &amp; Audio</b> — Three.js (WebGL) &amp; Procedural Web Audio API</div>
+          <div class="credit-item"><b>Voice Acting &amp; Typography</b> — Recorded player &amp; dispatch audio (Speech Synthesis fallback); Anton, Special Elite &amp; Caveat typefaces</div>
+        </div>
       </div>
     </div>
   </div>
 </div>
 
-<!-- Bestiary (Entity Field Dossier) -->
-<div id="bestiary" class="screen panel-screen">
-  <div class="panel">
+<!-- Post-Run Summary Modal -->
+<div id="run-summary" class="screen panel-screen">
+  <div class="panel summary-panel">
     <div class="panel-head">
-      <h2>BESTIARY</h2>
+      <div>
+        <div class="summary-kicker" id="sum-kicker">RUN COMPLETE</div>
+        <h2 id="sum-title">ESCAPED HOLLOW CREEK</h2>
+      </div>
+      <button type="button" class="panel-close" data-action="close-summary" aria-label="Close">✕</button>
+    </div>
+    <div class="panel-body summary-body">
+      <div class="sum-unranked-note" id="sum-unranked-note" hidden>
+        Modifiers were active during this run. Stats, win rate, personal records, revives, and all gear unlocks were disabled.
+      </div>
+      <div class="sum-stats-grid" id="sum-stats-grid"></div>
+      <div class="sum-block" id="sum-records-wrap" hidden>
+        <div class="prog-section-head">NEW RECORDS</div>
+        <div class="sum-list" id="sum-records-list"></div>
+      </div>
+      <div class="sum-block" id="sum-unlocks-wrap" hidden>
+        <div class="prog-section-head">NEW GEAR UNLOCKED</div>
+        <div class="sum-list" id="sum-unlocks-list"></div>
+      </div>
+      <div class="sum-block" id="sum-ach-wrap" hidden>
+        <div class="prog-section-head">NEW ACHIEVEMENTS</div>
+        <div class="sum-list" id="sum-ach-list"></div>
+      </div>
+      <div class="coop-actions sum-actions">
+        <button type="button" class="coop-btn primary" data-action="retry" id="sum-retry-btn">PLAY AGAIN</button>
+        <button type="button" class="coop-btn" data-action="progress">BESTIARY &amp; PROGRESS</button>
+        <button type="button" class="coop-btn" data-action="quit">TITLE</button>
+        <button type="button" class="coop-btn" data-action="close-summary">CLOSE</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Bestiary & Progress (Entity Field Dossier, Run Records & Gear) -->
+<div id="bestiary" class="screen panel-screen">
+  <div class="panel bestiary-progress-panel">
+    <div class="panel-head">
+      <h2>BESTIARY &amp; PROGRESS</h2>
       <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
     </div>
+    <div class="settings-tabs" id="bp-tabs" role="tablist" aria-label="Bestiary and Progress Sections">
+      <button type="button" role="tab" data-bptab="bestiary" class="active" aria-selected="true">BESTIARY</button>
+      <button type="button" role="tab" data-bptab="progress" aria-selected="false">PROGRESS &amp; GEAR</button>
+    </div>
     <div class="panel-body">
-      <div id="entities-list"></div>
+      <div class="bp-pane" data-bpane="bestiary">
+        <div id="entities-list"></div>
+      </div>
+      <div class="bp-pane progress-body hidden" data-bpane="progress">
+        <div class="prog-section-head">LIFETIME RUN RECORDS</div>
+        <div class="prog-stats-grid" id="prog-stats-grid"></div>
+        <div class="prog-section-head">ESCAPE MEDALS</div>
+        <div class="prog-medals-grid" id="prog-medals-grid"></div>
+        <div class="prog-section-head">CHALLENGE-UNLOCKED GEAR</div>
+        <div class="prog-sub">Toggle unlocked gear ON or OFF for your next run. All unlocks require Standard mode (no modifiers); NVG strictly requires beating v2.9.2 or newer.</div>
+        <div class="prog-gear-grid" id="prog-gear-grid"></div>
+        <div class="prog-section-head">ACHIEVEMENTS</div>
+        <div class="prog-ach-grid" id="prog-ach-grid"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -484,38 +664,6 @@
       <div class="upd" data-ver="1.2"><h3>v1.2</h3><ul><li>Added mobile touch controls</li></ul></div>
       <div class="upd" data-ver="1.1"><h3>v1.1</h3><ul><li>Bug fixes</li></ul></div>
       <div class="upd" data-ver="1.0"><h3>v1.0</h3><ul><li>Initial release</li></ul></div>
-    </div>
-  </div>
-</div>
-
-<!-- Credits panel -->
-<div id="credits-panel" class="screen panel-screen">
-  <div class="panel howto">
-    <div class="panel-head">
-      <h2>CREDITS</h2>
-      <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
-    </div>
-    <div class="panel-body">
-      <div class="credit-group">
-        <h3>CREATOR &amp; CORE INSPIRATIONS</h3>
-        <div class="credit-item"><b>Siren Head</b> — Created by <span class="credit-src">Trevor Henderson</span>. Original cryptid design, siren-broadcast lore, and sound-mimicry horror that define the core antagonist of Hollow Creek.</div>
-        <div class="credit-item"><b>Death Room Concept &amp; Music</b> — Inspired by <span class="credit-src">Rooms &amp; Doors</span> (Roblox), origin of the dark death room, handwritten notebook + old-school CRT TV concept, and the death screen music.</div>
-        <div class="credit-item"><b>Survival Tips &amp; Entity Mechanics</b> — Inspired by <span class="credit-src">DOORS</span> (by LSPLASH, Roblox), delivering entity-specific survival guidance and monster encounters after each defeat.</div>
-      </div>
-      <div class="credit-group">
-        <h3>ENTITY &amp; GAMEPLAY INSPIRATIONS</h3>
-        <div class="credit-item"><b>The Tenant &amp; The Sneaky One</b> — Hiding-spot impatience and behind-you audio/flicker ambushes inspired by <b>Hide</b> and <b>Screech</b> from <span class="credit-src">DOORS</span> (Roblox).</div>
-        <div class="credit-item"><b>The Fast One (Phenomenon-242)</b> — High-speed rusher telegraphs and locker/dumpster sprint counters inspired by <b>A-60</b> (<span class="credit-src">Rooms &amp; Doors</span>) and <b>Rush / Ambush</b> (<span class="credit-src">DOORS</span>).</div>
-        <div class="credit-item"><b>The Moths (Phenomenon-250)</b> — Inspired by classic <span class="credit-src">Mothman</span> cryptid folklore and light-reactive ambush horror.</div>
-        <div class="credit-item"><b>The Root-Snare &amp; Forest Stalkers</b> — Briar snare traps and weeping-angel woodland ambush mechanics inspired by <b>Snare</b> (<span class="credit-src">DOORS</span>, Roblox) and nocturnal trail folklore.</div>
-        <div class="credit-item"><b>The Exposure &amp; Investigation Loop</b> — Camera viewfinder horror and evidence-gathering stealth inspired by <span class="credit-src">Fatal Frame</span>, <span class="credit-src">Outlast</span>, <span class="credit-src">Phasmophobia</span>, <span class="credit-src">Slender: The Eight Pages</span>, and analog VHS found-footage horror.</div>
-      </div>
-      <div class="credit-group">
-        <h3>DEVELOPMENT &amp; TECHNOLOGY</h3>
-        <div class="credit-item"><b>Design, Code &amp; Updates</b> — The Loud One Project (Claude Code &amp; Gemini)</div>
-        <div class="credit-item"><b>3D Rendering &amp; Audio</b> — Three.js (WebGL) &amp; Procedural Web Audio API</div>
-        <div class="credit-item"><b>Voice Acting &amp; Typography</b> — Recorded player &amp; dispatch audio (Speech Synthesis fallback); Anton, Special Elite &amp; Caveat typefaces</div>
-      </div>
     </div>
   </div>
 </div>
@@ -664,6 +812,22 @@
       <span class="item-count" id="item-count-nvg">CRATE</span>
       <span class="item-equip-bar" aria-hidden="true"></span>
     </button>
+    <button type="button" class="item-slot empty" id="slot-trk" data-item="tracker" title="Ping Motion Tracker [5]" hidden>
+      <span class="item-fx-ring" aria-hidden="true"></span>
+      <span class="item-key" id="item-key-trk">5</span>
+      <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8Zm0-13a5 5 0 0 0-5 5h2a3 3 0 1 1 3 3v2a5 5 0 0 0 0-10Zm0 3a2 2 0 1 0 2 2 2 2 0 0 0-2-2Z"/></svg>
+      <span class="item-label">TRACKER</span>
+      <span class="item-count" id="item-count-trk">RDY</span>
+      <span class="item-equip-bar" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="item-slot empty" id="slot-adr" data-item="adrenaline" title="Inject Adrenaline Shot [6]" hidden>
+      <span class="item-fx-ring" aria-hidden="true"></span>
+      <span class="item-key" id="item-key-adr">6</span>
+      <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="m19.7 2.3-1.4-1.4-2.1 2.1-1.4-1.4-1.4 1.4 1.4 1.4-9.2 9.2 2.8 2.8 9.2-9.2 1.4 1.4 1.4-1.4-1.4-1.4 2.1-2.1-1.4-1.4ZM4.2 15.6 2 22l6.4-2.2-4.2-4.2Z"/></svg>
+      <span class="item-label">ADREN</span>
+      <span class="item-count" id="item-count-adr">1/1</span>
+      <span class="item-equip-bar" aria-hidden="true"></span>
+    </button>
     <button type="button" class="item-slot empty" id="slot-rck" data-item="rock" title="Throw Rock [G]">
       <span class="item-key">G</span>
       <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M7.5 5 3 10.5 5 18l8 2 7.5-4.5L19 7l-6-3-5.5 1Z"/></svg>
@@ -671,6 +835,16 @@
       <span class="item-count" id="item-count-rck">0/3</span>
     </button>
   </div>
+  <div class="hud-top-badges">
+    <div id="diff-hud-badge" hidden>NORMAL</div>
+    <div id="unranked-hud-badge" hidden>UNRANKED · MODIFIERS</div>
+    <div id="storm-hud-badge" hidden>RAIN · NOISE MASKED</div>
+  </div>
+  <div id="tracker-hud" hidden aria-live="polite">
+    <span id="tracker-arrow" aria-hidden="true">▲</span>
+    <span id="tracker-label">NO CONTACT</span>
+  </div>
+  <svg id="sound-arcs" viewBox="0 0 240 240" width="240" height="240" aria-hidden="true" hidden></svg>
   <div id="minimap-hint"></div>
   <button id="hint-btn" type="button">HINT 3:00</button>
   <button id="map-hud-badge" type="button">[M] TOWN MAP</button>
@@ -708,6 +882,8 @@
       <button class="t-btn" data-t="jump">JUMP</button>
       <button class="t-btn" data-t="sprint" id="t-sprint">SPRINT</button>
       <button class="t-btn" data-t="nvg" id="t-nvg" style="display:none">NVG</button>
+      <button class="t-btn" data-t="tracker" id="t-trk" style="display:none">PING</button>
+      <button class="t-btn" data-t="adrenaline" id="t-adr" style="display:none">SHOT</button>
       <button class="t-btn" data-t="throw" id="t-throw">ROCK</button>
       <button class="t-btn" data-t="map" id="t-map" style="display:none">MAP</button>
       <button class="t-btn" data-t="hint" id="t-hint">HINT</button>
@@ -848,9 +1024,11 @@
     <div id="death-legacy" class="death-legacy" style="display:none">
       <h2 id="death-title">YOU DIED</h2>
       <p id="death-tip"></p>
+      <div id="death-recap" class="death-recap" hidden></div>
     </div>
     <nav class="menu">
       <button data-action="retry">TRY AGAIN</button>
+      <button type="button" id="death-summary-btn" data-action="run-summary">RUN SUMMARY</button>
       <button type="button" id="death-replay-btn" data-action="replay" style="display:none">WATCH REPLAY</button>
       <button data-action="quit">QUIT TO TITLE</button>
     </nav>
@@ -863,9 +1041,9 @@
 <div id="credits" class="screen">
   <div class="credits-roll" id="credits-roll">
     <h1>THE LOUD ONE</h1>
-    <p class="c-big">Siren Head was taken into custody at 6:12 AM.</p>
-    <p>Hollow Creek remains closed to the public.</p>
-    <p>The sirens have not been heard since.</p>
+    <p class="c-big" id="credits-lead">Siren Head was taken into custody at 6:12 AM.</p>
+    <p id="credits-line2">Hollow Creek remains closed to the public.</p>
+    <p id="credits-line3">The sirens have not been heard since.</p>
     <br><br>
     <p class="c-head">A game about staying quiet</p>
     <p>Design, code &amp; updates — Claude Code &amp; Gemini</p>
@@ -878,7 +1056,11 @@
     <br><br>
     <p class="c-big">THANK YOU FOR PLAYING</p>
     <br>
-    <nav class="menu"><button data-action="quit">BACK TO TITLE</button></nav>
+    <nav class="menu">
+      <button type="button" data-action="run-summary">RUN SUMMARY</button>
+      <button data-action="progress">BESTIARY &amp; PROGRESS</button>
+      <button data-action="quit">BACK TO TITLE</button>
+    </nav>
   </div>
 </div>
 
@@ -933,27 +1115,27 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.9.6"></script>
-<script src="js/net.js?v=2.9.6"></script>
-<script src="js/remoteplayer.js?v=2.9.6"></script>
-<script src="audio/sounds.js?v=2.9.6"></script>
-<script src="audio/voice.js?v=2.9.6"></script>
-<script src="js/audio.js?v=2.9.6"></script>
-<script src="js/textures.js?v=2.9.6"></script>
-<script src="js/world.js?v=2.9.6"></script>
-<script src="js/sirenhead.js?v=2.9.6"></script>
-<script src="js/player.js?v=2.9.6"></script>
-<script src="js/moths.js?v=2.9.6"></script>
-<script src="js/deathroom.js?v=2.9.6"></script>
-<script src="js/sneaky.js?v=2.9.6"></script>
-<script src="js/fastone.js?v=2.9.6"></script>
-<script src="js/cutscenes.js?v=2.9.6"></script>
-<script src="js/tvfx.js?v=2.9.6"></script>
-<script src="js/admin.js?v=2.9.6"></script>
-<script src="js/map.js?v=2.9.6"></script>
-<script src="js/hazards.js?v=2.9.6"></script>
-<script src="js/entities_v285.js?v=2.9.6"></script>
-<script src="js/main.js?v=2.9.6"></script>
-<script src="js/touch.js?v=2.9.6"></script>
+<script src="js/settings.js?v=2.9.14"></script>
+<script src="js/net.js?v=2.9.14"></script>
+<script src="js/remoteplayer.js?v=2.9.14"></script>
+<script src="audio/sounds.js?v=2.9.14"></script>
+<script src="audio/voice.js?v=2.9.14"></script>
+<script src="js/audio.js?v=2.9.14"></script>
+<script src="js/textures.js?v=2.9.14"></script>
+<script src="js/world.js?v=2.9.14"></script>
+<script src="js/sirenhead.js?v=2.9.14"></script>
+<script src="js/player.js?v=2.9.14"></script>
+<script src="js/moths.js?v=2.9.14"></script>
+<script src="js/deathroom.js?v=2.9.14"></script>
+<script src="js/sneaky.js?v=2.9.14"></script>
+<script src="js/fastone.js?v=2.9.14"></script>
+<script src="js/cutscenes.js?v=2.9.14"></script>
+<script src="js/tvfx.js?v=2.9.14"></script>
+<script src="js/admin.js?v=2.9.14"></script>
+<script src="js/map.js?v=2.9.14"></script>
+<script src="js/hazards.js?v=2.9.14"></script>
+<script src="js/entities_v285.js?v=2.9.14"></script>
+<script src="js/main.js?v=2.9.14"></script>
+<script src="js/touch.js?v=2.9.14"></script>
 </body>
 </html>

@@ -41,6 +41,29 @@ window.LO = window.LO || {};
     investigatedEntities: {},
     // strictly version-gated NVG unlock (must beat the game on v2.9.2 or newer)
     nvgUnlockedVer: '',
+    // accessibility
+    sprintMode: 'hold',
+    crouchMode: 'hold',
+    reducedFlashShake: false,
+    subtitleSize: 'normal',
+    highContrastHud: false,
+    soundArcs: false,
+    // remappable keybinds (falls back to DEFAULT_KEYBINDS)
+    keybinds: {},
+    // progression & run records
+    stats: {
+      totalRuns: 0,
+      escapes: 0,
+      deaths: 0,
+      bestEscapeSec: null,
+      highestDifficulty: '',
+      totalItemsUsed: 0,
+      totalRevives: 0,
+      lowestDamageEscape: null,
+      lastRunSummary: null,
+    },
+    unlockedGear: {},
+    enabledGear: {},
     // playable version
     gameVersion: '2.9.2',
     autoLatest: '2.9.2',
@@ -185,6 +208,222 @@ window.LO = window.LO || {};
   if (typeof S.nvgUnlockedVer !== 'string' || verNum(S.nvgUnlockedVer) < NVG_MIN_VER_NUM) {
     S.nvgUnlockedVer = '';
   }
+
+  // ---------- Difficulties ----------
+  const DIFFICULTY_ORDER = ['easy', 'normal', 'hard', 'nightmare'];
+  const DIFFICULTIES = {
+    easy: {
+      id: 'easy', label: 'EASY', rank: 1,
+      desc: 'Forgiving patrols, slower enemies, lower damage & longer battery life.',
+      enemySpeed: 0.86, damageMult: 0.7, batteryDrain: 0.72, staminaDrain: 0.78, hearMult: 0.88,
+    },
+    normal: {
+      id: 'normal', label: 'NORMAL', rank: 2,
+      desc: 'Classic Hollow Creek balance — standard enemy speed, damage, and resource drain.',
+      enemySpeed: 1.0, damageMult: 1.0, batteryDrain: 1.0, staminaDrain: 1.0, hearMult: 1.0,
+    },
+    hard: {
+      id: 'hard', label: 'HARD', rank: 3,
+      desc: 'Sharper hearing, faster predators, heavier hits, and faster battery drain.',
+      enemySpeed: 1.14, damageMult: 1.35, batteryDrain: 1.25, staminaDrain: 1.18, hearMult: 1.12,
+    },
+    nightmare: {
+      id: 'nightmare', label: 'NIGHTMARE', rank: 4,
+      desc: 'Relentless speed, lethal strikes, keen hearing, and scarce endurance.',
+      enemySpeed: 1.26, damageMult: 1.75, batteryDrain: 1.48, staminaDrain: 1.35, hearMult: 1.24,
+    },
+  };
+  function normalizeDifficulty(id) {
+    const clean = String(id || 'normal').toLowerCase();
+    return Object.prototype.hasOwnProperty.call(DIFFICULTIES, clean) ? clean : 'normal';
+  }
+  function getActiveDifficulty() {
+    const id = (LO.activeRunMods && LO.activeRunMods.difficulty) ? normalizeDifficulty(LO.activeRunMods.difficulty) : 'normal';
+    return DIFFICULTIES[id] || DIFFICULTIES.normal;
+  }
+
+  // ---------- Keybinds ----------
+  const DEFAULT_KEYBINDS = {
+    moveForward: 'KeyW',
+    moveBack: 'KeyS',
+    moveLeft: 'KeyA',
+    moveRight: 'KeyD',
+    sprint: 'ShiftLeft',
+    jump: 'Space',
+    crouch: 'KeyC',
+    flashlight: 'KeyF',
+    interact: 'KeyE',
+    camera: 'KeyQ',
+    throwRock: 'KeyG',
+    map: 'KeyM',
+    slotBattery: 'Digit1',
+    slotBandage: 'Digit2',
+    slotFlare: 'Digit3',
+    nvg: 'Digit4',
+    nvgFlash: 'KeyV',
+    motionTracker: 'Digit5',
+    adrenaline: 'Digit6',
+  };
+  const KEYBIND_ACTIONS = [
+    { id: 'moveForward', label: 'Move Forward' },
+    { id: 'moveBack', label: 'Move Backward' },
+    { id: 'moveLeft', label: 'Strafe Left' },
+    { id: 'moveRight', label: 'Strafe Right' },
+    { id: 'sprint', label: 'Sprint' },
+    { id: 'jump', label: 'Jump' },
+    { id: 'crouch', label: 'Crouch' },
+    { id: 'flashlight', label: 'Flashlight' },
+    { id: 'interact', label: 'Interact / Hide / Revive' },
+    { id: 'camera', label: 'Raise Camera' },
+    { id: 'throwRock', label: 'Throw Rock' },
+    { id: 'map', label: 'Toggle Town Map' },
+    { id: 'slotBattery', label: 'Equip Battery' },
+    { id: 'slotBandage', label: 'Equip Bandage' },
+    { id: 'slotFlare', label: 'Equip Flare' },
+    { id: 'nvg', label: 'Toggle NVG' },
+    { id: 'nvgFlash', label: 'NVG FLASH' },
+    { id: 'motionTracker', label: 'Motion Tracker Ping' },
+    { id: 'adrenaline', label: 'Adrenaline Shot' },
+  ];
+  function sanitizeKeybinds(raw) {
+    const out = Object.assign({}, DEFAULT_KEYBINDS);
+    if (raw && typeof raw === 'object') {
+      Object.keys(DEFAULT_KEYBINDS).forEach(k => {
+        const val = raw[k];
+        if (typeof val === 'string' && val.length > 0 && val.length < 32 && val !== 'Escape' && val !== 'Unidentified') {
+          out[k] = val;
+        }
+      });
+    }
+    return out;
+  }
+  S.keybinds = sanitizeKeybinds(S.keybinds);
+  if (S.sprintMode !== 'toggle') S.sprintMode = 'hold';
+  if (S.crouchMode !== 'toggle') S.crouchMode = 'hold';
+  S.reducedFlashShake = !!S.reducedFlashShake;
+  if (!['normal', 'large', 'xl'].includes(S.subtitleSize)) S.subtitleSize = 'normal';
+  S.highContrastHud = !!S.highContrastHud;
+  S.soundArcs = !!S.soundArcs;
+
+  // ---------- Modifiers & Disqualification (Single Source of Truth) ----------
+  const MODIFIER_KEYS = [
+    'hardcore',
+    'foggy',
+    'infStamina',
+    'infBattery',
+    'turboMode',
+    'lowGravity',
+    'ghostSteps',
+    'pitchBlack',
+    'bloodMoon',
+    'glassCannon',
+  ];
+  function hasActiveModifiers(mods) {
+    if (!mods || typeof mods !== 'object') return false;
+    for (let i = 0; i < MODIFIER_KEYS.length; i++) {
+      if (mods[MODIFIER_KEYS[i]]) return true;
+    }
+    return false;
+  }
+
+  // ---------- Gear Catalog & Progression Stats ----------
+  const GEAR_ORDER = ['nvg', 'silentBoots', 'motionTracker', 'tacticalPouch', 'highBeamTorch', 'adrenalineShot'];
+  const GEAR_CATALOG = [
+    {
+      id: 'nvg',
+      name: 'Night Vision Goggles',
+      tag: 'CRATE · [4]',
+      effect: 'Green-tint vision, quieter than flashlight, hides Moths, and includes FLASH [V] to dispel The Mimic (10s CD).',
+      requirement: 'Escape Hollow Creek in Standard mode (no modifiers) on v2.9.2 or newer.',
+      strictNvg: true,
+    },
+    {
+      id: 'silentBoots',
+      name: 'Silent Boots',
+      tag: 'PASSIVE',
+      effect: 'Reduces walking, crouching, and sprinting footstep noise by 45%.',
+      requirement: 'Standard mode: escape on Hard+ difficulty, or escape taking under 25 damage.',
+    },
+    {
+      id: 'motionTracker',
+      name: 'Motion Tracker',
+      tag: 'ACTIVE · [5]',
+      effect: 'Pings the nearest major threat bearing & distance for 3.5s (12s cooldown).',
+      requirement: 'Standard mode: complete 2 escapes on v2.9.2 or newer.',
+    },
+    {
+      id: 'tacticalPouch',
+      name: 'Tactical Pouch',
+      tag: 'PASSIVE',
+      effect: 'Carry +1 extra Battery (3), Bandage (3), Noise Flare (3), and Rock (4).',
+      requirement: 'Standard mode: escape on Normal+ after using at least 3 survival items in one run.',
+    },
+    {
+      id: 'highBeamTorch',
+      name: 'High-Beam Torch',
+      tag: 'PASSIVE',
+      effect: '+45% flashlight beam range, brighter illumination, and 28% slower battery drain.',
+      requirement: 'Standard mode: escape on Normal+ without battery hitting 0%, or escape on Hard+.',
+    },
+    {
+      id: 'adrenalineShot',
+      name: 'Adrenaline Shot',
+      tag: 'ACTIVE · [6]',
+      effect: 'Start each run with 1 emergency syringe that triggers an 8.5s speed & stamina surge.',
+      requirement: 'Standard mode: escape on Nightmare difficulty.',
+    },
+  ];
+  const ACHIEVEMENT_CATALOG = [
+    { id: 'first_escape', name: 'First Escape', tag: 'RUN', desc: 'Escape Hollow Creek in Standard mode.' },
+    { id: 'signal_breaker', name: 'Signal Breaker', tag: 'SECRET', desc: 'Override the Cell Tower radio before escaping (Secret Ending).' },
+    { id: 'storm_survivor', name: 'Eye of the Storm', tag: 'WEATHER', desc: 'Escape after surviving a heavy rainstorm.' },
+    { id: 'untouched', name: 'Ghost of Hollow Creek', tag: 'STEALTH', desc: 'Escape taking 0 damage in Standard mode.' },
+    { id: 'hard_survivor', name: 'Iron Will', tag: 'TIER', desc: 'Escape on Hard difficulty or higher.' },
+    { id: 'nightmare_legend', name: 'Nightmare Legend', tag: 'TIER', desc: 'Escape on Nightmare difficulty.' },
+    { id: 'scavenger', name: 'Field Scavenger', tag: 'ITEMS', desc: 'Use 5 or more items during a single escape.' },
+    { id: 'battery_saver', name: 'Conservationist', tag: 'POWER', desc: 'Escape on Normal+ without battery hitting 0%.' },
+    { id: 'speed_runner', name: 'Against the Clock', tag: 'SPEED', desc: 'Escape Hollow Creek in under 6 minutes.' },
+    { id: 'gear_collector', name: 'Fully Equipped', tag: 'GEAR', desc: 'Unlock all 6 challenge gear items.' },
+  ];
+  function sanitizeMedals(raw) {
+    const r = (raw && typeof raw === 'object') ? raw : {};
+    return {
+      easy: !!r.easy,
+      normal: !!r.normal,
+      hard: !!r.hard,
+      nightmare: !!r.nightmare,
+      secret: !!r.secret,
+    };
+  }
+  function sanitizeStats(raw) {
+    const r = (raw && typeof raw === 'object') ? raw : {};
+    const numOrNull = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+    const ach = {};
+    if (r.achievements && typeof r.achievements === 'object') {
+      for (const k in r.achievements) {
+        if (r.achievements[k]) ach[k] = Number(r.achievements[k]) || 1;
+      }
+    }
+    return {
+      totalRuns: Math.max(0, Math.floor(Number(r.totalRuns) || 0)),
+      escapes: Math.max(0, Math.floor(Number(r.escapes) || 0)),
+      deaths: Math.max(0, Math.floor(Number(r.deaths) || 0)),
+      secretEscapes: Math.max(0, Math.floor(Number(r.secretEscapes) || 0)),
+      bestEscapeSec: numOrNull(r.bestEscapeSec),
+      highestDifficulty: DIFFICULTIES[r.highestDifficulty] ? r.highestDifficulty : '',
+      totalItemsUsed: Math.max(0, Math.floor(Number(r.totalItemsUsed) || 0)),
+      totalRevives: Math.max(0, Math.floor(Number(r.totalRevives) || 0)),
+      lowestDamageEscape: numOrNull(r.lowestDamageEscape),
+      difficultyMedals: sanitizeMedals(r.difficultyMedals),
+      achievements: ach,
+      lastRunSummary: (r.lastRunSummary && typeof r.lastRunSummary === 'object') ? r.lastRunSummary : null,
+    };
+  }
+  S.stats = sanitizeStats(S.stats);
+  if (!S.unlockedGear || typeof S.unlockedGear !== 'object') S.unlockedGear = {};
+  if (!S.enabledGear || typeof S.enabledGear !== 'object') S.enabledGear = {};
+  // Ensure strict NVG gating never leaks via unlockedGear
+  delete S.unlockedGear.nvg;
   if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === '2.8.5' || S.gameVersion === '2.9.0' || S.gameVersion === '2.9.1' || S.gameVersion === loadedAuto)) {
     S.gameVersion = LATEST_VER;
     S.autoLatest = LATEST_VER;
@@ -517,6 +756,217 @@ window.LO = window.LO || {};
     return !already;
   }
 
+  function getKeybind(action) {
+    if (S.keybinds && typeof S.keybinds[action] === 'string' && S.keybinds[action]) return S.keybinds[action];
+    return DEFAULT_KEYBINDS[action] || '';
+  }
+  function setKeybind(action, code) {
+    if (!Object.prototype.hasOwnProperty.call(DEFAULT_KEYBINDS, action)) return false;
+    const clean = String(code || '').trim();
+    if (!clean || clean.length >= 32 || clean === 'Escape' || clean === 'Unidentified') return false;
+    if (!S.keybinds || typeof S.keybinds !== 'object') S.keybinds = Object.assign({}, DEFAULT_KEYBINDS);
+    S.keybinds[action] = clean;
+    save();
+    if (LO.events && typeof LO.events.dispatchEvent === 'function') {
+      LO.events.dispatchEvent(new CustomEvent('settings', { detail: { key: 'keybinds', action, value: clean } }));
+    }
+    return true;
+  }
+  function resetKeybinds() {
+    S.keybinds = Object.assign({}, DEFAULT_KEYBINDS);
+    save();
+    if (LO.events && typeof LO.events.dispatchEvent === 'function') {
+      LO.events.dispatchEvent(new CustomEvent('settings', { detail: { key: 'keybinds', reset: true } }));
+    }
+  }
+
+  function isGearUnlocked(id) {
+    if (id === 'nvg') return isNvgUnlocked();
+    return !!(S.unlockedGear && S.unlockedGear[id]);
+  }
+  function isGearEnabled(id) {
+    if (!isGearUnlocked(id)) return false;
+    if (!S.enabledGear || S.enabledGear[id] === undefined) return true;
+    return !!S.enabledGear[id];
+  }
+  function toggleGearEnabled(id) {
+    if (!isGearUnlocked(id)) return false;
+    if (!S.enabledGear || typeof S.enabledGear !== 'object') S.enabledGear = {};
+    const next = !isGearEnabled(id);
+    S.enabledGear[id] = next;
+    save();
+    if (LO.events && typeof LO.events.dispatchEvent === 'function') {
+      LO.events.dispatchEvent(new CustomEvent('gear-updated', { detail: { id, enabled: next } }));
+    }
+    return next;
+  }
+  function adminUnlockAllGear() {
+    S.nvgUnlockedVer = LATEST_VER;
+    if (!S.unlockedGear || typeof S.unlockedGear !== 'object') S.unlockedGear = {};
+    if (!S.enabledGear || typeof S.enabledGear !== 'object') S.enabledGear = {};
+    for (let i = 0; i < GEAR_ORDER.length; i++) {
+      const id = GEAR_ORDER[i];
+      if (id !== 'nvg') S.unlockedGear[id] = true;
+      S.enabledGear[id] = true;
+    }
+    save();
+    if (LO.events && typeof LO.events.dispatchEvent === 'function') {
+      LO.events.dispatchEvent(new CustomEvent('nvg-unlocked', { detail: { version: LATEST_VER } }));
+      LO.events.dispatchEvent(new CustomEvent('gear-updated', { detail: { all: true } }));
+    }
+    return true;
+  }
+  function getGearProgressHint(id) {
+    if (isGearUnlocked(id)) return 'Unlocked';
+    const st = S.stats || sanitizeStats(null);
+    if (id === 'nvg') return 'Standard: beat v2.9.2+ once';
+    if (id === 'silentBoots') return st.highestDifficulty && DIFFICULTIES[st.highestDifficulty].rank >= 3 ? 'Unlocked' : 'Standard: Hard+ or <25 dmg';
+    if (id === 'motionTracker') return `Standard: ${Math.min(2, st.escapes || 0)}/2 escapes (v2.9.2+)`;
+    if (id === 'tacticalPouch') return 'Standard: use 3+ items & escape';
+    if (id === 'highBeamTorch') return 'Standard: Normal+ battery > 0%';
+    if (id === 'adrenalineShot') return 'Standard: escape Nightmare';
+    return '';
+  }
+  function recordRevive(mods) {
+    const active = (mods && typeof mods === 'object') ? mods : LO.activeRunMods;
+    if (hasActiveModifiers(active)) return false;
+    S.stats = sanitizeStats(S.stats);
+    S.stats.totalRevives++;
+    save();
+    return true;
+  }
+  function buildModSnapshot(mods) {
+    const m = (mods && typeof mods === 'object') ? mods : {};
+    const out = {};
+    for (let i = 0; i < MODIFIER_KEYS.length; i++) {
+      const k = MODIFIER_KEYS[i];
+      out[k] = !!m[k];
+    }
+    return out;
+  }
+  function recordRunResult(summary) {
+    const s = (summary && typeof summary === 'object') ? summary : {};
+    S.stats = sanitizeStats(S.stats);
+    const st = S.stats;
+    const outcome = s.outcome === 'escaped' ? 'escaped' : 'dead';
+    const diffId = normalizeDifficulty(s.difficulty);
+    const diffRank = (DIFFICULTIES[diffId] || DIFFICULTIES.normal).rank;
+    const mods = buildModSnapshot(s.modifiers);
+    const unranked = hasActiveModifiers(mods);
+    const durationSec = Math.max(0, Math.round(Number(s.durationSec) || 0));
+    const damageTaken = Math.max(0, Math.round(Number(s.damageTaken) || 0));
+    const itemsUsed = Math.max(0, Math.floor(Number(s.itemsUsed) || 0));
+    const batteryDepleted = !!s.batteryDepleted;
+    const endingType = s.endingType === 'secret_override' ? 'secret_override' : 'standard';
+    const stormSurvived = !!s.stormSurvived;
+    const verId = String(s.version || S.gameVersion || LATEST_VER);
+
+    const newRecords = [];
+    const newUnlocks = [];
+    const newMedals = [];
+    const newAchievements = [];
+
+    if (!unranked) {
+      st.totalRuns++;
+      st.totalItemsUsed += itemsUsed;
+      st.difficultyMedals = sanitizeMedals(st.difficultyMedals);
+      if (!st.achievements || typeof st.achievements !== 'object') st.achievements = {};
+
+      if (outcome === 'escaped') {
+        st.escapes++;
+        if (endingType === 'secret_override') st.secretEscapes = (st.secretEscapes || 0) + 1;
+        if (!st.difficultyMedals[diffId]) {
+          st.difficultyMedals[diffId] = true;
+          newMedals.push(`${DIFFICULTIES[diffId].label} MEDAL`);
+        }
+        if (endingType === 'secret_override' && !st.difficultyMedals.secret) {
+          st.difficultyMedals.secret = true;
+          newMedals.push('SIGNAL OVERRIDE CROWN');
+        }
+        if (st.bestEscapeSec === null || (durationSec > 0 && durationSec < st.bestEscapeSec)) {
+          st.bestEscapeSec = durationSec;
+          newRecords.push('NEW BEST ESCAPE TIME');
+        }
+        if (st.lowestDamageEscape === null || damageTaken < st.lowestDamageEscape) {
+          st.lowestDamageEscape = damageTaken;
+          if (st.escapes > 1 || damageTaken < 25) newRecords.push('LOWEST DAMAGE RUN');
+        }
+        const prevRank = st.highestDifficulty && DIFFICULTIES[st.highestDifficulty] ? DIFFICULTIES[st.highestDifficulty].rank : 0;
+        if (diffRank > prevRank) {
+          st.highestDifficulty = diffId;
+          newRecords.push(`CLEARED ${DIFFICULTIES[diffId].label}`);
+        }
+
+        // Evaluate strict NVG + 5 challenge-unlocked gear items (Standard mode only)
+        if (unlockNvgForVersion(verId)) newUnlocks.push('nvg');
+        const grant = id => {
+          if (!S.unlockedGear[id]) {
+            S.unlockedGear[id] = Date.now();
+            if (S.enabledGear[id] === undefined) S.enabledGear[id] = true;
+            newUnlocks.push(id);
+          }
+        };
+        if (diffRank >= 3 || damageTaken < 25) grant('silentBoots');
+        if (verNum(verId) >= NVG_MIN_VER_NUM && st.escapes >= 2) grant('motionTracker');
+        if (diffRank >= 2 && itemsUsed >= 3) grant('tacticalPouch');
+        if ((diffRank >= 2 && !batteryDepleted) || diffRank >= 3) grant('highBeamTorch');
+        if (diffRank >= 4) grant('adrenalineShot');
+
+        // Evaluate achievements (Standard mode only)
+        const earnAch = id => {
+          if (!st.achievements[id]) {
+            st.achievements[id] = Date.now();
+            newAchievements.push(id);
+          }
+        };
+        earnAch('first_escape');
+        if (endingType === 'secret_override') earnAch('signal_breaker');
+        if (stormSurvived) earnAch('storm_survivor');
+        if (damageTaken === 0) earnAch('untouched');
+        if (diffRank >= 3) earnAch('hard_survivor');
+        if (diffRank >= 4) earnAch('nightmare_legend');
+        if (itemsUsed >= 5) earnAch('scavenger');
+        if (diffRank >= 2 && !batteryDepleted) earnAch('battery_saver');
+        if (durationSec > 0 && durationSec <= 360) earnAch('speed_runner');
+        if (GEAR_ORDER.every(id => isGearUnlocked(id))) earnAch('gear_collector');
+      } else {
+        st.deaths++;
+      }
+    }
+
+    const stored = {
+      outcome,
+      endingType,
+      stormSurvived,
+      cause: String(s.cause || ''),
+      difficulty: diffId,
+      modifiers: mods,
+      unranked,
+      durationSec,
+      damageTaken,
+      itemsUsed,
+      batteryDepleted,
+      version: verId,
+      newRecords,
+      newUnlocks,
+      newMedals,
+      newAchievements,
+      timestamp: Date.now(),
+    };
+    st.lastRunSummary = stored;
+    save();
+    if (LO.events && typeof LO.events.dispatchEvent === 'function') {
+      LO.events.dispatchEvent(new CustomEvent('progression-updated', { detail: stored }));
+    }
+    return { newRecords, newUnlocks, newMedals, newAchievements, unranked, summary: stored };
+  }
+  function isAchievementUnlocked(id) {
+    return !!(S.stats && S.stats.achievements && S.stats.achievements[id]);
+  }
+  function getDifficultyMedals() {
+    return sanitizeMedals(S.stats && S.stats.difficultyMedals);
+  }
+
   function resetDiscoveredEntities() {
     S.discoveredEntities = {};
     S.investigatedEntities = {};
@@ -581,6 +1031,16 @@ window.LO = window.LO || {};
     { key: 'sensitivity', label: 'Mouse Sensitivity', type: 'range', min: 0.2, max: 3, step: 0.05, fmt: v => v.toFixed(2) + 'x' },
     { key: 'invertY', label: 'Invert Y', type: 'choice', values: [false, true], labels: ['Off', 'On'] },
     { key: 'toggleVoiceKey', label: 'Toggle Voice', desc: 'Mute/unmute your microphone globally across matches', type: 'keybind' },
+  ];
+
+  const ACCESSIBILITY_OPTIONS = [
+    { section: 'ACCESSIBILITY' },
+    { key: 'sprintMode', label: 'Sprint Mode', desc: 'Hold or press once to toggle sprinting', type: 'choice', values: ['hold', 'toggle'], labels: ['Hold', 'Toggle'] },
+    { key: 'crouchMode', label: 'Crouch Mode', desc: 'Hold or press once to toggle crouching', type: 'choice', values: ['hold', 'toggle'], labels: ['Hold', 'Toggle'] },
+    { key: 'reducedFlashShake', label: 'Reduced Flash & Shake', desc: 'Softens camera shake, strobe flashes, shockwaves, and dizzy roll', type: 'choice', values: [false, true], labels: ['Off', 'On'] },
+    { key: 'subtitleSize', label: 'Subtitle Size', desc: 'Adjusts caption text readability during gameplay', type: 'choice', values: ['normal', 'large', 'xl'], labels: ['Normal', 'Large', 'XL'] },
+    { key: 'highContrastHud', label: 'High-Contrast HUD', desc: 'Darker opaque panels and sharper borders for better clarity', type: 'choice', values: [false, true], labels: ['Off', 'On'] },
+    { key: 'soundArcs', label: 'Visual Sound Arcs', desc: 'Directional threat arcs around screen center for nearby loud entities', type: 'choice', values: [false, true], labels: ['Off', 'On'] },
   ];
 
   function set(key, value) {
@@ -660,6 +1120,11 @@ window.LO = window.LO || {};
   LO.isLocalAdmin = () => !!(LO.isTesting && (!LO.AdminAuth || !LO.AdminAuth.isVerified || LO.AdminAuth.isVerified()));
   LO.settings = S;
   LO.VERSIONS = VERSIONS;
+  LO.DIFFICULTIES = DIFFICULTIES;
+  LO.DIFFICULTY_ORDER = DIFFICULTY_ORDER;
+  LO.getActiveDifficulty = getActiveDifficulty;
+  LO.MODIFIER_KEYS = MODIFIER_KEYS;
+  LO.hasActiveModifiers = hasActiveModifiers;
   LO.versionFeatures = versionFeatures;
   LO.ver = () => versionFeatures(S.gameVersion);
   LO.Settings = {
@@ -687,10 +1152,34 @@ window.LO = window.LO || {};
     NVG_MIN_VER_NUM,
     isNvgUnlocked,
     unlockNvgForVersion,
+    MODIFIER_KEYS,
+    hasActiveModifiers,
+    DIFFICULTIES,
+    DIFFICULTY_ORDER,
+    normalizeDifficulty,
+    getActiveDifficulty,
+    DEFAULT_KEYBINDS,
+    KEYBIND_ACTIONS,
+    getKeybind,
+    setKeybind,
+    resetKeybinds,
+    GEAR_ORDER,
+    GEAR_CATALOG,
+    ACHIEVEMENT_CATALOG,
+    isAchievementUnlocked,
+    getDifficultyMedals,
+    isGearUnlocked,
+    isGearEnabled,
+    toggleGearEnabled,
+    adminUnlockAllGear,
+    getGearProgressHint,
+    recordRevive,
+    recordRunResult,
     PRESETS,
     DEFAULTS,
     GRAPHICS_OPTIONS,
     AUDIO_OPTIONS,
+    ACCESSIBILITY_OPTIONS,
   };
 })();
 

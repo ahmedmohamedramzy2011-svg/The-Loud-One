@@ -583,5 +583,456 @@
     return tl;
   }
 
-  LO.Cutscenes = { opening, ending, Timeline };
+  // ==========================================================
+  //  SECRET ENDING — Signal Terminated (Tower Overcharge & Total Destruction)
+  // ==========================================================
+  function secretEnding(ctx) {
+    const { world: W, camera, siren, scene, ui } = ctx;
+    const A = LO.audio;
+    const group = new THREE.Group();
+    W.root.add(group);
+    const savedVis = [];
+    const savedHornParents = [];
+    const detachedHorns = [];
+    let engine = null, policeSiren = null;
+    const rf = W.remoteFlashLight || null;
+    const origFogColor = scene.fog ? scene.fog.color.clone() : null;
+    const origFogDens = scene.fog ? scene.fog.density : 0.015;
+    const origSkyMap = W.skyMat ? W.skyMat.map : null;
+    const origStarsVis = W.stars ? W.stars.visible : true;
+    const origMoonVis = W.moon ? W.moon.visible : true;
+    const origHaloVis = W.moonHalo ? W.moonHalo.visible : true;
+
+    ctx.cleanup.push(() => {
+      if (engine) { engine.stop(); engine = null; }
+      if (policeSiren) { policeSiren.stop(); policeSiren = null; }
+      if (rf) rf.intensity = 0;
+      for (let i = 0; i < savedHornParents.length; i++) {
+        const h = savedHornParents[i];
+        if (h.horn && h.parent) {
+          h.parent.add(h.horn);
+          h.horn.position.copy(h.pos);
+          h.horn.rotation.copy(h.rot);
+        }
+      }
+      for (let i = 0; i < savedVis.length; i++) {
+        savedVis[i].obj.visible = savedVis[i].vis;
+      }
+      if (siren && siren.root) siren.root.visible = true;
+      if (origFogColor && scene.fog) {
+        scene.fog.color.copy(origFogColor);
+        scene.fog.density = origFogDens;
+      }
+      if (W.skyMat) { W.skyMat.map = origSkyMap; W.skyMat.needsUpdate = true; }
+      if (W.stars) W.stars.visible = origStarsVis;
+      if (W.moon) W.moon.visible = origMoonVis;
+      if (W.moonHalo) W.moonHalo.visible = origHaloVis;
+      W.root.remove(group);
+    });
+
+    // Gather cell tower + zipline + player car coordinates
+    const ct = W.cellTower;
+    const towerPos = (ct && ct.pos) ? ct.pos.clone() : new V3(0, 0, 12);
+    const towerDeckY = (ct && typeof ct.deckY === 'number') ? ct.deckY : 16;
+    const zip = ct && ct.zipline ? ct.zipline : null;
+    const zipStart = zip ? zip.startPos.clone() : new V3(towerPos.x - 1.2, towerDeckY + 0.5, towerPos.z);
+    const zipEnd = zip ? zip.endPos.clone() : new V3(towerPos.x - 22, 1.4, towerPos.z - 12);
+    const carStop = W.playerCarPos ? W.playerCarPos.clone() : new V3(-3, 0, -(W.HALF || 110) + 5);
+
+    // Ensure white evacuation car is hidden — player uses their OWN car
+    if (W.setEvacCarActive) W.setEvacCarActive(false);
+
+    // Spawn player's own dark blue sedan
+    const carPaint = (W.M && W.M.playerCarPaint) || (W.M ? (W.M.playerCarPaint = W.mat({ color: 0x23384f, roughness: 0.4, metalness: 0.4 })) : null);
+    const playerCar = W.car(carStop.x, carStop.z, Math.PI, { headlightsOn: false, noCollide: true, paint: carPaint, parent: group });
+    const beamMat = (W.M && W.M.cutBeam) || (W.M ? (W.M.cutBeam = new THREE.MeshBasicMaterial({
+      color: 0xfff0d0, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    })) : null);
+    const beamGeo = W._cutBeamGeo || (W._cutBeamGeo = (() => {
+      const g = new THREE.ConeGeometry(4.2, 26, 16, 1, true);
+      g.rotateX(-Math.PI * 0.5);
+      g.translate(0, 0, 13);
+      return g;
+    })());
+    const beamCones = [];
+    if (beamMat) {
+      [-0.65, 0.65].forEach(x => {
+        const cone = new THREE.Mesh(beamGeo, beamMat);
+        cone.position.set(x, 0.72, 2.25);
+        cone.rotation.x = 0.05;
+        cone.visible = false;
+        playerCar.add(cone);
+        beamCones.push(cone);
+      });
+    }
+    const setPlayerHeadlights = on => {
+      for (let i = 0; i < beamCones.length; i++) beamCones[i].visible = !!on;
+      if (rf) rf.intensity = on ? 6.5 : 0;
+    };
+
+    // Siren Head stands near center of town facing the tower / road
+    siren.scripted = true;
+    siren.root.visible = true;
+    siren.pos.set(0, 0, 0);
+    siren.yaw = Math.PI;
+    siren.root.rotation.order = 'YXZ';
+    siren.root.rotation.x = 0;
+    siren.glowOverride = 1.0;
+    siren.forceLean = 0.2;
+    siren.armRaise = 0.3;
+    siren.speedNow = 0;
+    siren.state = 'hunt';
+
+    // EM Shockwave ring & expanding dome (single lightweight meshes, zero new lights)
+    const blastRingMat = new THREE.MeshBasicMaterial({
+      color: 0x8be2ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const blastRing = new THREE.Mesh(new THREE.RingGeometry(0.8, 3.6, 40), blastRingMat);
+    blastRing.rotation.x = -Math.PI / 2;
+    blastRing.position.set(towerPos.x, 0.85, towerPos.z);
+    blastRing.visible = false;
+    group.add(blastRing);
+
+    const blastDomeMat = new THREE.MeshBasicMaterial({
+      color: 0xbef0ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    });
+    const blastDome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14), blastDomeMat);
+    blastDome.position.set(towerPos.x, Math.max(2, towerDeckY * 0.55), towerPos.z);
+    blastDome.visible = false;
+    group.add(blastDome);
+
+    // Scorched wasteland rubble overlay (shown right after Hollow Creek is leveled)
+    const wasteland = new THREE.Group();
+    wasteland.visible = false;
+    const scorchMat = new THREE.MeshBasicMaterial({ color: 0x161412, transparent: true, opacity: 0.92, depthWrite: false });
+    const scorchDisc = new THREE.Mesh(new THREE.CircleGeometry((W.HALF || 110) * 1.15, 36), scorchMat);
+    scorchDisc.rotation.x = -Math.PI / 2;
+    scorchDisc.position.set(0, 0.08, 0);
+    wasteland.add(scorchDisc);
+    const rubbleGeo = new THREE.BoxGeometry(1, 1, 1);
+    const rubbleMat = new THREE.MeshLambertMaterial({ color: 0x2a2623 });
+    for (let i = 0; i < 42; i++) {
+      const ang = (i / 42) * Math.PI * 2 + Math.sin(i * 7.3) * 0.3;
+      const rad = 8 + ((i * 19.7) % ((W.HALF || 110) * 0.85));
+      const m = new THREE.Mesh(rubbleGeo, rubbleMat);
+      const sx = 1.1 + (i % 5) * 0.65;
+      const sy = 0.25 + (i % 3) * 0.18;
+      const sz = 1.0 + ((i + 2) % 4) * 0.55;
+      m.scale.set(sx, sy, sz);
+      m.position.set(Math.cos(ang) * rad, sy * 0.5, Math.sin(ang) * rad);
+      m.rotation.set(Math.sin(i) * 0.18, ang, Math.cos(i) * 0.15);
+      wasteland.add(m);
+    }
+    group.add(wasteland);
+
+    // Rising ash/smoke particles across the leveled town
+    const ashCount = 120;
+    const ashArr = new Float32Array(ashCount * 3);
+    for (let i = 0; i < ashCount; i++) {
+      ashArr[i * 3] = (Math.random() - 0.5) * (W.HALF || 110) * 1.6;
+      ashArr[i * 3 + 1] = Math.random() * 20;
+      ashArr[i * 3 + 2] = (Math.random() - 0.5) * (W.HALF || 110) * 1.6;
+    }
+    const ashGeo = new THREE.BufferGeometry();
+    ashGeo.setAttribute('position', new THREE.BufferAttribute(ashArr, 3));
+    const ashMat = new THREE.PointsMaterial({ color: 0xb8aba0, size: 0.65, transparent: true, opacity: 0, depthWrite: false });
+    const ashPts = new THREE.Points(ashGeo, ashMat);
+    ashPts.visible = false;
+    group.add(ashPts);
+
+    // Police cruisers (arrival scene — NO helicopter, NO SWAT, NO cranes)
+    const policeCars = [];
+    const policeStops = [[-3.2, -24, 0], [3.2, -28, 0.7], [-3.8, -36, 1.4], [3.8, -40, 2.0]];
+    policeStops.forEach(([x, stopZ, delay]) => {
+      const c = W.car(x, -210 - delay * 22, 0, { police: true, lightsOn: true, noCollide: true, parent: group });
+      c.visible = false;
+      policeCars.push({ mesh: c, x, stopZ, delay, speed: 20 });
+    });
+
+    // Pre-scan Hollow Creek structures during ending load so leveling at t=14.3s is <0.1ms with zero stutter
+    const levelTargets = [];
+    const tmpBox = new THREE.Box3();
+    {
+      const lim = (W.HALF || 110) + 18;
+      W.root.updateMatrixWorld(true);
+      W.root.children.forEach(ch => {
+        if (!ch || ch === group || ch === siren.root || ch === W.sky || ch === W.stars || ch === W.moon || ch === W.moonHalo) return;
+        if (ch === W.ground || ch === W.dust) return;
+        ch.traverse(obj => {
+          if (!obj || !obj.visible || obj === group || obj === siren.root) return;
+          if (!obj.isMesh && !obj.isInstancedMesh && !obj.isPoints && !obj.isLineSegments) return;
+          if (obj.geometry && !obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+          if (obj.geometry && obj.geometry.boundingBox) {
+            tmpBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+            const h = tmpBox.max.y - tmpBox.min.y;
+            const cx = (tmpBox.min.x + tmpBox.max.x) * 0.5;
+            const cz = (tmpBox.min.z + tmpBox.max.z) * 0.5;
+            const isFlatRoad = tmpBox.max.y < 0.25 && h < 0.35;
+            if (!isFlatRoad && Math.abs(cx) <= lim && Math.abs(cz) <= lim && tmpBox.max.y > 0.38) {
+              levelTargets.push(obj);
+            }
+          }
+        });
+      });
+    }
+
+    // Helper: hide every cached structure inside Hollow Creek to leave NOTHING standing
+    let townLeveled = false;
+    function levelHollowCreek() {
+      if (townLeveled) return;
+      townLeveled = true;
+      for (let i = 0; i < levelTargets.length; i++) {
+        const obj = levelTargets[i];
+        if (obj) {
+          savedVis.push({ obj, vis: obj.visible });
+          obj.visible = false;
+        }
+      }
+      wasteland.visible = true;
+      ashPts.visible = true;
+      ashMat.opacity = 0.72;
+    }
+
+    // Helper: physically blow Siren Head's twin siren horns clean off his head
+    let hornsDetached = false;
+    function blowOffSirenHorns() {
+      if (hornsDetached || !siren || !siren.horns || !siren.horns.length) return;
+      hornsDetached = true;
+      const wp = new V3(), wq = new THREE.Quaternion();
+      siren.horns.forEach((h, idx) => {
+        if (!h || !h.parent) return;
+        savedHornParents.push({ horn: h, parent: h.parent, pos: h.position.clone(), rot: h.rotation.clone() });
+        h.getWorldPosition(wp);
+        h.getWorldQuaternion(wq);
+        group.add(h);
+        h.position.copy(wp);
+        h.quaternion.copy(wq);
+        const side = idx === 0 ? -1 : 1;
+        detachedHorns.push({
+          obj: h,
+          vx: side * (16 + Math.random() * 8),
+          vy: 14 + Math.random() * 6,
+          vz: -10 + side * 6,
+          rx: (Math.random() - 0.5) * 14,
+          ry: side * 12,
+          rz: (Math.random() - 0.5) * 14,
+        });
+      });
+      siren.glowOverride = 0;
+    }
+
+    // Pre-build smoky dawn sky texture during ending load (instead of creating a canvas mid-cutscene)
+    const dawnTex = (() => {
+      const c = document.createElement('canvas'); c.width = 2; c.height = 256;
+      const g = c.getContext('2d');
+      const gr = g.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, '#222833'); gr.addColorStop(0.55, '#595050'); gr.addColorStop(0.85, '#9e7c64'); gr.addColorStop(1, '#c7a48a');
+      g.fillStyle = gr; g.fillRect(0, 0, 2, 256);
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    })();
+    ctx.cleanup.push(() => { if (dawnTex && dawnTex.dispose) dawnTex.dispose(); });
+
+    // Helper: switch lighting/sky to stark smoky dawn for police arrival
+    function applyAftermathDawn() {
+      if (W.skyMat) { W.skyMat.map = dawnTex; W.skyMat.needsUpdate = true; }
+      if (W.stars) W.stars.visible = false;
+      if (W.moon) W.moon.visible = false;
+      if (W.moonHalo) W.moonHalo.visible = false;
+      if (scene.fog) {
+        scene.fog.color.set(0x524b48);
+        scene.fog.density = 0.0085;
+      }
+      if (W.hemi) { W.hemi.color.set(0xbab0aa); W.hemi.groundColor.set(0x26201c); W.hemi.intensity = 1.05; }
+      if (W.moonLight) { W.moonLight.color.set(0xffd2b0); W.moonLight.intensity = 1.25; W.moonLight.position.set(120, 45, -160); }
+    }
+
+    let blastT = -1;
+    let arrivalStarted = false;
+    const reducedFx = !!(LO.settings && LO.settings.reducedFlashShake);
+    const look = new V3();
+
+    const tl = new Timeline(43, [
+      { at: 0.05, fn: () => {
+        ui.fadeIn(0.6);
+        ui.caption('RADIO OVERRIDE ACTIVE', 'Cell Tower Overcharge — 100%');
+        A.playOverrideBurst && A.playOverrideBurst();
+        ctx.shake(0.65);
+      } },
+      { at: 0.35, fn: () => A.say('player', 'I\'m overloading the transmitter. Sorry, Hollow Creek—I\'m ending this now.') },
+      { at: 2.0, fn: () => { ui.caption(''); A.staticBurst && A.staticBurst(null, 0.5, 0.25); } },
+      { at: 4.8, fn: () => {
+        A.say('player', 'Come on, come on! Start!');
+        setPlayerHeadlights(true);
+        engine = A.engine ? A.engine() : null;
+        if (engine) engine.set(0.55, 1.15);
+      } },
+      { at: 13.5, fn: () => {
+        blastT = 0;
+        blastRing.visible = true;
+        blastDome.visible = true;
+        A.playTowerEmSurge && A.playTowerEmSurge(towerPos);
+        A.boom && A.boom(1.8);
+        A.siren && A.siren(siren.voice, 'die', 1.8);
+        ctx.shake(reducedFx ? 0.9 : 2.1);
+        blowOffSirenHorns();
+      } },
+      { at: 14.3, fn: () => { levelHollowCreek(); } },
+      { at: 16.5, fn: () => A.say('player', '...It\'s gone. All of it. Nothing\'s left.') },
+      { at: 21.0, fn: () => ui.fadeOut(1.6) },
+      { at: 23.0, fn: () => {
+        arrivalStarted = true;
+        playerCar.visible = false;
+        setPlayerHeadlights(false);
+        if (engine) { engine.stop(); engine = null; }
+        blastRing.visible = false;
+        blastDome.visible = false;
+        siren.root.visible = false;
+        // Rest severed horns on the flat scorched ground near center
+        detachedHorns.forEach((dh, i) => {
+          dh.vy = 0; dh.vx = 0; dh.vz = 0; dh.rx = 0; dh.ry = 0; dh.rz = 0;
+          dh.obj.position.set(i === 0 ? -4.2 : 5.1, 0.85, i === 0 ? -3.5 : 2.2);
+          dh.obj.rotation.set(0.35, i === 0 ? 1.1 : -2.2, i === 0 ? 0.55 : -0.6);
+        });
+        policeCars.forEach(p => { p.mesh.visible = true; });
+        applyAftermathDawn();
+        levelHollowCreek();
+        policeSiren = A.policeSirens ? A.policeSirens({ x: 0, y: 1, z: -180 }) : null;
+        if (policeSiren) policeSiren.set(0.45);
+        A.playMusic('ending', 2.8);
+        ui.fadeIn(2.0);
+        ui.caption('6:12 AM — HOLLOW CREEK', 'Thirty minutes after the broadcast');
+      } },
+      { at: 26.0, fn: () => A.say('radio', 'All units, arriving at Main and Fourth. Stand by for visual...') },
+      { at: 29.8, fn: () => ui.caption('') },
+      { at: 31.2, fn: () => A.say('radio', 'Huh? What the hell? There\'s nothing left. Everything has already been destroyed.') },
+      { at: 36.8, fn: () => A.say('radio', 'Command, cancel heavy equipment. Hollow Creek is... it\'s gone.') },
+      { at: 40.3, fn: () => ui.fadeOut(2.4) },
+    ], (t, dt) => {
+      // Animate EM blast sphere + shockwave ring
+      if (blastT >= 0 && !arrivalStarted) {
+        blastT += dt;
+        const r = blastT * 92;
+        blastRing.scale.set(r, r, 1);
+        blastRingMat.opacity = Math.max(0, 0.92 * (1 - blastT / 3.2)) * (reducedFx ? 0.45 : 1.0);
+        const dr = 2 + blastT * 78;
+        blastDome.scale.set(dr, dr * 0.72, dr);
+        blastDomeMat.opacity = Math.max(0, 0.78 * (1 - blastT / 2.2)) * (reducedFx ? 0.35 : 1.0);
+        if (scene.fog && blastT < 1.8) {
+          const fl = Math.max(0, 1 - blastT / 1.8) * (reducedFx ? 0.35 : 0.9);
+          scene.fog.color.setRGB(lerp(0.02, 0.75, fl), lerp(0.03, 0.9, fl), lerp(0.05, 1.0, fl));
+        }
+        // Siren Head collapses as his horns fly away
+        const fallK = clamp01(blastT / 2.6);
+        siren.root.rotation.x = Math.pow(fallK, 2.0) * (Math.PI / 2 - 0.05);
+        siren.armRaise = lerp(0.3, -2.1, fallK);
+        siren.speedNow = 0;
+      }
+
+      // Detached horn projectile physics
+      if (hornsDetached && !arrivalStarted) {
+        for (let i = 0; i < detachedHorns.length; i++) {
+          const d = detachedHorns[i];
+          d.vy -= 18 * dt;
+          d.obj.position.x += d.vx * dt;
+          d.obj.position.y += d.vy * dt;
+          d.obj.position.z += d.vz * dt;
+          if (d.obj.position.y < 0.8) {
+            d.obj.position.y = 0.8;
+            d.vy *= -0.25; d.vx *= 0.6; d.vz *= 0.6;
+            d.rx *= 0.4; d.ry *= 0.4; d.rz *= 0.4;
+          }
+          d.obj.rotation.x += d.rx * dt;
+          d.obj.rotation.y += d.ry * dt;
+          d.obj.rotation.z += d.rz * dt;
+        }
+      }
+
+      // Gentle drifting ash after town is leveled
+      if (ashPts.visible) {
+        ashPts.rotation.y += dt * 0.02;
+      }
+
+      // Move player's own blue car south out of Hollow Creek
+      if (!arrivalStarted) {
+        const driveK = t < 9.2 ? 0 : Math.pow((t - 9.2), 1.45) * 14.5;
+        const cz = carStop.z - driveK;
+        playerCar.position.set(carStop.x, 0, cz);
+        playerCar.rotation.y = Math.PI;
+        if (rf && rf.intensity > 0) {
+          rf.position.set(carStop.x, 0.9, cz - 2.3);
+          rf.target.position.set(carStop.x, 0.1, cz - 28);
+          rf.target.updateMatrixWorld();
+        }
+        if (engine) engine.set(t < 9.2 ? 0.4 : 0.72, t < 9.2 ? 0.75 : 1.45);
+        siren.update(dt, null, t);
+
+        if (t < 1.8) {
+          // Top of the Cell Tower beside sparking console
+          camera.position.set(towerPos.x + 2.8, towerDeckY + 2.2, towerPos.z + 2.8);
+          look.set(towerPos.x, towerDeckY + 1.0, towerPos.z);
+        } else if (t < 4.7) {
+          // Riding the zipline straight down from the tower
+          const u = clamp01((t - 1.8) / 2.9);
+          if (zip && zip.setTrolleyFrac) zip.setTrolleyFrac(u);
+          camera.position.lerpVectors(zipStart, zipEnd, ease(u));
+          camera.position.y += 1.25;
+          look.copy(zipEnd).add(new V3(0, 0.8, 0));
+        } else if (t < 9.2) {
+          // Hard sprint straight to the player's own dark blue parked car
+          const u = clamp01((t - 4.7) / 4.5);
+          const bob = Math.abs(Math.sin(t * 14.5)) * 0.24;
+          camera.position.lerpVectors(zipEnd, new V3(carStop.x + 1.8, 1.55, carStop.z + 2.4), ease(u));
+          camera.position.y += bob;
+          look.set(carStop.x, 1.15, carStop.z);
+        } else if (t < 13.5) {
+          // Pulling fast out of Hollow Creek in the player's car, looking back at the glowing tower
+          const u = clamp01((t - 9.2) / 4.3);
+          camera.position.set(carStop.x + lerp(-4.5, -10, u), lerp(2.4, 8.5, u), cz - lerp(9, 22, u));
+          look.set(towerPos.x * 0.5, towerDeckY * 0.45, towerPos.z * 0.4);
+        } else {
+          // Wide dramatic shot as the EM blast blows Siren Head's horns off & levels EVERY building in Hollow Creek
+          const u = clamp01((t - 13.5) / 7.5);
+          camera.position.set(carStop.x - 12 - u * 8, lerp(8.5, 24, ease(u)), -(W.HALF || 110) - 24 - u * 26);
+          look.set(0, lerp(6, 2, u), 0);
+        }
+      } else {
+        // Police arrive to nothing left
+        const pt = t - 23.0;
+        policeCars.forEach(p => {
+          if (pt < p.delay) return;
+          if (p.mesh.position.z < p.stopZ) {
+            const rem = p.stopZ - p.mesh.position.z;
+            p.mesh.position.z = Math.min(p.stopZ, p.mesh.position.z + Math.min(p.speed, rem * 1.2 + 2) * dt);
+          }
+          p.mesh.position.x = p.x;
+        });
+        const on = Math.floor(t * 6) % 2 === 0;
+        policeCars.forEach((p, i) => {
+          const r = p.mesh.userData.red, b = p.mesh.userData.blue;
+          if (r) { r.material.color.set((on ^ (i % 2)) ? 0xff2020 : 0x300000); b.material.color.set((on ^ (i % 2)) ? 0x000030 : 0x2050ff); }
+        });
+        if (policeSiren) policeSiren.move(policeCars[0].mesh.position);
+        if (pt < 7.0) {
+          const k = clamp01(pt / 7.0);
+          camera.position.set(lerp(-18, -8, k), lerp(8, 3.2, k), lerp(-72, -32, k));
+          look.set(0, 1.0, 0);
+        } else {
+          // Wide slow reveal of the completely leveled wasteland & severed siren horns
+          const k = clamp01((pt - 7.0) / 11.0);
+          camera.position.set(lerp(-8, 28, k), lerp(3.2, 26, ease(k)), lerp(-32, 16, k));
+          look.set(0, 0.8, -6);
+        }
+      }
+      ctx.applyShake(look);
+      camera.lookAt(look);
+      camera.updateMatrixWorld();
+    }, () => { ctx.onDone && ctx.onDone(); });
+    return tl;
+  }
+
+  LO.Cutscenes = { opening, ending, secretEnding, Timeline };
 })();

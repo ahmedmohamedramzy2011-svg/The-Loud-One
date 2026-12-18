@@ -224,6 +224,7 @@
     head.add(new THREE.Mesh(mergeParts([{ geo: brkG }, { geo: mntG, y: -0.25 }]), metal));
     brkG.dispose(); mntG.dispose();
     this.mouths = [];
+    this.horns = [];
     const hornProfile = [[0.26, 0], [0.3, 0.25], [0.42, 0.55], [0.62, 0.78], [0.95, 0.94], [1.08, 1]];
     const ringZ = [0.5, 1.1, 1.7], ringRadii = [0.33, 0.47, 0.78];
     const ringGs = ringRadii.map(rr => new THREE.TorusGeometry(rr, 0.035, 5, 18));
@@ -239,6 +240,9 @@
       const s = new THREE.Group();
       s.position.set(side * 0.68, 0.32, 0.05);
       s.rotation.y = side * 0.72;
+      s.userData.basePos = s.position.clone();
+      s.userData.baseRot = s.rotation.clone();
+      s.userData.side = side;
       const pts = hornProfile.map(([r, t]) => new V2(r, t * 2.2));
       const hornG = new THREE.LatheGeometry(pts, 20); hornG.rotateX(Math.PI / 2);
       s.add(new THREE.Mesh(hornG, metal));
@@ -248,6 +252,7 @@
       const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.95, 20), new THREE.MeshBasicMaterial({ color: 0xff2200, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
       mouth.position.z = 0.7; s.add(mouth);
       this.mouths.push(mouth);
+      this.horns.push(s);
       head.add(s);
     });
     // sagging cables from the cross-arm down to the shoulder collar
@@ -267,10 +272,54 @@
     return this.head.getWorldPosition(out || new V3());
   };
 
+  SirenHead.prototype.setPatrolSeed = function (seed) {
+    let s = ((Number(seed) || 1337) ^ 0x27d4eb2d) >>> 0;
+    const rng = () => {
+      s = (s + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    this._patrolRng = rng;
+    this._patrolQueue = [];
+    this._patrolCursor = 0;
+    const corners = [[0, 4], [4, 4], [4, 0]];
+    const pick = corners[(rng() * corners.length) | 0];
+    this._spawnCorner = pick;
+    const nodes = (this.world && this.world.nodes) ? this.world.nodes : [];
+    for (let i = 0; i < nodes.length; i++) this._patrolQueue.push(nodes[i]);
+    for (let i = this._patrolQueue.length - 1; i > 0; i--) {
+      const j = (rng() * (i + 1)) | 0;
+      const tmp = this._patrolQueue[i];
+      this._patrolQueue[i] = this._patrolQueue[j];
+      this._patrolQueue[j] = tmp;
+    }
+  };
+
   SirenHead.prototype.spawnFar = function () {
-    const n = this.world.nodeAt(4, 4);
+    const c = this._spawnCorner || [4, 4];
+    const n = this.world.nodeAt(c[0], c[1]);
     this.pos.set(n.x, 0, n.z);
     this.smashPulse = 0;
+  };
+
+  SirenHead.prototype.setLightningReveal = function (amt) {
+    const a = Math.max(0, Math.min(1, amt || 0));
+    if (this._lastLightningAmt === a) return;
+    this._lastLightningAmt = a;
+    if (!this.mats) return;
+    const keys = ['skin', 'darkSkin', 'bone', 'metal', 'rust'];
+    for (let i = 0; i < keys.length; i++) {
+      const m = this.mats[keys[i]];
+      if (!m || !m.emissive) continue;
+      if (a > 0.02) {
+        m.emissive.setHex(0x3a5478);
+        m.emissiveIntensity = a * 0.62;
+      } else {
+        m.emissive.setHex(0x000000);
+        m.emissiveIntensity = 0;
+      }
+    }
   };
 
   SirenHead.prototype.setState = function (s) {
@@ -353,7 +402,8 @@
         directSpotClose = true;
         directP = p;
       }
-      const pRad = (p.noiseRadius || 0) * HEAR * weatherMuffle;
+      const dHear = ((LO.getActiveDifficulty ? LO.getActiveDifficulty().hearMult : 1) || 1) * (LO.activeRunMods && LO.activeRunMods.bloodMoon ? 1.25 : 1);
+      const pRad = (p.noiseRadius || 0) * HEAR * weatherMuffle * dHear;
       if (!adminIgnore && !p.hidden && pRad > 0 && pd < pRad) {
         const st = 1 - pd / pRad;
         if (!heard || st > strength) {
@@ -405,7 +455,8 @@
           const pdx = p.pos.x - this.pos.x, pdz = p.pos.z - this.pos.z;
           const pd = Math.hypot(pdx, pdz);
           const dot = pd > 0.01 ? ((pdx / pd) * sinY + (pdz / pd) * cosY) : 1;
-          const bRad = (p.noiseRadius || 0) * HEAR * 0.78 * weatherMuffle;
+          const dHearB = ((LO.getActiveDifficulty ? LO.getActiveDifficulty().hearMult : 1) || 1) * (LO.activeRunMods && LO.activeRunMods.bloodMoon ? 1.25 : 1);
+          const bRad = (p.noiseRadius || 0) * HEAR * 0.78 * weatherMuffle * dHearB;
           const heardHere = bRad > 0 && pd < bRad;
           const sightCone = (!p.indoor || pd < 14) && ((pd < 24 && dot > 0.05) || (p.flashOn && pd < 42 && dot > 0.25));
           const seenHere = sightCone && !losBlocked(p);
@@ -519,8 +570,9 @@
 
     // ---------- STATE MACHINE ----------
     switch (this.state) {
-      case 'wander':
-        this.speed = V.sirenFast ? 3.1 : 2.6;
+      case 'wander': {
+        const dSpd = ((LO.getActiveDifficulty ? LO.getActiveDifficulty().enemySpeed : 1) || 1) * (LO.activeRunMods && LO.activeRunMods.bloodMoon ? 1.3 : 1);
+        this.speed = (V.sirenFast ? 3.1 : 2.6) * dSpd;
         if (heard) { this.setState('investigate'); this.say('heard', dist); LO.audio.siren(this.voice, 'short', 0.8); this.onAudioEvent && this.onAudioEvent({ kind: 'siren', sirenKind: 'short', loud: 0.8 }); break; }
         // he "senses" the living: every so often he heads straight for a player's area
         if (!adminIgnore && !fenceLocked && this.stalkTimer > 40) {
@@ -533,19 +585,26 @@
         }
         if (!this.path.length) {
           const nodes = W.nodes;
-          let n = nodes[(Math.random() * nodes.length) | 0];
-          if (Math.random() < 0.7) {
+          let n = null;
+          if (this._patrolQueue && this._patrolQueue.length && Math.random() < 0.65) {
+            n = this._patrolQueue[this._patrolCursor % this._patrolQueue.length];
+            this._patrolCursor++;
+          } else if (Math.random() < 0.7) {
             const near = W.nearestNode(nearestP.pos);
             const i = Math.max(0, Math.min(4, near.i + ((Math.random() * 3) | 0) - 1));
             const j = Math.max(0, Math.min(4, near.j + ((Math.random() * 3) | 0) - 1));
             n = W.nodeAt(i, j);
+          } else {
+            n = nodes[(Math.random() * nodes.length) | 0];
           }
           this.path = this.buildSafeStreetPath(this.pos, n);
         }
         break;
+      }
       case 'investigate_breach': {
         // High-priority fence breach response: 1.5x investigate speed to cover Hollow Creek quickly
-        this.speed = (V.sirenFast ? 5.0 : 4.2) * 1.5;
+        const dSpd = ((LO.getActiveDifficulty ? LO.getActiveDifficulty().enemySpeed : 1) || 1) * (LO.activeRunMods && LO.activeRunMods.bloodMoon ? 1.3 : 1);
+        this.speed = (V.sirenFast ? 5.0 : 4.2) * 1.5 * dSpd;
         if (directSpotClose && directP) {
           this.setState('investigate');
           this.lastHeard.set(directP.pos.x, 0, directP.pos.z);
@@ -572,7 +631,8 @@
       }
       case 'investigate': {
         // an echo only gives him a rough idea: he creeps closer slowly
-        this.speed = this.echoApproach ? 2.6 : (V.sirenFast ? 5.0 : 4.2);
+        const dSpd = ((LO.getActiveDifficulty ? LO.getActiveDifficulty().enemySpeed : 1) || 1) * (LO.activeRunMods && LO.activeRunMods.bloodMoon ? 1.3 : 1);
+        this.speed = (this.echoApproach ? 2.6 : (V.sirenFast ? 5.0 : 4.2)) * dSpd;
         if (!fenceLocked && this.anger >= 100) { this.startHunt(dist); break; }
         this.goTo(this.lastHeard, dt);
         const fenceHold = this.fenceDistractUntil && time < this.fenceDistractUntil;
@@ -585,8 +645,9 @@
         }
         break;
       }
-      case 'hunt':
-        this.speed = this.berserk ? 10.2 : (V.sirenFast ? 7.4 : 6.0); // faster than you can sprint (or classic v1.0 speed)
+      case 'hunt': {
+        const dSpd = ((LO.getActiveDifficulty ? LO.getActiveDifficulty().enemySpeed : 1) || 1) * (LO.activeRunMods && LO.activeRunMods.bloodMoon ? 1.3 : 1);
+        this.speed = (this.berserk ? 10.2 : (V.sirenFast ? 7.4 : 6.0)) * dSpd; // faster than you can sprint (or classic v1.0 speed)
         this.goTo(this.lastHeard, dt);
         if (!this.berserk && sinceHeard > 9 && this.anger < 60 && this.stateTime > 6) {
           this.setState('search');
@@ -609,9 +670,11 @@
           }
         }
         break;
-      case 'search':
+      }
+      case 'search': {
         // sweeps the area around the last sound instead of standing still
-        this.speed = 2.6;
+        const dSpd = ((LO.getActiveDifficulty ? LO.getActiveDifficulty().enemySpeed : 1) || 1) * (LO.activeRunMods && LO.activeRunMods.bloodMoon ? 1.3 : 1);
+        this.speed = 2.6 * dSpd;
         if (heard) {
           if (this.anger >= 100) this.startHunt(dist);
           else { this.setState('investigate'); if (Math.random() < 0.5) this.say('heard', dist); }
@@ -639,6 +702,7 @@
         if (this.path.length) this.followPath(dt); else this.speedNow = 0;
         if (this.stateTime > 18) { this.setState('wander'); this.hunting = false; }
         break;
+      }
     }
 
     // timers: calls and voice lines

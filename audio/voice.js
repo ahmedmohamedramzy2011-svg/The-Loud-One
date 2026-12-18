@@ -30,6 +30,11 @@ LO.VOICE_DATA = {
   "Signal dropped! We have to stay on top of the tower!": "/assets/aistudio/ElevenLabs_2026-12-12T11_19_44_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_8e71cd3f.mp3",
   "The cell tower... it isn't uploading anymore? I need a dish to boost the signal.": "/assets/aistudio/ElevenLabs_2026-12-17T12_55_37_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_18fcc0e9.mp3",
 
+  // Player (Jett) — Signal Terminated Secret Ending
+  "I'm overloading the transmitter. Sorry, Hollow Creek—I'm ending this now.": "/assets/aistudio/ElevenLabs_2026-12-18T17_33_52_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_5c17e9df.mp3",
+  "Come on, come on! Start!": "/assets/aistudio/ElevenLabs_2026-12-18T17_34_37_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_e7a27975.mp3",
+  "...It's gone. All of it. Nothing's left.": "/assets/aistudio/ElevenLabs_2026-12-18T17_35_32_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_de48d39d.mp3",
+
   // Dispatch / Radio (Jerry B.)
   "Hollow Creek caller, we received your photos. Stay where you are. All units, heavy response to Hollow Creek. This is not a drill. I repeat, this is not a drill.": "/assets/aistudio/ElevenLabs_2026-11-24T18_00_04_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_4588a481.mp3",
   "All units, proceed to Main and Fourth. Heavy equipment is cleared to engage.": "/assets/aistudio/ElevenLabs_2026-11-24T18_00_43_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_b1eeacea.mp3",
@@ -39,6 +44,11 @@ LO.VOICE_DATA = {
   "Suspect is down and restrained. Hollow Creek is secure. Good work, everyone.": "/assets/aistudio/ElevenLabs_2026-11-24T18_02_43_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_eeb795da.mp3",
   "Evidence received! White patrol unit waiting at the South Gate — RUN! Perimeter seals in thirty seconds!": "/assets/aistudio/ElevenLabs_2026-12-12T11_21_15_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_186e55a5.mp3",
   "Dispatch relay... sector 1 2 3 4... do not pick up this handset again.": "/assets/aistudio/ElevenLabs_2026-12-12T11_24_22_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_59742dd9.mp3",
+
+  // Dispatch / Police (Jerry B.) — Signal Terminated Secret Ending
+  "All units, arriving at Main and Fourth. Stand by for visual...": "/assets/aistudio/ElevenLabs_2026-12-18T17_38_21_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_8df1284c.mp3",
+  "Huh? What the hell? There's nothing left. Everything has already been destroyed.": "/assets/aistudio/ElevenLabs_2026-12-18T17_39_01_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_172dcc62.mp3",
+  "Command, cancel heavy equipment. Hollow Creek is... it's gone.": "/assets/aistudio/ElevenLabs_2026-12-18T17_39_41_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_7ec58932.mp3",
 
   // Mimic Decoys (Jett)
   "...over here...": "/assets/aistudio/ElevenLabs_2026-12-12T11_22_04_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_cb5a0b04.mp3",

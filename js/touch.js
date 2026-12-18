@@ -104,6 +104,8 @@
         case 'shutter': if (p.cameraUp) p.takePhoto(); break;
         case 'nvg': p.toggleNvg && p.toggleNvg(); break;
         case 'nvg-flash': p.triggerNvgFlash && p.triggerNvgFlash(); break;
+        case 'tracker': p.triggerTracker && p.triggerTracker(); break;
+        case 'adrenaline': p.useAdrenalineShot && p.useAdrenalineShot(); break;
         case 'use': p.touchHoldUse = true; p.interact(); break;
         case 'map': p.toggleMap && p.toggleMap(); break;
         case 'hint': LO.useHint && LO.useHint(); break;
@@ -138,6 +140,8 @@
     map: $('t-map'),
     nvg: $('t-nvg'),
     nvgFlash: $('t-nvg-flash'),
+    trk: $('t-trk'),
+    adr: $('t-adr'),
     throwBtn: $('t-throw'),
   };
   const prev = {};
@@ -202,6 +206,17 @@
     setShow(el.nvgFlash, 'nvgFlashShow', nvgOn);
     setClass(el.nvgFlash, 'nvgFlashRdy', 'ready', nvgCd <= 0.05);
     setText(el.nvgFlash, 'nvgFlashTxt', nvgCd > 0.05 ? `FLASH ${Math.ceil(nvgCd)}s` : 'FLASH');
+
+    const hasTrk = !!p.hasTracker;
+    const trkCd = Math.max(0, p.trackerCd || 0);
+    setShow(el.trk, 'trkShow', hasTrk);
+    setClass(el.trk, 'trkRdy', 'ready', trkCd <= 0.05);
+    setText(el.trk, 'trkTxt', trkCd > 0.05 ? `PING ${Math.ceil(trkCd)}s` : 'PING');
+
+    const adrGear = !!p._gearAdrenaline;
+    const adrN = p.adrenalineShots || 0;
+    setShow(el.adr, 'adrShow', adrGear && adrN > 0);
+    setText(el.adr, 'adrTxt', `SHOT ${adrN}`);
 
     setClass(document.body, 'bodyCam', 'cam-up', !!p.cameraUp);
   }

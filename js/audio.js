@@ -1071,6 +1071,48 @@
     o.start(t); o.stop(t + 0.32);
   };
 
+  A.trackerPing = function () {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(1480, t);
+    o.frequency.exponentialRampToValueAtTime(1120, t + 0.14);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.09, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+    o.connect(g); g.connect(sfxBus);
+    o.start(t); o.stop(t + 0.26);
+  };
+
+  A.adrenalineInject = function () {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime;
+    const n = noiseSrc(false, false);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass';
+    f.frequency.setValueAtTime(1200, t);
+    f.frequency.exponentialRampToValueAtTime(420, t + 0.22);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.18, t + 0.015);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    n.connect(f); f.connect(ng); ng.connect(sfxBus);
+    n.start(t); n.stop(t + 0.28);
+
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(90, t);
+    o.frequency.exponentialRampToValueAtTime(220, t + 0.38);
+    const of = ctx.createBiquadFilter(); of.type = 'lowpass'; of.frequency.value = 600;
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.06, t + 0.04);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+    o.connect(of); of.connect(og); og.connect(sfxBus);
+    o.start(t); o.stop(t + 0.48);
+  };
+
   A.reviveSuccess = function () {
     if (!ctx) return;
     const t = ctx.currentTime;
@@ -3568,10 +3610,15 @@
     const r = Math.max(0, Math.min(1, intensity || 0));
     const smoothT = tc || 0.75;
     if (worldMuffle) {
-      const muffleCut = (A.still || A.worldMuted || r <= 0.01)
-        ? 18000
-        : (18000 - r * (indoor ? 15600 : 13800));
-      worldMuffle.frequency.setTargetAtTime(Math.max(900, muffleCut), t, 0.35);
+      let muffleCut = 18000;
+      if (!A.still && !A.worldMuted) {
+        if (indoor) {
+          muffleCut = Math.max(760, 2900 - r * 2050);
+        } else if (r > 0.01) {
+          muffleCut = Math.max(1200, 18000 - r * 12400);
+        }
+      }
+      worldMuffle.frequency.setTargetAtTime(muffleCut, t, 0.28);
     }
     if (A.worldMuted || A.still || r <= 0.008) {
       if (rainBed) {
@@ -3596,11 +3643,11 @@
 
       rainBed = { lp, pg, wlp, wg };
     }
-    const inScale = indoor ? 0.36 : 1.0;
-    rainBed.lp.frequency.setTargetAtTime(indoor ? 620 : 6200, t, 0.25);
-    rainBed.wlp.frequency.setTargetAtTime(indoor ? 220 : (360 + r * 140), t, 0.25);
-    rainBed.pg.gain.setTargetAtTime(r * r * 0.145 * inScale, t, smoothT);
-    rainBed.wg.gain.setTargetAtTime(r * 0.165 * (indoor ? 0.58 : 1.0), t, smoothT);
+    const inScale = indoor ? 0.26 : 1.0;
+    rainBed.lp.frequency.setTargetAtTime(indoor ? 480 : 6200, t, 0.25);
+    rainBed.wlp.frequency.setTargetAtTime(indoor ? 185 : (360 + r * 140), t, 0.25);
+    rainBed.pg.gain.setTargetAtTime(r * r * 0.155 * inScale, t, smoothT);
+    rainBed.wg.gain.setTargetAtTime(r * 0.17 * (indoor ? 0.45 : 1.0), t, smoothT);
   };
 
   A.playThunder = function (strength, azX, azZ, indoor) {
@@ -3684,5 +3731,77 @@
     const ag = ctx.createGain(); env(ag, t, 0.005, 0.28, 0.55, 0.0001);
     arc.connect(abp); abp.connect(ag); ag.connect(dest);
     arc.start(t); arc.stop(t + 0.62);
+  };
+
+  A.playAmbientCue = function (kind, intensity) {
+    if (!ctx || A.still || A.worldMuted) return;
+    const t = ctx.currentTime;
+    const amp = Math.max(0.08, Math.min(1, intensity || 0.45));
+    const dest = worldBus;
+    let pannerNode = null;
+    if (ctx.createStereoPanner) {
+      pannerNode = ctx.createStereoPanner();
+      pannerNode.pan.value = (Math.random() - 0.5) * 1.4;
+      pannerNode.connect(dest);
+    }
+    const out = pannerNode || dest;
+    if (kind === 'creak') {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      const base = 180 + Math.random() * 140;
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * (0.58 + Math.random() * 0.18), t + 0.85);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.frequency.value = 520 + Math.random() * 340; bp.Q.value = 6.5;
+      const g = ctx.createGain();
+      env(g, t, 0.08, 0.085 * amp, 0.9, 0.0001);
+      osc.connect(bp); bp.connect(g); g.connect(out);
+      osc.start(t); osc.stop(t + 0.95);
+    } else if (kind === 'groan') {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      const base = 64 + Math.random() * 28;
+      osc.frequency.setValueAtTime(base, t);
+      osc.frequency.exponentialRampToValueAtTime(base * 0.62, t + 2.2);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 260;
+      const g = ctx.createGain();
+      env(g, t, 0.35, 0.16 * amp, 2.2, 0.0001);
+      osc.connect(lp); lp.connect(g); g.connect(out);
+      osc.start(t); osc.stop(t + 2.3);
+    } else {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(48, t);
+      osc.frequency.exponentialRampToValueAtTime(28, t + 1.1);
+      const g = ctx.createGain();
+      env(g, t, 0.06, 0.22 * amp, 1.15, 0.0001);
+      osc.connect(g); g.connect(out);
+      osc.start(t); osc.stop(t + 1.2);
+    }
+  };
+
+  A.playOverrideBurst = function () {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime;
+    const sweep = ctx.createOscillator();
+    sweep.type = 'sawtooth';
+    sweep.frequency.setValueAtTime(140, t);
+    sweep.frequency.exponentialRampToValueAtTime(1880, t + 0.65);
+    sweep.frequency.exponentialRampToValueAtTime(72, t + 1.9);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.setValueAtTime(620, t); bp.Q.value = 3.0;
+    const sg = ctx.createGain();
+    env(sg, t, 0.02, 0.42, 1.9, 0.0001);
+    sweep.connect(bp); bp.connect(sg); sg.connect(sfxBus);
+    sweep.start(t); sweep.stop(t + 2.0);
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(92, t);
+    sub.frequency.exponentialRampToValueAtTime(26, t + 2.2);
+    const bg = ctx.createGain();
+    env(bg, t, 0.03, 0.52, 2.2, 0.0001);
+    sub.connect(bg); bg.connect(sfxBus);
+    sub.start(t); sub.stop(t + 2.3);
   };
 })();
