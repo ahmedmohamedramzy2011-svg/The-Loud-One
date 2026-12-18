@@ -429,7 +429,7 @@
       this.pitch = Math.max(-0.5, Math.min(0.4, this.pitch));
       this.flashOn = false;
       this.cameraUp = false;
-      if (LO.admin && LO.admin.infStamina) {
+      if ((LO.admin && LO.admin.infStamina) || (LO.activeRunMods && LO.activeRunMods.infStamina)) {
         this.stamina = maxStam;
         this.exhausted = false;
         this.windedTimer = 0;
@@ -491,7 +491,7 @@
         LO.audio.ladderStep && LO.audio.ladderStep();
         this.spike = Math.max(this.spike, 6.5);
       }
-      if (!adm.infStamina) {
+      if (!(adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina))) {
         this.stamina = Math.min(maxStam, this.stamina + (climbDir === 0 ? 14 : 6) * dt);
       } else {
         this.stamina = maxStam;
@@ -527,7 +527,7 @@
       this.moving = false;
       this.sprinting = false;
       this.bob = Math.sin((time || 0) * 16) * 0.08;
-      if (!adm.infStamina) this.stamina = Math.min(maxStam, this.stamina + 14 * dt);
+      if (!(adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina))) this.stamina = Math.min(maxStam, this.stamina + 14 * dt);
       else this.stamina = maxStam;
       if (zl.t >= 1) {
         this.dismountZipline();
@@ -608,10 +608,10 @@
             this.spike = Math.max(this.spike, 4.5);
             LO.audio.rootSnareFree && LO.audio.rootSnareFree();
           }
-        } else if (!this.adminFrozen && k.Space && this.onGround && (adm.infStamina || this.stamina > 12) && !wantCrouch) {
+        } else if (!this.adminFrozen && k.Space && this.onGround && (adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina) || this.stamina > 12) && !wantCrouch) {
           this.vel.y = adm.superJump ? 8.8 : 4.6; this.onGround = false;
           this.fallPeakY = this.pos.y;
-          if (!adm.infStamina) this.stamina -= 12;
+          if (!(adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina))) this.stamina -= 12;
           this.spike = Math.max(this.spike, NOISE.jump);
           this.onDiscreteNoise && this.onDiscreteNoise(this.pos, NOISE.jump, 'jump');
           LO.audio.jumpGrunt();
@@ -664,7 +664,8 @@
       }
 
       // stamina
-      if (adm.infStamina) {
+      const hasInfStamina = !!(adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina));
+      if (hasInfStamina) {
         this.stamina = maxStam;
         this.exhausted = false;
         this.windedTimer = 0;
@@ -681,7 +682,7 @@
       } else {
         this.stamina = Math.min(maxStam, this.stamina + (moving ? 9 : 15) * windedMult * dt);
       }
-      if (!adm.infStamina) {
+      if (!hasInfStamina) {
         if (this.windedTimer > 0) this.panting = Math.max(this.panting, this.windedTimer > 2.0 ? 1.0 : 0.7);
         if (sprinting && this.stamina < 40) this.panting = Math.max(this.panting, 0.6);
         if (!sprinting && this.windedTimer <= 0) this.panting = Math.max(0, this.panting - dt * (this.crouch > 0.5 ? 0.25 : 0.12));
@@ -1136,8 +1137,13 @@
   Player.prototype.damage = function (amount, cause) {
     if (this.health <= 0) return;
     if ((LO.admin && LO.admin.god) || this.adminGod) return;
+    const isHardcore = !!(LO.activeRunMods && LO.activeRunMods.hardcore);
     const hasHealth = !LO.ver || LO.ver().health;
-    this.health = hasHealth ? Math.max(0, this.health - amount) : 0;
+    if (isHardcore && amount > 0) {
+      this.health = 0;
+    } else {
+      this.health = hasHealth ? Math.max(0, this.health - amount) : 0;
+    }
     this.shake = Math.max(this.shake, 0.3);
     this.onDamage && this.onDamage(amount, cause);
     if (this.health <= 0) this.onDeath && this.onDeath(cause);

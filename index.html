@@ -6,7 +6,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.9.1">
+<link rel="stylesheet" href="css/style.css?v=2.9.2">
 </head>
 <body>
 
@@ -80,6 +80,47 @@
   </div>
 </div>
 
+<!-- Singleplayer Setup -->
+<div id="solo-setup" class="screen panel-screen">
+  <div class="panel mp-panel">
+    <div class="panel-head coop-head">
+      <h2>SINGLEPLAYER SETUP</h2>
+      <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
+    </div>
+    <div class="mp-tab-body">
+      <div class="mp-host-grid">
+        <div class="mp-field">
+          <div class="coop-label">MODIFIER PRESET</div>
+          <div class="mod-seg" id="solo-mod-seg" role="group" aria-label="Singleplayer Modifier Preset">
+            <button type="button" data-preset="standard" class="active">STANDARD</button>
+            <button type="button" data-preset="hardcore">HARDCORE PERMADEATH</button>
+            <button type="button" data-preset="foggy">FOGGY NIGHT</button>
+            <button type="button" data-preset="stamina">INFINITE STAMINA</button>
+            <button type="button" data-preset="custom">CUSTOM</button>
+          </div>
+          <div id="solo-mod-custom" class="mod-custom-list" hidden>
+            <label class="mod-check"><input type="checkbox" id="solo-mod-chk-hardcore"><span>Hardcore Permadeath</span></label>
+            <label class="mod-check"><input type="checkbox" id="solo-mod-chk-foggy"><span>Foggy Night</span></label>
+            <label class="mod-check"><input type="checkbox" id="solo-mod-chk-stamina"><span>Infinite Stamina</span></label>
+          </div>
+          <div id="solo-mod-hint" class="mp-field-hint">Classic Hollow Creek rules — 100 HP, normal fog, and standard stamina drain.</div>
+        </div>
+        <div class="mp-field mp-ver-row">
+          <div>
+            <div class="coop-label">BUILD VERSION</div>
+            <div class="mp-field-hint">Choose which Hollow Creek build ruleset to play.</div>
+          </div>
+          <button type="button" id="solo-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.1</button>
+        </div>
+      </div>
+      <div class="coop-actions">
+        <button type="button" id="solo-start-btn" class="coop-btn primary" data-action="solo-start">START RUN</button>
+        <button type="button" class="coop-btn" data-action="back">BACK</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- Multiplayer (Tabbed Join Browser & Host Co-op) -->
 <div id="coop-join" class="screen panel-screen">
   <div class="panel mp-panel">
@@ -147,6 +188,22 @@
               <button type="button" id="coop-host-pass-toggle" class="mp-mini-btn" aria-label="Show or hide password">SHOW</button>
             </div>
             <div id="coop-host-pass-hint" class="mp-field-hint">Anyone with access can join without a password.</div>
+          </div>
+          <div class="mp-field">
+            <div class="coop-label">MODIFIER PRESET</div>
+            <div class="mod-seg" id="coop-host-mod-seg" role="group" aria-label="Multiplayer Modifier Preset">
+              <button type="button" data-preset="standard" class="active">STANDARD</button>
+              <button type="button" data-preset="hardcore">HARDCORE PERMADEATH</button>
+              <button type="button" data-preset="foggy">FOGGY NIGHT</button>
+              <button type="button" data-preset="stamina">INFINITE STAMINA</button>
+              <button type="button" data-preset="custom">CUSTOM</button>
+            </div>
+            <div id="coop-host-mod-custom" class="mod-custom-list" hidden>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-hardcore"><span>Hardcore Permadeath</span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-foggy"><span>Foggy Night</span></label>
+              <label class="mod-check"><input type="checkbox" id="coop-host-mod-chk-stamina"><span>Infinite Stamina</span></label>
+            </div>
+            <div id="coop-host-mod-hint" class="mp-field-hint">Classic Hollow Creek rules — 100 HP, normal fog, and standard stamina drain.</div>
           </div>
           <div class="mp-field mp-ver-row">
             <div>
@@ -713,6 +770,7 @@
       <button type="button" id="death-replay-btn" data-action="replay" style="display:none">WATCH REPLAY</button>
       <button data-action="quit">QUIT TO TITLE</button>
     </nav>
+    <div id="death-hardcore-note" class="death-hardcore-note" hidden>HARDCORE PERMADEATH — RETRY DISABLED</div>
     <div id="death-archive-hint">CLICK CRT TV OR PRESS [V] TO SWAP ARCHIVE REEL</div>
   </div>
 </div>
@@ -791,27 +849,27 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.9.1"></script>
-<script src="js/net.js?v=2.9.1"></script>
-<script src="js/remoteplayer.js?v=2.9.1"></script>
-<script src="audio/sounds.js?v=2.9.1"></script>
-<script src="audio/voice.js?v=2.9.1"></script>
-<script src="js/audio.js?v=2.9.1"></script>
-<script src="js/textures.js?v=2.9.1"></script>
-<script src="js/world.js?v=2.9.1"></script>
-<script src="js/sirenhead.js?v=2.9.1"></script>
-<script src="js/player.js?v=2.9.1"></script>
-<script src="js/moths.js?v=2.9.1"></script>
-<script src="js/deathroom.js?v=2.9.1"></script>
-<script src="js/sneaky.js?v=2.9.1"></script>
-<script src="js/fastone.js?v=2.9.1"></script>
-<script src="js/cutscenes.js?v=2.9.1"></script>
-<script src="js/tvfx.js?v=2.9.1"></script>
-<script src="js/admin.js?v=2.9.1"></script>
-<script src="js/map.js?v=2.9.1"></script>
-<script src="js/hazards.js?v=2.9.1"></script>
-<script src="js/entities_v285.js?v=2.9.1"></script>
-<script src="js/main.js?v=2.9.1"></script>
-<script src="js/touch.js?v=2.9.1"></script>
+<script src="js/settings.js?v=2.9.2"></script>
+<script src="js/net.js?v=2.9.2"></script>
+<script src="js/remoteplayer.js?v=2.9.2"></script>
+<script src="audio/sounds.js?v=2.9.2"></script>
+<script src="audio/voice.js?v=2.9.2"></script>
+<script src="js/audio.js?v=2.9.2"></script>
+<script src="js/textures.js?v=2.9.2"></script>
+<script src="js/world.js?v=2.9.2"></script>
+<script src="js/sirenhead.js?v=2.9.2"></script>
+<script src="js/player.js?v=2.9.2"></script>
+<script src="js/moths.js?v=2.9.2"></script>
+<script src="js/deathroom.js?v=2.9.2"></script>
+<script src="js/sneaky.js?v=2.9.2"></script>
+<script src="js/fastone.js?v=2.9.2"></script>
+<script src="js/cutscenes.js?v=2.9.2"></script>
+<script src="js/tvfx.js?v=2.9.2"></script>
+<script src="js/admin.js?v=2.9.2"></script>
+<script src="js/map.js?v=2.9.2"></script>
+<script src="js/hazards.js?v=2.9.2"></script>
+<script src="js/entities_v285.js?v=2.9.2"></script>
+<script src="js/main.js?v=2.9.2"></script>
+<script src="js/touch.js?v=2.9.2"></script>
 </body>
 </html>

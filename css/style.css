@@ -618,6 +618,74 @@ body.pixelated #game-root canvas { image-rendering: pixelated; }
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.mod-seg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mod-seg button {
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.42);
+  color: var(--ink-dim);
+  font-family: var(--font-title);
+  font-size: 14px;
+  letter-spacing: 1.5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.mod-seg button:hover {
+  border-color: rgba(209, 26, 26, 0.55);
+  color: var(--ink);
+}
+.mod-seg button.active {
+  border-color: var(--red);
+  background: rgba(209, 26, 26, 0.22);
+  color: #fff;
+}
+.mod-custom-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 6px 12px;
+  margin-top: 4px;
+  padding: 9px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.34);
+}
+.mod-custom-list[hidden] {
+  display: none;
+}
+.mod-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+.mod-check input[type="checkbox"] {
+  accent-color: var(--red);
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  cursor: pointer;
+}
+.death-hardcore-note {
+  margin-top: 10px;
+  font-family: var(--font-title);
+  font-size: 14px;
+  letter-spacing: 2.2px;
+  color: #ff6a60;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.9);
+}
+.death-hardcore-note[hidden] {
+  display: none;
+}
+
 .coop-code-actions {
   display: flex;
   align-items: center;
@@ -2868,21 +2936,24 @@ body.berserk-evac #hud::after {
   color: var(--ink);
 }
 #loading-continue {
-  margin-top: 6px;
+  margin-top: 10px;
+  padding: 8px 16px;
+  border: 1px solid rgba(224, 42, 34, 0.48);
+  background: rgba(14, 6, 6, 0.72);
   text-align: center;
   font-family: var(--font-title);
-  font-size: clamp(16px, 2vw, 22px);
+  font-size: clamp(16px, 2.1vw, 22px);
   letter-spacing: 3.5px;
-  color: var(--ink);
-  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98), 0 0 18px rgba(224, 42, 34, 0.45);
-  animation: loadingContinuePulse 1.5s ease-in-out infinite;
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98), 0 0 18px rgba(224, 42, 34, 0.65);
+  animation: loadingContinuePulse 1.4s ease-in-out infinite;
 }
 #loading-continue[hidden] {
   display: none;
 }
 @keyframes loadingContinuePulse {
-  0%, 100% { opacity: 0.48; }
-  50% { opacity: 1; }
+  0%, 100% { opacity: 0.68; border-color: rgba(224, 42, 34, 0.36); }
+  50% { opacity: 1; border-color: rgba(224, 42, 34, 0.92); }
 }
 @media (max-width: 600px) {
   .loading-content {

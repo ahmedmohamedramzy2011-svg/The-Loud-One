@@ -122,6 +122,56 @@
   let currentRunSeed = null;
   let currentEvSeed = null;
   let entitiesV285 = null;
+
+  const MOD_PRESET_DESCS = {
+    standard: 'Classic Hollow Creek rules — 100 HP, normal fog, and standard stamina drain.',
+    hardcore: 'Hardcore Permadeath — any hit or fatal hazard is an instant 1-hit kill, and Retry is disabled.',
+    foggy: 'Foggy Night — thick midnight fog cuts visibility across Hollow Creek and dims moonlight.',
+    stamina: 'Infinite Stamina — endless sprinting and jumping with no exhaustion or panting.',
+  };
+
+  function normalizeModifiers(raw) {
+    const r = (raw && typeof raw === 'object') ? raw : {};
+    const valid = ['standard', 'hardcore', 'foggy', 'stamina', 'custom'];
+    const preset = valid.includes(r.preset) ? r.preset : 'standard';
+    if (preset === 'hardcore') return { preset: 'hardcore', hardcore: true, foggy: false, infStamina: false };
+    if (preset === 'foggy') return { preset: 'foggy', hardcore: false, foggy: true, infStamina: false };
+    if (preset === 'stamina') return { preset: 'stamina', hardcore: false, foggy: false, infStamina: true };
+    if (preset === 'custom') {
+      return {
+        preset: 'custom',
+        hardcore: !!r.hardcore,
+        foggy: !!r.foggy,
+        infStamina: !!r.infStamina,
+      };
+    }
+    return { preset: 'standard', hardcore: false, foggy: false, infStamina: false };
+  }
+
+  function formatModifierLabel(mods) {
+    const m = normalizeModifiers(mods);
+    const active = [];
+    if (m.hardcore) active.push('Hardcore Permadeath');
+    if (m.foggy) active.push('Foggy Night');
+    if (m.infStamina) active.push('Infinite Stamina');
+    return active.length ? active.join(' + ') : 'Standard';
+  }
+
+  function describeModifiers(mods) {
+    const m = normalizeModifiers(mods);
+    if (m.preset !== 'custom') return MOD_PRESET_DESCS[m.preset] || MOD_PRESET_DESCS.standard;
+    const active = [];
+    if (m.hardcore) active.push('Hardcore Permadeath (1-hit kill, no retry)');
+    if (m.foggy) active.push('Foggy Night (heavy mist & dimmer moonlight)');
+    if (m.infStamina) active.push('Infinite Stamina (never tire or pant)');
+    return active.length
+      ? 'Custom Mix: ' + active.join(' · ') + '.'
+      : 'Custom Mix (none selected) — behaves like Standard rules.';
+  }
+
+  let soloModifiers = normalizeModifiers(null);
+  let hostModifiers = normalizeModifiers(null);
+  LO.activeRunMods = normalizeModifiers(null);
   let gateQuietTime = 0;
   let gateRadioActive = false;
   let gateRadioDone = false;
@@ -1401,6 +1451,7 @@
     $('damage').style.opacity = 0;
     $('fade').style.transition = 'none';
     $('fade').style.opacity = 0;
+    syncDeathRetryUI();
     syncDeathReplayButton();
     if (V().deathRoom && deathRoom) {
       $('death').classList.remove('legacy');
@@ -2147,11 +2198,15 @@
   }
 
   function getBaseFogDensity() {
-    return (LO.admin && LO.admin.noFog)
+    const base = (LO.admin && LO.admin.noFog)
       ? 0.0001
       : (LO.admin && LO.admin.fullbright)
         ? 0.0035
         : ({ near: 0.034, medium: 0.022, far: 0.014 }[S.viewDistance] || 0.022);
+    if (LO.activeRunMods && LO.activeRunMods.foggy && !(LO.admin && (LO.admin.noFog || LO.admin.fullbright))) {
+      return Math.max(base, 0.052);
+    }
+    return base;
   }
 
   function applyDisplay() {
@@ -2203,8 +2258,10 @@
       world.moonLight.intensity = 1.65;
     } else {
       const lightBoost = V().darkLight ? 1 : 1.45;
-      world.hemi.intensity = world.baseLight.hemi * lightBoost;
-      world.moonLight.intensity = world.baseLight.moon * lightBoost;
+      const foggyHemiMult = (LO.activeRunMods && LO.activeRunMods.foggy) ? 0.52 : 1;
+      const foggyMoonMult = (LO.activeRunMods && LO.activeRunMods.foggy) ? 0.42 : 1;
+      world.hemi.intensity = world.baseLight.hemi * lightBoost * foggyHemiMult;
+      world.moonLight.intensity = world.baseLight.moon * lightBoost * foggyMoonMult;
     }
     applyDisplay();
   }
@@ -3713,6 +3770,10 @@
     if (hostVerBtn) {
       hostVerBtn.textContent = 'v' + (S.gameVersion || '2.8.4');
     }
+    const soloVerBtn = $('solo-ver-btn');
+    if (soloVerBtn) {
+      soloVerBtn.textContent = 'v' + (S.gameVersion || '2.8.4');
+    }
   }
 
   let mpActiveTab = 'join';
@@ -3818,6 +3879,7 @@
       Net.stopMicMonitor();
       micCalPeakPct = 0;
     }
+    if (id === 'solo-setup') syncCoopVersionBadge();
     show(id);
     if (id === 'coop-join') {
       setMpTab(mpActiveTab);
@@ -3833,6 +3895,7 @@
     hideAllScreens();
     if (menuReturn === 'pause' || coopMenuOpen || state === 'paused') { show('pause'); show('hud'); }
     else if (menuReturn === 'lobby') { show('coop-lobby'); }
+    else if (menuReturn === 'solo-setup') { openPanel('solo-setup', 'title'); return; }
     else if (menuReturn === 'coop-join') { openPanel('coop-join', 'title'); return; }
     else if (state === 'play' || state === 'spectate') { show('hud'); }
     else show('title');
@@ -4909,6 +4972,7 @@
     }
     disposeRemotePlayers();
     restoreLocalVersion();
+    LO.activeRunMods = normalizeModifiers(null);
     document.body.classList.remove('spectating', 'in-coop', 'in-coop-match', 'match-id-copyable');
     updateMatchIdWatermark();
     updateVoiceUI();
@@ -4967,6 +5031,11 @@
     resetNetSyncCache();
     currentRunSeed = seed !== undefined ? seed : null;
     currentEvSeed = evSeed !== undefined ? evSeed : null;
+    if (!Net || !Net.isCoop || !Net.isCoop()) {
+      LO.activeRunMods = normalizeModifiers(soloModifiers);
+    } else if (!LO.activeRunMods) {
+      LO.activeRunMods = normalizeModifiers(Net.hostModifiers);
+    }
     const wantSig = currentQualitySig();
     const canReuseWorld = !!world && !worldDirty &&
       _builtWorldQuality === wantSig &&
@@ -5122,14 +5191,39 @@
     cutscene = LO.Cutscenes.opening(cutCtx);
   }
 
+  function ensureLoadingContinueEl() {
+    let contEl = $('loading-continue');
+    if (!contEl) {
+      const box = document.querySelector('#loading-screen .loading-content');
+      if (box) {
+        contEl = document.createElement('div');
+        contEl.id = 'loading-continue';
+        contEl.style.marginTop = '10px';
+        contEl.style.padding = '8px 16px';
+        contEl.style.border = '1px solid rgba(224, 42, 34, 0.55)';
+        contEl.style.background = 'rgba(14, 6, 6, 0.78)';
+        contEl.style.textAlign = 'center';
+        contEl.style.fontFamily = 'var(--font-title), Anton, sans-serif';
+        contEl.style.fontSize = 'clamp(16px, 2.1vw, 22px)';
+        contEl.style.letterSpacing = '3.5px';
+        contEl.style.color = '#ffffff';
+        contEl.style.textShadow = '0 2px 14px rgba(0, 0, 0, 0.98)';
+        box.appendChild(contEl);
+      }
+    }
+    return contEl;
+  }
+
   function waitForSoloContinue(token, skipIntro) {
     cleanupLoadingContinue();
-    const contEl = $('loading-continue');
+    const promptTxt = LO.isTouch ? 'TAP OR PRESS ANY KEY TO CONTINUE' : 'PRESS ANY KEY TO CONTINUE';
+    const contEl = ensureLoadingContinueEl();
     if (contEl) {
-      contEl.textContent = LO.isTouch ? 'TAP OR PRESS ANY KEY TO CONTINUE' : 'PRESS ANY KEY TO CONTINUE';
+      contEl.textContent = promptTxt;
       contEl.hidden = false;
+      contEl.style.display = 'block';
     }
-    setLoadingProgress(100, 'READY');
+    setLoadingProgress(100, 'READY — ' + promptTxt);
     const isModifierOnly = code =>
       code === 'ShiftLeft' || code === 'ShiftRight' ||
       code === 'ControlLeft' || code === 'ControlRight' ||
@@ -5218,9 +5312,11 @@
     _coopLoadedPeers.clear();
     _waitingCoopLaunch = false;
     _pendingCoopLaunch = false;
+    const runMods = normalizeModifiers((Net && Net.hostModifiers) || hostModifiers);
+    LO.activeRunMods = runMods;
     Net.inGame = true;
     if (Net.setLoadBarrierActive) Net.setLoadBarrierActive(true);
-    if (Net.broadcast) Net.broadcast({ type: 'start_run', seed, evSeed, barrierId });
+    if (Net.broadcast) Net.broadcast({ type: 'start_run', seed, evSeed, barrierId, modifiers: runMods });
     startGame(false, seed, evSeed, barrierId);
     Net.pushRoomHeartbeat && Net.pushRoomHeartbeat();
   }
@@ -6242,6 +6338,16 @@
     updateSpectateLabel();
   }
 
+  function syncDeathRetryUI() {
+    const isHardcore = !!(LO.activeRunMods && LO.activeRunMods.hardcore);
+    const retryBtn = document.querySelector('#death button[data-action="retry"]');
+    if (retryBtn) {
+      retryBtn.style.display = ((Net && Net.isClient()) || isHardcore) ? 'none' : '';
+    }
+    const hcNote = $('death-hardcore-note');
+    if (hcNote) hcNote.hidden = !isHardcore;
+  }
+
   function showTeamWipeDeath() {
     coopTeamWiped = true;
     state = 'dead';
@@ -6261,10 +6367,7 @@
     A.setEnvHum && A.setEnvHum(0);
     A.setStillness(false); document.body.classList.remove('still');
     $('silent-one').style.opacity = 0;
-    const retryBtn = document.querySelector('#death button[data-action="retry"]');
-    if (retryBtn) {
-      retryBtn.style.display = (Net && Net.isClient()) ? 'none' : '';
-    }
+    syncDeathRetryUI();
     syncDeathReplayButton();
     const deathEl = $('death');
     if (!V().deathRoom) {
@@ -6333,8 +6436,7 @@
         showTeamWipeDeath();
         return;
       }
-      const retryBtn = document.querySelector('#death button[data-action="retry"]');
-      if (retryBtn) retryBtn.style.display = '';
+      syncDeathRetryUI();
       state = 'dead';
       syncDeathReplayButton();
       deathShown = false;
@@ -7882,7 +7984,11 @@
       const act = b.dataset.action;
       const inPause = state === 'paused' || coopMenuOpen || !!b.closest('#pause');
       switch (act) {
-        case 'play': startGame(false); break;
+        case 'play': openPanel('solo-setup', 'title'); break;
+        case 'solo-start':
+          LO.activeRunMods = normalizeModifiers(soloModifiers);
+          startGame(false);
+          break;
         case 'multiplayer':
           mpActiveTab = 'join';
           openPanel('coop-join', 'title');
@@ -7912,6 +8018,7 @@
               visibility: mpHostVisibility,
               password: mpHostPassRequired ? rawPass : '',
               roomName: roomNameInp ? roomNameInp.value : '',
+              modifiers: normalizeModifiers(hostModifiers),
             }).catch(() => {});
           }
           break;
@@ -7956,6 +8063,7 @@
         case 'back': closePanel(); break;
         case 'resume': resume(); break;
         case 'retry':
+          if (LO.activeRunMods && LO.activeRunMods.hardcore) break;
           if (Net && Net.isCoop() && Net.isHost()) {
             startCoopRunHost();
           } else {
@@ -9211,6 +9319,7 @@
         seed: currentRunSeed,
         evSeed: currentEvSeed,
         gameTime,
+        modifiers: LO.activeRunMods,
         foundIds: (world && world.evidence) ? world.evidence.filter(e => e.found).map(e => e.id) : [],
         evidenceCount,
         mapTaken: !!(world && world.wallMap && world.wallMap.taken),
@@ -9548,6 +9657,91 @@
         });
       }
 
+      const soloVerBtn = $('solo-ver-btn');
+      if (soloVerBtn) {
+        soloVerBtn.addEventListener('click', () => {
+          A.click && A.click(true);
+          openPanel('versions', 'solo-setup');
+        });
+      }
+
+      const bindModifierControls = (segId, customId, hintId, chkPrefix, getState, setState) => {
+        const segEl = $(segId);
+        const customEl = $(customId);
+        const hintEl = $(hintId);
+        const chkHardcore = $(chkPrefix + 'hardcore');
+        const chkFoggy = $(chkPrefix + 'foggy');
+        const chkStamina = $(chkPrefix + 'stamina');
+
+        const syncUI = () => {
+          const cur = normalizeModifiers(getState());
+          if (segEl) {
+            segEl.querySelectorAll('button[data-preset]').forEach(btn => {
+              btn.classList.toggle('active', btn.dataset.preset === cur.preset);
+            });
+          }
+          if (customEl) customEl.hidden = cur.preset !== 'custom';
+          if (chkHardcore) chkHardcore.checked = !!cur.hardcore;
+          if (chkFoggy) chkFoggy.checked = !!cur.foggy;
+          if (chkStamina) chkStamina.checked = !!cur.infStamina;
+          if (hintEl) hintEl.textContent = describeModifiers(cur);
+        };
+
+        if (segEl) {
+          segEl.querySelectorAll('button[data-preset]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              A.click && A.click(true);
+              const preset = btn.dataset.preset || 'standard';
+              if (preset === 'custom') {
+                const prev = getState();
+                setState(normalizeModifiers({
+                  preset: 'custom',
+                  hardcore: !!(prev && prev.hardcore),
+                  foggy: !!(prev && prev.foggy),
+                  infStamina: !!(prev && prev.infStamina),
+                }));
+              } else {
+                setState(normalizeModifiers({ preset }));
+              }
+              syncUI();
+            });
+          });
+        }
+
+        [chkHardcore, chkFoggy, chkStamina].forEach(chk => {
+          if (!chk) return;
+          chk.addEventListener('change', () => {
+            A.click && A.click(true);
+            setState(normalizeModifiers({
+              preset: 'custom',
+              hardcore: !!(chkHardcore && chkHardcore.checked),
+              foggy: !!(chkFoggy && chkFoggy.checked),
+              infStamina: !!(chkStamina && chkStamina.checked),
+            }));
+            syncUI();
+          });
+        });
+
+        syncUI();
+      };
+
+      bindModifierControls(
+        'solo-mod-seg',
+        'solo-mod-custom',
+        'solo-mod-hint',
+        'solo-mod-chk-',
+        () => soloModifiers,
+        next => { soloModifiers = next; }
+      );
+      bindModifierControls(
+        'coop-host-mod-seg',
+        'coop-host-mod-custom',
+        'coop-host-mod-hint',
+        'coop-host-mod-chk-',
+        () => hostModifiers,
+        next => { hostModifiers = next; }
+      );
+
       if (lobbyVisBtn) {
         lobbyVisBtn.addEventListener('click', () => {
           if (!LO.Net || !LO.Net.isHost || !LO.Net.isHost() || LO.Net.inGame) return;
@@ -9563,8 +9757,9 @@
         if (lobbyRoomMeta) {
           const visLabel = LO.Net.hostVisibility === 'private' ? 'Private' : 'Public';
           const lockLabel = (LO.Net.hostHasPassword || !!LO.Net.hostPassword) ? 'Password Protected' : 'Open';
+          const modLabel = formatModifierLabel(LO.Net.hostModifiers);
           const namePart = LO.Net.hostRoomName ? `${LO.Net.hostRoomName} · ` : '';
-          lobbyRoomMeta.textContent = roomCode ? `${namePart}${visLabel} · ${lockLabel}` : '';
+          lobbyRoomMeta.textContent = roomCode ? `${namePart}${visLabel} · ${lockLabel} · ${modLabel}` : '';
         }
         if (lobbyVisBtn) {
           const canToggleVis = !!(LO.Net.isHost && LO.Net.isHost() && !LO.Net.inGame);
@@ -9640,6 +9835,7 @@
           _waitingCoopLaunch = false;
           _pendingCoopLaunch = false;
           _coopLoadBarrierId = msg.barrierId || 0;
+          LO.activeRunMods = normalizeModifiers(msg.modifiers || (Net && Net.hostModifiers));
           if (Array.isArray(Net.players)) {
             Net.players = Net.players.filter(p => !p.left);
             Net.players.forEach(p => { p.alive = !p.hiddenAdmin; p.hidden = false; p.hideSpotIdx = -1; p.health = 100; });
@@ -9671,6 +9867,7 @@
           if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
           if (cutscene) endCutscene();
           const rs = msg.runState || {};
+          LO.activeRunMods = normalizeModifiers(rs.modifiers || (Net && Net.hostModifiers));
           coopTeamWiped = false;
           LO.Net.inGame = true;
           A.init();

@@ -25,6 +25,24 @@ window.LO = window.LO || {};
   const HOST_WATCHDOG_TIMEOUT_MS = 15000;
   const HOST_LOADING_GRACE_MS = 45000;
 
+  function sanitizeModifiers(raw) {
+    const r = (raw && typeof raw === 'object') ? raw : {};
+    const valid = ['standard', 'hardcore', 'foggy', 'stamina', 'custom'];
+    const preset = valid.includes(r.preset) ? r.preset : 'standard';
+    if (preset === 'hardcore') return { preset: 'hardcore', hardcore: true, foggy: false, infStamina: false };
+    if (preset === 'foggy') return { preset: 'foggy', hardcore: false, foggy: true, infStamina: false };
+    if (preset === 'stamina') return { preset: 'stamina', hardcore: false, foggy: false, infStamina: true };
+    if (preset === 'custom') {
+      return {
+        preset: 'custom',
+        hardcore: !!r.hardcore,
+        foggy: !!r.foggy,
+        infStamina: !!r.infStamina,
+      };
+    }
+    return { preset: 'standard', hardcore: false, foggy: false, infStamina: false };
+  }
+
   function wrapAngle(a) {
     let w = (Number(a) || 0) % (Math.PI * 2);
     if (w > Math.PI) w -= Math.PI * 2;
@@ -303,6 +321,7 @@ window.LO = window.LO || {};
     hostPassword: '',
     hostHasPassword: false,
     hostRoomName: '',
+    hostModifiers: sanitizeModifiers(null),
     hasTurn: false,
     _iceCache: null,
     _connectSeq: 0,
@@ -385,6 +404,7 @@ window.LO = window.LO || {};
 
     sanitizeName,
     sanitizeChat,
+    sanitizeModifiers,
     optimizeOpusSdp,
     buildCompactPlayerPacket,
     expandCompactPlayerPacket,
@@ -480,6 +500,7 @@ window.LO = window.LO || {};
           visibility: this.hostVisibility,
           hasPassword: !!this.hostPassword,
           roomName: this.hostRoomName,
+          modifiers: this.hostModifiers,
         });
         this._emitLobby();
         this.pushRoomHeartbeat();
@@ -498,6 +519,23 @@ window.LO = window.LO || {};
         visibility: this.hostVisibility,
         hasPassword: !!this.hostPassword,
         roomName: this.hostRoomName,
+        modifiers: this.hostModifiers,
+      });
+      this._emitLobby();
+      this.pushRoomHeartbeat();
+    },
+
+    setHostModifiers(mods) {
+      if (this.mode !== 'host') return;
+      this.hostModifiers = sanitizeModifiers(mods);
+      this.broadcast({
+        type: 'lobby_sync',
+        players: this.players.filter(pl => !pl.hiddenAdmin),
+        version: this.hostVersion,
+        visibility: this.hostVisibility,
+        hasPassword: !!this.hostPassword,
+        roomName: this.hostRoomName,
+        modifiers: this.hostModifiers,
       });
       this._emitLobby();
       this.pushRoomHeartbeat();
@@ -513,6 +551,7 @@ window.LO = window.LO || {};
         visibility: this.hostVisibility,
         hasPassword: !!this.hostPassword,
         roomName: this.hostRoomName,
+        modifiers: this.hostModifiers,
       });
       this._emitLobby();
       this.pushRoomHeartbeat();
@@ -1621,6 +1660,7 @@ window.LO = window.LO || {};
       this.hostPassword = String(hostOpts.password || '').slice(0, 32);
       this.hostHasPassword = !!this.hostPassword;
       this.hostRoomName = String(hostOpts.roomName || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 32);
+      this.hostModifiers = sanitizeModifiers(hostOpts.modifiers);
       this.autoKickConfig = readSettingsAutoKickConfig();
       this.clientAutoKickState = null;
       this.chatStrikes.clear();
@@ -1797,6 +1837,7 @@ window.LO = window.LO || {};
             visibility: this.hostVisibility,
             hasPassword: !!this.hostPassword,
             roomName: this.hostRoomName,
+            modifiers: this.hostModifiers,
             players: isAdminHidden ? this.players : this.players.filter(pl => !pl.hiddenAdmin),
             inGame: !!this.inGame,
             adminHidden: isAdminHidden,
@@ -1820,6 +1861,7 @@ window.LO = window.LO || {};
             visibility: this.hostVisibility,
             hasPassword: !!this.hostPassword,
             roomName: this.hostRoomName,
+            modifiers: this.hostModifiers,
           }, peerId);
           this._emitLobby();
           this.pushRoomHeartbeat();
@@ -1859,6 +1901,7 @@ window.LO = window.LO || {};
               visibility: this.hostVisibility,
               hasPassword: !!this.hostPassword,
               roomName: this.hostRoomName,
+              modifiers: this.hostModifiers,
             });
             this._emitLobby();
           }
@@ -1997,6 +2040,7 @@ window.LO = window.LO || {};
                 visibility: this.hostVisibility,
                 hasPassword: !!this.hostPassword,
                 roomName: this.hostRoomName,
+                modifiers: this.hostModifiers,
               });
               this._emitLobby();
             }
@@ -2377,6 +2421,7 @@ window.LO = window.LO || {};
                   this.hostVisibility = msg.visibility === 'private' ? 'private' : 'public';
                   this.hostHasPassword = !!msg.hasPassword;
                   this.hostRoomName = typeof msg.roomName === 'string' ? msg.roomName : '';
+                  this.hostModifiers = sanitizeModifiers(msg.modifiers);
                   this.inGame = !!msg.inGame;
                   this.localHiddenAdmin = !!msg.adminHidden;
                   this.globalMute = !!msg.globalMute;
@@ -2487,6 +2532,7 @@ window.LO = window.LO || {};
                   if (msg.visibility) this.hostVisibility = msg.visibility === 'private' ? 'private' : 'public';
                   if (msg.hasPassword !== undefined) this.hostHasPassword = !!msg.hasPassword;
                   if (typeof msg.roomName === 'string') this.hostRoomName = msg.roomName;
+                  if (msg.modifiers) this.hostModifiers = sanitizeModifiers(msg.modifiers);
                   const prevIds = new Set(this.players.map(p => p.id));
                   this.players = Array.isArray(msg.players) ? msg.players : [];
                   const nextIds = new Set(this.players.map(p => p.id));
@@ -3088,6 +3134,7 @@ window.LO = window.LO || {};
       this.hostPassword = '';
       this.hostHasPassword = false;
       this.hostRoomName = '';
+      this.hostModifiers = sanitizeModifiers(null);
       this.inGame = false;
       this.startedAt = 0;
       this._hostToken = '';
