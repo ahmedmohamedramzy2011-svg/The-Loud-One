@@ -86,7 +86,7 @@
         case 'light': p.toggleFlash(); break;
         case 'camera': p.cameraUp = !p.cameraUp; break;
         case 'shutter': if (p.cameraUp) p.takePhoto(); break;
-        case 'use': p.interact(); break;
+        case 'use': p.touchHoldUse = true; p.interact(); break;
         case 'map': p.toggleMap && p.toggleMap(); break;
         case 'hint': LO.useHint && LO.useHint(); break;
         case 'throw': p.throwRock(); break;
@@ -96,7 +96,13 @@
       e.preventDefault();
       const p = P();
       if (act === 'sprint') { if (p) p.keys.ShiftLeft = false; b.classList.remove('on'); }
+      if (act === 'use' && p) { p.touchHoldUse = false; }
     }, { passive: false });
+    b.addEventListener('touchcancel', () => {
+      const p = P();
+      if (act === 'sprint') { if (p) p.keys.ShiftLeft = false; b.classList.remove('on'); }
+      if (act === 'use' && p) { p.touchHoldUse = false; }
+    });
   });
 
   // ---------- hold anywhere to skip the opening cutscene ----------
@@ -111,13 +117,15 @@
     if (!playing()) {
       // release everything when not playing
       if (crouchOn || p.keys.ShiftLeft) { crouchOn = false; p.keys.KeyC = false; p.keys.ShiftLeft = false; }
+      if (p.touchHoldUse) p.touchHoldUse = false;
       if (stickId !== null) endStick();
     }
+    const downedNear = !!(p.nearestDownedTeammate && p.nearestDownedTeammate());
     $('t-light').classList.toggle('on', p.flashOn);
     $('t-camera').classList.toggle('on', p.cameraUp);
     $('t-crouch').classList.toggle('on', crouchOn);
-    $('t-use').classList.toggle('on', !!p.prompt || !!p.mapOpen);
-    $('t-use').textContent = p.mapOpen ? 'CLOSE' : p.hidden ? 'LEAVE' : (p.nearestWallMap && p.nearestWallMap() ? 'MAP' : 'HIDE');
+    $('t-use').classList.toggle('on', !!p.prompt || !!p.mapOpen || downedNear);
+    $('t-use').textContent = p.mapOpen ? 'CLOSE' : p.hidden ? 'LEAVE' : downedNear ? 'REVIVE' : (p.nearestWallMap && p.nearestWallMap() ? 'MAP' : 'HIDE');
     const tMap = $('t-map');
     if (tMap) {
       const mapAllowed = !LO.ver || LO.ver().townMap;

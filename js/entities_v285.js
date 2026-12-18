@@ -1767,8 +1767,32 @@ window.LO = window.LO || {};
     return disarmed;
   };
 
+  EntitiesV285.prototype.onFlarePulse = function (pos) {
+    if (!pos) return;
+    const h = this.hound;
+    if (h && (h.state === 'stalk' || h.state === 'charge') && h.pos) {
+      const d = Math.hypot(h.pos.x - pos.x, h.pos.z - pos.z);
+      if (d < 46) {
+        h.scentLock = Math.max(0, (h.scentLock || 0) - 0.35);
+        h.patrolTarget = { x: pos.x, z: pos.z };
+      }
+    }
+  };
+
   EntitiesV285.prototype.update = function (dt, player, camera, siren, gameTime, ctx) {
-    if (!player || player.alive === false) return;
+    if (!player || player.alive === false || player.downed) {
+      if (player && player.downed) {
+        LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
+        LO.audio.setMimicPull && LO.audio.setMimicPull(false);
+        if (this.mimic && this.mimic.state !== 'cooldown' && this.mimic.state !== 'idle') {
+          this.mimic.state = 'cooldown';
+          this.mimic.timer = this._nextAmbushTime ? this._nextAmbushTime() : 40;
+          if (this.mimic.group) this.mimic.group.visible = false;
+          this._releaseAmbush && this._releaseAmbush('mimic', false);
+        }
+      }
+      return;
+    }
     const V = LO.ver ? LO.ver() : { v285: true };
     if (!V.v285) return;
     const adm = (LO.isTesting && LO.admin) ? LO.admin : {};
@@ -2140,7 +2164,10 @@ window.LO = window.LO || {};
             LO.audio.setMimicPull && LO.audio.setMimicPull(false);
             LO.audio.mimicScreech && LO.audio.mimicScreech(m.pos);
             LO.audio.mimicNeckSnap && LO.audio.mimicNeckSnap();
-            // Instantaneously switch back to true single-player form as it lunges & kills
+            // Lunge away after ripping free instead of unfair instant-kill unless Hardcore or low HP
+            const pushLen = Math.hypot(pPos.x - m.pos.x, pPos.z - m.pos.z) || 1;
+            const pxDir = (pPos.x - m.pos.x) / pushLen;
+            const pzDir = (pPos.z - m.pos.z) / pushLen;
             this._setMimicDisguise(null);
             m.state = 'cooldown';
             m.timer = this._nextAmbushTime();
@@ -2149,7 +2176,16 @@ window.LO = window.LO || {};
             m.flickerDisrupt = 0;
             m.group.visible = false;
             this._releaseAmbush('mimic', true);
-            player.damage(9999, 'mimic');
+            if (player.vel) {
+              player.vel.x += pxDir * 6.5;
+              player.vel.z += pzDir * 6.5;
+            }
+            if (player.triggerDizzy) player.triggerDizzy(0.85);
+            player.shake = Math.max(player.shake || 0, 1.0);
+            player.damage(48, 'mimic');
+            if (player.health > 0 && !player.downed && this.onHint) {
+              this.onHint('Broke free of The Mimic! Look away before its gaze locks next time.', 4000);
+            }
           } else if (m.windowLeft <= 0) {
             LO.audio.setMimicPull && LO.audio.setMimicPull(false);
             m.state = 'cooldown';

@@ -1090,6 +1090,47 @@
       W.pickups.push({ type: 'battery', mesh: g, pos: g.position, baseY: y, taken: false, _vis: true });
     }
 
+    const _bndBoxGeo = new THREE.BoxGeometry(0.28, 0.09, 0.22);
+    const _bndCrossHGeo = new THREE.BoxGeometry(0.14, 0.015, 0.045);
+    const _bndCrossVGeo = new THREE.BoxGeometry(0.045, 0.015, 0.14);
+    const _bndWhiteMat = mat({ color: 0xebe8df });
+    const _bndRedMat = new THREE.MeshBasicMaterial({ color: 0xd93636 });
+    const _bndGlowTex = glowTex('rgba(235,245,240,0.42)');
+    const _bndGlowMat = new THREE.SpriteMaterial({ map: _bndGlowTex, depthWrite: false, transparent: true });
+    function bandage(x, y, z) {
+      const g = new THREE.Group();
+      g.userData.keepDynamic = true;
+      const pouch = new THREE.Mesh(_bndBoxGeo, _bndWhiteMat);
+      const c1 = new THREE.Mesh(_bndCrossHGeo, _bndRedMat); c1.position.y = 0.048;
+      const c2 = new THREE.Mesh(_bndCrossVGeo, _bndRedMat); c2.position.y = 0.048;
+      g.add(pouch, c1, c2);
+      const glow = new THREE.Sprite(_bndGlowMat);
+      glow.scale.set(0.85, 0.85, 1); g.add(glow);
+      g.position.set(x, y, z); W.root.add(g);
+      W.pickups.push({ type: 'bandage', mesh: g, pos: g.position, baseY: y, taken: false, _vis: true });
+    }
+
+    const _flrStickGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.30, 8);
+    _flrStickGeo.rotateZ(Math.PI * 0.42);
+    const _flrTipGeo = new THREE.CylinderGeometry(0.039, 0.039, 0.06, 8);
+    _flrTipGeo.rotateZ(Math.PI * 0.42);
+    const _flrBodyMat = mat({ color: 0xb92222 });
+    const _flrTipMat = new THREE.MeshBasicMaterial({ color: 0xff8c52 });
+    const _flrGlowTex = glowTex('rgba(255,105,65,0.48)');
+    const _flrGlowMat = new THREE.SpriteMaterial({ map: _flrGlowTex, depthWrite: false, transparent: true });
+    function flare(x, y, z) {
+      const g = new THREE.Group();
+      g.userData.keepDynamic = true;
+      const body = new THREE.Mesh(_flrStickGeo, _flrBodyMat);
+      const tip = new THREE.Mesh(_flrTipGeo, _flrTipMat);
+      tip.position.set(0.11, 0.025, 0);
+      g.add(body, tip);
+      const glow = new THREE.Sprite(_flrGlowMat);
+      glow.scale.set(0.9, 0.9, 1); g.add(glow);
+      g.position.set(x, y, z); W.root.add(g);
+      W.pickups.push({ type: 'flare', mesh: g, pos: g.position, baseY: y, taken: false, _vis: true });
+    }
+
     // remodeled multi-tier pine & gnarled dead tree geometries (shared across park & forest instances)
     function mergeTreeParts(parts) {
       const nonIdx = parts.map(p => {
@@ -1372,6 +1413,7 @@
           addSafeWall(-3.6, hd - t - 0.04, 0, -1, 0.14);
           addSafeWall(3.8, hd - t - 0.04, 0, -1, 0.14);
           if (R() < 0.45) placeBattery(-4.2, -1.6, 0.14);
+          if (R() < 0.48) ctx.placeBandage(-4.6, 3.6, 0.56);
         },
       },
       // 2. One-floor Split Parlor Residence
@@ -1446,6 +1488,8 @@
             addSafeWall(hl - t - 0.04, -4.5, -1, 0, 0.14);
           }
           if (R() < 0.5) placeBattery(-5.0, -3.8, 0.72);
+          if (R() < 0.55) ctx.placeBandage(3.6, 3.4, 0.52);
+          if (R() < 0.42) ctx.placeFlare(-4.6, -5.0, 0.88);
         },
       },
       // 4. One-floor Records & Municipal Office
@@ -1583,6 +1627,8 @@
             addSafeDesk(3.2, -3.6, 0, 1, floor2Y);
           }
           if (R() < 0.5) placeBattery(4.8, 3.4, floor2Y + 0.64);
+          if (R() < 0.48) ctx.placeBandage(2.4, -3.4, floor2Y + 0.45);
+          if (R() < 0.4) ctx.placeFlare(3.6, 3.4, 0.52);
         },
       },
       // 7. Two-floor Municipal Office (East Staircase)
@@ -1715,6 +1761,7 @@
           } else if (R() < 0.55) {
             placeBattery(3.4, -4.6, roofY + 0.45);
           }
+          if (R() < 0.48) ctx.placeFlare(-2.2, -4.6, roofY + 0.82);
         },
       },
       // 10. Rooftop Preset B: 1-Floor Municipal Annex with East Reverse Stairwell -> Rooftop HVAC & Antenna Deck (no 2F)
@@ -1830,6 +1877,8 @@
         ctx.addRoofHVAC(3.4, 3.6);
         placeLocker(5.2, 0.2, -1, 0, roofY);
         placeBattery(4.2, -1.8, roofY + 0.45);
+        ctx.placeBandage(-4.6, 3.8, 0.55);
+        ctx.placeFlare(-1.8, -4.6, floor2Y + 0.55);
         ctx.addRoofDishSpot(0.2, 0.8);
         ctx.addRoofDishSpot(-1.2, 4.4);
         ctx.addRoofDishSpot(0.0, -2.2);
@@ -2226,6 +2275,14 @@
           placeBattery(a, bPos, y) {
             const p = F.point(a, bPos);
             battery(p.x, y, p.z);
+          },
+          placeBandage(a, bPos, y) {
+            const p = F.point(a, bPos);
+            bandage(p.x, y, p.z);
+          },
+          placeFlare(a, bPos, y) {
+            const p = F.point(a, bPos);
+            flare(p.x, y, p.z);
           },
           addSafeWall(a, bPos, da, db, baseY) {
             b.safeWallSpots.push({ p: F.point(a, bPos), yaw: yawFaceDir(da, db), y: baseY });
@@ -3231,7 +3288,7 @@
         }
       }
     }
-    // outdoor batteries
+    // outdoor batteries, bandages, and noise flares
     {
       const freeSpot = (cx, cz, pad) => !W.colliders.some(c =>
         !c.disabled && c.minY < 1.5 && c.maxY > 0.05 &&
@@ -3244,6 +3301,26 @@
           if (freeSpot(bx, bz, 0.5)) {
             battery(bx, 0.4, bz);
             reserveBox(bx - 0.45, bx + 0.45, bz - 0.45, bz + 0.45, 'battery');
+            break;
+          }
+        }
+      });
+      [[-30, -82], [24, -18], [-74, 24], [62, 16], [-14, 92], [86, -54], [-96, -34]].forEach(([x, z]) => {
+        for (const [ox, oz] of bTries) {
+          const bx = x + ox, bz = z + oz;
+          if (freeSpot(bx, bz, 0.5)) {
+            bandage(bx, 0.32, bz);
+            reserveBox(bx - 0.45, bx + 0.45, bz - 0.45, bz + 0.45, 'bandage');
+            break;
+          }
+        }
+      });
+      [[10, -72], [-44, 6], [42, -32], [-66, 62], [32, 86], [-110, 12], [92, 42]].forEach(([x, z]) => {
+        for (const [ox, oz] of bTries) {
+          const bx = x + ox, bz = z + oz;
+          if (freeSpot(bx, bz, 0.5)) {
+            flare(bx, 0.32, bz);
+            reserveBox(bx - 0.45, bx + 0.45, bz - 0.45, bz + 0.45, 'flare');
             break;
           }
         }

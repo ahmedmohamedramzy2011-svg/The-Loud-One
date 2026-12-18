@@ -38,6 +38,40 @@ window.LO = window.LO || {};
     return { sprite: sp, tex, mat };
   }
 
+  function makeDownedSprite() {
+    const c = document.createElement('canvas');
+    c.width = 320;
+    c.height = 72;
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, 320, 72);
+    g.fillStyle = 'rgba(22, 4, 4, 0.88)';
+    g.fillRect(10, 12, 300, 48);
+    g.strokeStyle = '#ff3830';
+    g.lineWidth = 3;
+    g.strokeRect(10, 12, 300, 48);
+    g.fillStyle = '#ff3830';
+    g.fillRect(18, 20, 10, 32);
+    g.fillStyle = '#fff0ec';
+    g.font = 'bold 22px "Courier New", monospace';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('DOWNED · HOLD [E]', 168, 37);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+      opacity: 0.96,
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(1.75, 0.40, 1);
+    sp.renderOrder = 25;
+    return { sprite: sp, tex, mat };
+  }
+
   function RemotePlayer(scene, world, info) {
     this.scene = scene;
     this.world = world;
@@ -67,6 +101,8 @@ window.LO = window.LO || {};
     this.hidden = false;
     this.hideSpotIdx = -1;
     this.alive = true;
+    this.downed = false;
+    this.bleedout = 0;
     this.moving = false;
     this.sprinting = false;
     this.noiseRadius = 0;
@@ -297,8 +333,10 @@ window.LO = window.LO || {};
     this.hidden = !!st.hidden;
     this.hideSpotIdx = st.hideSpotIdx !== undefined ? st.hideSpotIdx : -1;
     if (this.alive !== false) {
-  this.alive = st.alive !== false;
-}
+      this.alive = st.alive !== false;
+    }
+    if (st.downed !== undefined) this.downed = !!st.downed;
+    if (st.bleedout !== undefined) this.bleedout = Math.max(0, Number(st.bleedout) || 0);
     this.moving = !!st.moving;
     this.sprinting = !!st.sprinting;
     this.onZipline = !!st.onZipline;
@@ -337,7 +375,7 @@ window.LO = window.LO || {};
     const visible = this.alive && !this.hidden && !this.firstPersonHidden;
     this.root.visible = visible;
 
-    const lightOn = this.alive && !this.hidden && !this.firstPersonHidden && this.flashOn;
+    const lightOn = this.alive && !this.downed && !this.hidden && !this.firstPersonHidden && this.flashOn;
     this.lightActive = lightOn;
     this.cone.visible = visible && lightOn;
     this.headlampLensMat.color.setHex(lightOn ? 0xfff4cf : 0x2a2a2a);
@@ -349,6 +387,41 @@ window.LO = window.LO || {};
     }
 
     if (!visible) return;
+
+    if (this.downed) {
+      // Collapsed crawl posture
+      this.hip.position.y = 0.25 + (this.moving ? Math.abs(Math.sin(this.walkPhase * 0.6)) * 0.03 : 0);
+      this.torso.rotation.x = 1.15;
+      this.headPivot.rotation.x = -0.35 + this.pitch * 0.25;
+      this.torchGroup.visible = false;
+      this.camGroup.visible = false;
+      this.armL.rotation.x += (0.85 - this.armL.rotation.x) * k;
+      this.armR.rotation.x += (0.85 - this.armR.rotation.x) * k;
+      this.armR.rotation.z += (0 - this.armR.rotation.z) * k;
+      if (this.moving) this.walkPhase += dt * 4.5;
+      this.legs.forEach(L => {
+        L.thigh.rotation.x += (1.12 - L.thigh.rotation.x) * k;
+        L.knee.rotation.x += (0.88 - L.knee.rotation.x) * k;
+      });
+      if (!this.downedSprite) {
+        const ds = makeDownedSprite();
+        this.downedSprite = ds.sprite;
+        this._texs.push(ds.tex);
+        this._mats.push(ds.mat);
+        this.downedSprite.position.set(0, 1.35, 0);
+        this.root.add(this.downedSprite);
+      }
+      if (this.tagSprite) this.tagSprite.visible = false;
+      if (this.downedSprite) {
+        const dist = camPos ? Math.hypot(this.pos.x - camPos.x, this.pos.z - camPos.z) : 0;
+        this.downedSprite.visible = dist < 38;
+        this.downedSprite.material.opacity = Math.max(0.25, Math.min(0.98, (38 - dist) / 10));
+        this.downedSprite.position.y = 1.32 + Math.sin(performance.now() * 0.006) * 0.05;
+      }
+      return;
+    }
+
+    if (this.downedSprite) this.downedSprite.visible = false;
 
     // Crouch posture
     const ck = this.crouch;

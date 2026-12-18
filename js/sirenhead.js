@@ -598,6 +598,7 @@
         if (!adminIgnore && !(LO.admin && LO.admin.god) && !fenceLocked && this.stateTime > 0.6) {
           for (let i = 0; i < players.length; i++) {
             const p = players[i];
+            if (!p || p.alive === false || p.downed || (p.reviveGrace || 0) > 0) continue;
             if (p.hidden || (!this.berserk && (p.noiseRadius || 0) <= 0)) continue;
             if (this.berserk && p.onZipline && (p.pos.y || 0) > 4.0) continue;
             const pd = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z);

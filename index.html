@@ -6,7 +6,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.9.2">
+<link rel="stylesheet" href="css/style.css?v=2.9.3">
 </head>
 <body>
 
@@ -314,7 +314,10 @@
           <tr><td>F</td><td>Flashlight (buzzes)</td></tr>
           <tr><td>Right mouse / Q</td><td>Raise camera</td></tr>
           <tr><td>Left mouse</td><td>Take photo (while camera raised)</td></tr>
-          <tr><td>E</td><td>Hide / take Town Map / leave</td></tr>
+          <tr><td>E</td><td>Hide / take Town Map / Revive teammate (hold) / leave</td></tr>
+          <tr><td>1</td><td>Use Spare Battery (+45% charge)</td></tr>
+          <tr><td>2</td><td>Apply Field Bandage (+40 HP)</td></tr>
+          <tr><td>3</td><td>Throw Noise Flare (lures monsters)</td></tr>
           <tr><td>G</td><td>Throw a rock</td></tr>
           <tr><td>H</td><td>Hint (after 3 minutes without new evidence)</td></tr>
           <tr><td>M / Tab</td><td>Toggle Town Map (once collected)</td></tr>
@@ -542,6 +545,13 @@
 <div id="hud" class="screen">
   <div id="crosshair"></div>
   <div id="prompt"></div>
+  <div id="revive-bar-wrap" hidden><div id="revive-bar-track"><div id="revive-bar-fill"></div></div></div>
+  <div id="downed-banner" role="alert" aria-live="assertive" hidden>
+    <div class="downed-head">DOWNED — CRAWL TO COVER</div>
+    <div class="downed-clock" id="downed-clock">35s</div>
+    <div class="downed-track"><div id="downed-bleed-fill"></div></div>
+    <div class="downed-sub" id="downed-sub">A TEAMMATE MUST HOLD [E] TO REVIVE YOU BEFORE BLEEDOUT</div>
+  </div>
   <div id="hint"></div>
   <div id="scent-lock-warn" role="status" aria-live="polite">
     <div class="scent-title">DO NOT BACKTRACK</div>
@@ -563,8 +573,9 @@
     <div class="evac-sub" id="evac-sub">REACH THE WHITE PATROL CAR AT THE SOUTH GATE</div>
   </div>
   <div id="objective">
-    <div class="obj-title">EVIDENCE</div>
+    <div class="obj-title" id="obj-title">MISSION STEPS</div>
     <div class="obj-count"><span id="ev-count">0</span> / <span id="ev-need">4</span></div>
+    <div class="obj-steps" id="obj-steps"></div>
     <div class="obj-list" id="ev-list"></div>
     <div id="coop-team-hud"></div>
   </div>
@@ -588,22 +599,48 @@
   </div>
   <div id="bars">
     <div class="bar-row">
-      <label>HEALTH</label>
+      <label><svg class="hud-ico" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7V3Z"/></svg><span>HEALTH</span></label>
       <div class="bar health"><div id="health-fill"></div></div>
       <span id="health-num">100</span>
     </div>
     <div class="bar-row">
-      <label>NOISE</label>
+      <label><svg class="hud-ico" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3Zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02ZM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77Z"/></svg><span>NOISE</span></label>
       <div class="bar noise"><div id="noise-fill"></div><div class="bar-mark" style="left:35%"></div></div>
     </div>
     <div class="bar-row">
-      <label>STAMINA</label>
+      <label><svg class="hud-ico" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg><span>STAMINA</span></label>
       <div class="bar stamina"><div id="stamina-fill"></div></div>
     </div>
     <div class="bar-row">
-      <label>BATTERY</label>
+      <label><svg class="hud-ico" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path fill="currentColor" d="M16 7V5h-2V3h-4v2H8v2H6v14h12V7h-2Zm-3 9v2h-2v-2H9l3-5v3h2l-3 5h2Z"/></svg><span>BATTERY</span></label>
       <div class="bar battery"><div id="battery-fill"></div></div>
     </div>
+  </div>
+  <div id="item-bar" aria-label="Survival Items">
+    <button type="button" class="item-slot empty" id="slot-bat" data-item="battery" title="Use Spare Battery [1]">
+      <span class="item-key">1</span>
+      <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M16 7V5h-2V3h-4v2H8v2H6v14h12V7h-2Zm-3 9v2h-2v-2H9l3-5v3h2l-3 5h2Z"/></svg>
+      <span class="item-label">BATTERY</span>
+      <span class="item-count" id="item-count-bat">0/2</span>
+    </button>
+    <button type="button" class="item-slot empty" id="slot-bnd" data-item="bandage" title="Apply Field Bandage [2]">
+      <span class="item-key">2</span>
+      <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M15.8 3.2a4.2 4.2 0 0 1 5 5L8.2 20.8a4.2 4.2 0 0 1-5-5L15.8 3.2Zm-4.9 6.3-1.4 1.4 1.4 1.4-1.4 1.4 1.4 1.4 1.4-1.4 1.4 1.4 1.4-1.4-1.4-1.4 1.4-1.4-1.4-1.4-1.4 1.4-1.4-1.4Z"/></svg>
+      <span class="item-label">BANDAGE</span>
+      <span class="item-count" id="item-count-bnd">0/2</span>
+    </button>
+    <button type="button" class="item-slot empty" id="slot-flr" data-item="flare" title="Throw Noise Flare [3]">
+      <span class="item-key">3</span>
+      <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2c1.5 1.8 2.2 3.3 1.4 4.8-.4.7-1.1 1.1-1.4 1.2-.3-.1-1-.5-1.4-1.2C9.8 5.3 10.5 3.8 12 2ZM9.5 10h5v11h-5V10Zm1.5 2v2h2v-2h-2Z"/></svg>
+      <span class="item-label">FLARE</span>
+      <span class="item-count" id="item-count-flr">0/2</span>
+    </button>
+    <button type="button" class="item-slot empty" id="slot-rck" data-item="rock" title="Throw Rock [G]">
+      <span class="item-key">G</span>
+      <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M7.5 5 3 10.5 5 18l8 2 7.5-4.5L19 7l-6-3-5.5 1Z"/></svg>
+      <span class="item-label">ROCK</span>
+      <span class="item-count" id="item-count-rck">0/3</span>
+    </button>
   </div>
   <div id="minimap-hint"></div>
   <button id="hint-btn" type="button">HINT 3:00</button>
@@ -849,27 +886,27 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.9.2"></script>
-<script src="js/net.js?v=2.9.2"></script>
-<script src="js/remoteplayer.js?v=2.9.2"></script>
-<script src="audio/sounds.js?v=2.9.2"></script>
-<script src="audio/voice.js?v=2.9.2"></script>
-<script src="js/audio.js?v=2.9.2"></script>
-<script src="js/textures.js?v=2.9.2"></script>
-<script src="js/world.js?v=2.9.2"></script>
-<script src="js/sirenhead.js?v=2.9.2"></script>
-<script src="js/player.js?v=2.9.2"></script>
-<script src="js/moths.js?v=2.9.2"></script>
-<script src="js/deathroom.js?v=2.9.2"></script>
-<script src="js/sneaky.js?v=2.9.2"></script>
-<script src="js/fastone.js?v=2.9.2"></script>
-<script src="js/cutscenes.js?v=2.9.2"></script>
-<script src="js/tvfx.js?v=2.9.2"></script>
-<script src="js/admin.js?v=2.9.2"></script>
-<script src="js/map.js?v=2.9.2"></script>
-<script src="js/hazards.js?v=2.9.2"></script>
-<script src="js/entities_v285.js?v=2.9.2"></script>
-<script src="js/main.js?v=2.9.2"></script>
-<script src="js/touch.js?v=2.9.2"></script>
+<script src="js/settings.js?v=2.9.3"></script>
+<script src="js/net.js?v=2.9.3"></script>
+<script src="js/remoteplayer.js?v=2.9.3"></script>
+<script src="audio/sounds.js?v=2.9.3"></script>
+<script src="audio/voice.js?v=2.9.3"></script>
+<script src="js/audio.js?v=2.9.3"></script>
+<script src="js/textures.js?v=2.9.3"></script>
+<script src="js/world.js?v=2.9.3"></script>
+<script src="js/sirenhead.js?v=2.9.3"></script>
+<script src="js/player.js?v=2.9.3"></script>
+<script src="js/moths.js?v=2.9.3"></script>
+<script src="js/deathroom.js?v=2.9.3"></script>
+<script src="js/sneaky.js?v=2.9.3"></script>
+<script src="js/fastone.js?v=2.9.3"></script>
+<script src="js/cutscenes.js?v=2.9.3"></script>
+<script src="js/tvfx.js?v=2.9.3"></script>
+<script src="js/admin.js?v=2.9.3"></script>
+<script src="js/map.js?v=2.9.3"></script>
+<script src="js/hazards.js?v=2.9.3"></script>
+<script src="js/entities_v285.js?v=2.9.3"></script>
+<script src="js/main.js?v=2.9.3"></script>
+<script src="js/touch.js?v=2.9.3"></script>
 </body>
 </html>

@@ -67,7 +67,7 @@
   let _lastSentNetX = 0, _lastSentNetY = 0, _lastSentNetZ = 0;
   let _lastSentNetYaw = 0, _lastSentNetFlags = -1, _lastSentNetInit = false;
   let _lastSentPosAt = 0;
-  let _lastSentMetaHealth = -1, _lastSentMetaHideIdx = -1;
+  let _lastSentMetaHealth = -1, _lastSentMetaHideIdx = -1, _lastSentMetaDowned = null;
   let _startGameTimer = null;
   let _loadToken = 0;
   let _pendingBeginPlay = false;
@@ -732,7 +732,45 @@
       }
     }
   }
+  const STEP_ICO_DONE = '<svg class="obj-step-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2Z"/></svg>';
+  const STEP_ICO_ACT = '<svg class="obj-step-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 15a5 5 0 1 1 5-5 5 5 0 0 1-5 5Zm0-7a2 2 0 1 0 2 2 2 2 0 0 0-2-2Z"/></svg>';
+  const STEP_ICO_PEND = '<svg class="obj-step-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 4a8 8 0 1 0 8 8 8 8 0 0 0-8-8Zm0 14a6 6 0 1 1 6-6 6 6 0 0 1-6 6Z"/></svg>';
+  function updateObjectiveChecklist() {
+    const stepsEl = hudEl('objSteps', () => $('obj-steps'));
+    if (!stepsEl || !world) return;
+    const ext = !!(V().extendedMission);
+    const evDone = evidenceCount >= EVIDENCE_NEEDED;
+    let html = '';
+    const addStep = (cls, label, val) => {
+      const ico = cls === 'done' ? STEP_ICO_DONE : (cls === 'active' || cls === 'urgent') ? STEP_ICO_ACT : STEP_ICO_PEND;
+      html += `<div class="obj-step ${cls}"><span>${label}</span>${val ? `<span class="obj-step-val">${val}</span>` : ''}${ico}</div>`;
+    };
+    if (!ext) {
+      addStep(evDone ? 'done' : 'active', 'Photograph Evidence', `${evidenceCount}/${EVIDENCE_NEEDED}`);
+      addStep(evDone ? 'active' : 'pending', 'Await Rescue Signal', evDone ? 'ACTIVE' : '');
+    } else {
+      const gc = gensCount();
+      const gensDone = gc >= 3;
+      const isUp = mission.phase === 'uploading';
+      const isEvac = mission.phase === 'evacuate';
+      const stalled = isUp && isUploadStalledForDish();
+      addStep(evDone ? 'done' : 'active', 'Photograph Evidence', `${evidenceCount}/${EVIDENCE_NEEDED}`);
+      addStep(gensDone ? 'done' : (evDone || gc > 0 ? 'active' : 'pending'), 'Restore Generators', `${gc}/3`);
+      const upPct = Math.min(100, Math.round((mission.uploadProgress / (mission.uploadDuration || 50)) * 100));
+      const upCls = isEvac ? 'done' : ((isUp || (evDone && gensDone)) ? 'active' : 'pending');
+      const upLabel = stalled ? 'Install Satellite Dish' : 'Cell Tower Uplink';
+      const upVal = isEvac ? 'DONE' : (stalled ? '50%' : (isUp ? `${upPct}%` : ''));
+      addStep(upCls, upLabel, upVal);
+      const evSec = isEvac ? `${Math.max(0, Math.ceil(mission.evacTimer))}s` : '';
+      addStep(isEvac ? 'urgent' : 'pending', 'Evacuate at Patrol Car', evSec);
+    }
+    if (html !== _hc.objStepsHtml) {
+      _hc.objStepsHtml = html;
+      stepsEl.innerHTML = html;
+    }
+  }
   function updateMissionUI() {
+    updateObjectiveChecklist();
     const ext = !!(V().extendedMission && (state === 'play' || state === 'spectate'));
     const up = hudEl('uploadPanel', () => $('upload-panel'));
     const eb = hudEl('evacBanner', () => $('evac-banner'));
@@ -893,6 +931,7 @@
     _lastSentPosAt = 0;
     _lastSentMetaHealth = -1;
     _lastSentMetaHideIdx = -1;
+    _lastSentMetaDowned = null;
   }
 
   function computeLocalTransformSig(st) {
@@ -906,6 +945,7 @@
     if (st.moving) sig |= 32;
     if (st.sprinting) sig |= 64;
     if (st.onZipline) sig |= 128;
+    if (st.downed) sig |= (1 << 28);
     const hideCode = ((typeof st.hideSpotIdx === 'number' ? st.hideSpotIdx : -1) + 2) & 0xff;
     const pitchCode = Math.round((Number(st.pitch) || 0) * 100) & 0xfff;
     return sig | (hideCode << 8) | (pitchCode << 16);
@@ -2627,7 +2667,20 @@
           _invState.fastoneActive = false;
           unlockEntityDossier('fastone');
           dieBy('fastone');
-        } else if (Net && Net.isHost()) Net.sendTo(target.id, { type: 'player_kill', cause: 'fastone' });
+        } else if (Net && Net.isHost()) {
+          const canDownRemote = !!(Net.isCoop() && !(LO.activeRunMods && LO.activeRunMods.hardcore) && Net.getStandingConnectedPlayers && Net.getStandingConnectedPlayers().filter(p => p.id !== target.id).length > 0);
+          const rpMeta = Net.getPlayer(target.id);
+          if (canDownRemote && rpMeta && !rpMeta.downed) {
+            rpMeta.downed = true;
+            rpMeta.bleedout = 35;
+            rpMeta.health = 0;
+            Net.sendTo(target.id, { type: 'player_kill', cause: 'fastone', down: true });
+            Net.broadcast({ type: 'player_downed', id: target.id, cause: 'fastone', bleedout: 35 }, target.id);
+            checkMatchOver();
+          } else {
+            Net.sendTo(target.id, { type: 'player_kill', cause: 'fastone' });
+          }
+        }
       };
       hazards = LO.Hazards ? new LO.Hazards(scene, world, seed) : null;
       _builtWorldQuality = useUltra ? ultraQualitySig() : currentQualitySig();
@@ -2868,6 +2921,44 @@
       if (Net && Net.isClient()) Net.sendToHost({ type: 'map_found' });
       else if (Net && Net.isHost()) Net.broadcast({ type: 'map_sync', finderName: Net.localName });
     };
+    player.getRemotePlayers = () => remotePlayers;
+    player.onHeal = () => {
+      if (Net && Net.isCoop && Net.isCoop()) syncLocalPlayerNetState();
+    };
+    player.onFlareThrow = (pos, vel) => {
+      const pkt = { type: 'flare_throw', x: pos.x, y: pos.y, z: pos.z, vx: vel.x, vy: vel.y, vz: vel.z, fromId: Net ? Net.localId : 'host' };
+      if (Net && Net.isClient()) Net.sendToHost(pkt);
+      else if (Net && Net.isHost()) Net.broadcast(pkt);
+    };
+    player.onFlarePulse = pos => {
+      if (state !== 'play') return;
+      if (entitiesV285 && entitiesV285.onFlarePulse && V().v285) entitiesV285.onFlarePulse(pos);
+      if (!Net || !Net.isClient()) siren.hearNoise(pos, 52);
+      else Net.sendToHost({ type: 'noise_evt', x: pos.x, y: pos.y || 0, z: pos.z, radius: 52, kind: 'flare' });
+    };
+    player.onReviveTeammate = rp => {
+      if (!rp || !Net || !Net.isCoop()) return;
+      A.reviveSuccess && A.reviveSuccess();
+      if (Net.isClient()) {
+        Net.sendToHost({ type: 'revive_teammate', targetId: rp.id });
+      } else if (Net.isHost()) {
+        const mate = Net.getPlayer(rp.id);
+        if (mate && mate.alive !== false && mate.downed) {
+          mate.downed = false;
+          mate.bleedout = 0;
+          mate.health = 35;
+          rp.downed = false;
+          rp.bleedout = 0;
+          rp.health = 35;
+          Net.broadcast({ type: 'player_revived', id: rp.id, health: 35, reviverId: 'host', reviverName: Net.localName });
+          updateCoopTeamHUD();
+        }
+      }
+      showHint(`Revived ${rp.name || 'teammate'}!`, 2600);
+    };
+    player.onBleedout = cause => {
+      finalizeDeath(cause || 'siren', cause === 'siren');
+    };
     player.onRockThrow = (pos, vel) => {
       const pkt = { type: 'rock_throw', x: pos.x, y: pos.y, z: pos.z, vx: vel.x, vy: vel.y, vz: vel.z, fromId: Net ? Net.localId : 'host' };
       if (Net && Net.isClient()) Net.sendToHost(pkt);
@@ -2889,16 +2980,19 @@
         const hIdx = player.hidden && player.hidden.idx !== undefined ? player.hidden.idx : -1;
         _lastSentMetaHealth = hp;
         _lastSentMetaHideIdx = hIdx;
+        _lastSentMetaDowned = !!player.downed;
         const meta = {
           type: 'p_meta',
           id: Net.localId,
           health: hp,
           hideSpotIdx: hIdx,
           hidden: !!(player.hidden || player.hideAnim),
+          downed: !!player.downed,
+          bleedout: player.downed ? Math.max(0, Math.ceil(player.bleedout || 0)) : 0,
         };
         if (Net.isHost && Net.isHost()) {
           const hm = Net.getPlayer && Net.getPlayer('host');
-          if (hm) hm.health = hp;
+          if (hm) { hm.health = hp; hm.downed = !!player.downed; hm.bleedout = meta.bleedout; }
           if (Net.broadcast) Net.broadcast(meta);
         } else if (Net.sendToHost) {
           Net.sendToHost(meta);
@@ -2951,10 +3045,20 @@
           onCaught();
         } else {
           const rpMeta = Net.getPlayer(caughtPlayer.id);
-          if (rpMeta) rpMeta.alive = false;
-          Net.sendTo(caughtPlayer.id, { type: 'player_caught' });
-          Net.broadcast({ type: 'player_dead', id: caughtPlayer.id, cause: 'siren' }, caughtPlayer.id);
-          checkMatchOver();
+          const canDownRemote = !!(Net.isCoop() && !(LO.activeRunMods && LO.activeRunMods.hardcore) && Net.getStandingConnectedPlayers && Net.getStandingConnectedPlayers().filter(p => p.id !== caughtPlayer.id).length > 0);
+          if (canDownRemote && rpMeta && !rpMeta.downed) {
+            rpMeta.downed = true;
+            rpMeta.bleedout = 35;
+            rpMeta.health = 0;
+            Net.sendTo(caughtPlayer.id, { type: 'player_caught', down: true });
+            Net.broadcast({ type: 'player_downed', id: caughtPlayer.id, cause: 'siren', bleedout: 35 }, caughtPlayer.id);
+            checkMatchOver();
+          } else {
+            if (rpMeta) { rpMeta.alive = false; rpMeta.downed = false; rpMeta.bleedout = 0; }
+            Net.sendTo(caughtPlayer.id, { type: 'player_caught' });
+            Net.broadcast({ type: 'player_dead', id: caughtPlayer.id, cause: 'siren' }, caughtPlayer.id);
+            checkMatchOver();
+          }
         }
         return;
       }
@@ -4339,7 +4443,7 @@
       for (let i = 0; i < world.pickups.length; i++) {
         const p = world.pickups[i];
         if (!p) continue;
-        const taken = !!p.taken || (p.type === 'rock' && !showRocks);
+        const taken = !!p.taken || (p.type === 'rock' && !showRocks) || (p.type === 'bandage' && !V().health);
         if (p.mesh) p.mesh.visible = !taken;
       }
     }
@@ -5066,7 +5170,7 @@
     document.body.classList.remove('spectating');
     const sb = $('spectate-bar'); if (sb) sb.classList.remove('show');
     if (Net && Net.isCoop()) {
-      Net.players.forEach(p => { p.alive = !p.hiddenAdmin; p.hidden = false; p.hideSpotIdx = -1; p.health = 100; });
+      Net.players.forEach(p => { p.alive = !p.hiddenAdmin; p.downed = false; p.bleedout = 0; p.hidden = false; p.hideSpotIdx = -1; p.health = 100; });
       syncRemotePlayersRoster();
     }
     if (titleSpot) titleSpot.intensity = 0; siren.root.visible = true; $('title-fade').style.opacity = 0;
@@ -5078,7 +5182,7 @@
     if (parkedCar) parkedCar.visible = false;
     const showRocks = V().rocks;
     world.pickups.forEach(p => {
-      p.taken = (p.type === 'rock' && !showRocks);
+      p.taken = (p.type === 'rock' && !showRocks) || (p.type === 'bandage' && !V().health);
       p.mesh.visible = !p.taken;
     });
     evidenceCount = 0; endingQueued = false;
@@ -5738,13 +5842,19 @@
   function updateEvidenceUI() {
     $('ev-count').textContent = evidenceCount;
     $('ev-need').textContent = EVIDENCE_NEEDED;
+    updateObjectiveChecklist();
     const list = $('ev-list');
-    list.innerHTML = '';
-    world.evidence.filter(e => e.found).forEach(e => {
-      const d = document.createElement('div'); d.className = 'got'; d.textContent = e.name; list.appendChild(d);
-    });
+    let html = '';
+    const found = world.evidence.filter(e => e.found);
+    for (let i = 0; i < found.length; i++) {
+      html += `<div class="got">${escHtml(found[i].name)}</div>`;
+    }
     const left = Math.max(0, EVIDENCE_NEEDED - evidenceCount);
-    if (left) { const d = document.createElement('div'); d.textContent = `${left} more needed`; list.appendChild(d); }
+    if (left) html += `<div>${left} more needed</div>`;
+    if (html !== _hc.evListHtml) {
+      _hc.evListHtml = html;
+      list.innerHTML = html;
+    }
   }
 
   function queueEnding() {
@@ -5933,10 +6043,10 @@
     if (state === 'ending' || state === 'credits' || state === 'dead' || state === 'replay' || state === 'title' || state === 'gate') {
       return false;
     }
-    const livingConnectedPlayers = Net.getLivingConnectedPlayers
-      ? Net.getLivingConnectedPlayers()
-      : Net.players.filter(p => p && !p.left && !p.hiddenAdmin && p.alive !== false && (p.id === Net.localId || (Net.conns && Net.conns.has(p.id))));
-    if (livingConnectedPlayers.length === 0) {
+    const standingConnectedPlayers = Net.getStandingConnectedPlayers
+      ? Net.getStandingConnectedPlayers()
+      : Net.players.filter(p => p && !p.left && !p.hiddenAdmin && p.alive !== false && !p.downed && (p.id === Net.localId || (Net.conns && Net.conns.has(p.id))));
+    if (standingConnectedPlayers.length === 0) {
       coopTeamWiped = true;
       if (Net.broadcast) Net.broadcast({ type: 'team_wipe' });
       if (state === 'spectate' || state === 'paused' || coopMenuOpen) {
@@ -5953,9 +6063,9 @@
 
   function markLocalDeadInCoop(cause) {
     if (!Net || !Net.isCoop()) return;
-    if (player) player.hasDish = false;
+    if (player) { player.hasDish = false; player.downed = false; player.bleedout = 0; }
     const me = Net.getPlayer(Net.localId);
-    if (me) me.alive = false;
+    if (me) { me.alive = false; me.downed = false; me.bleedout = 0; }
     if (Net.isClient()) Net.sendToHost({ type: 'player_dead', cause });
     else if (Net.isHost()) {
       recoverDishIfCarrierLost('host');
@@ -6128,7 +6238,110 @@
     _classicJumpscare = null;
   }
 
-  function dieBy(cause) {
+  function canGoDowned(cause) {
+    if (!Net || !Net.isCoop || !Net.isCoop()) return false;
+    if (LO.activeRunMods && LO.activeRunMods.hardcore) return false;
+    if (cause === 'admin') return false;
+    const standingOther = Net.getStandingConnectedPlayers
+      ? Net.getStandingConnectedPlayers().filter(p => p.id !== Net.localId)
+      : [];
+    return standingOther.length > 0;
+  }
+
+  function enterDownedState(cause) {
+    if (!player || player.downed || player.alive === false) return;
+    if (player.hidden || player.hideAnim) player.ejectFromHide && player.ejectFromHide();
+    player.onLadder = null;
+    player.onZipline = null;
+    player.downed = true;
+    player.bleedout = 35;
+    player.downedCause = cause || 'siren';
+    player.health = 0;
+    player.flashOn = false;
+    if (player.flash) player.flash.intensity = 0;
+    player.cameraUp = false;
+    player.mapOpen = false;
+    player.rootPinTimer = 0;
+    player.reviveProgress = 0;
+    show('map-overlay', false);
+    document.body.classList.remove('map-open');
+    A.setFlashlightBuzz && A.setFlashlightBuzz(false);
+    A.setTenant && A.setTenant(0);
+    A.hurt && A.hurt(true);
+    const d = $('damage');
+    if (d) {
+      d.style.transition = 'none'; d.style.opacity = 0.95;
+      setTimeout(() => { d.style.transition = 'opacity 0.9s'; d.style.opacity = 0; }, 90);
+    }
+    const me = Net.getPlayer ? Net.getPlayer(Net.localId) : null;
+    if (me) { me.downed = true; me.bleedout = 35; me.health = 0; }
+    if (Net.isClient && Net.isClient()) {
+      Net.sendToHost({ type: 'player_downed', cause: player.downedCause, bleedout: 35 });
+    } else if (Net.isHost && Net.isHost()) {
+      Net.broadcast({ type: 'player_downed', id: 'host', cause: player.downedCause, bleedout: 35 });
+      checkMatchOver();
+    }
+    updateCoopTeamHUD();
+    showHint('DOWNED! Crawl to cover — a teammate must hold [E] to revive you (35s).', 4200);
+  }
+
+  function finalizeDeath(cause, isSirenCatch) {
+    if (isSirenCatch) {
+      unlockEntityDossier('siren');
+      clearGlitch();
+      clearBerserkChroma();
+      clearFlashStrobe();
+      clearFallFx();
+      setAdminBlind(false);
+      if (sneaky && sneaky.attacking) sneaky.vanish(player, false);
+      if (fastone && (!Net || !Net.isCoop())) fastone.reset();
+      if (state === 'play' && !siren.catchDisabled && (!Net || !Net.isCoop())) A.silenceWorld(true);
+      if (state !== 'play' || siren.catchDisabled) return;
+      recordReplayFrame(true);
+      saveReplayToStorage('siren');
+      dieCause = 'siren';
+      state = 'dying';
+      coopMenuOpen = false;
+      closeChat(false);
+      dieT = 0;
+      player.alive = false;
+      player.downed = false;
+      player.bleedout = 0;
+      player.onZipline = null;
+      player.evacAdrenaline = false;
+      player.evacSpeedBoost = false;
+      player.adrenaline = 0;
+      player.maxStamina = 100;
+      if (player.stamina > 100) player.stamina = 100;
+      player.enabled = false;
+      player.flashOn = false;
+      player.mapOpen = false;
+      player.reviveProgress = 0;
+      if ($('downed-banner')) $('downed-banner').hidden = true;
+      if ($('revive-bar-wrap')) $('revive-bar-wrap').hidden = true;
+      show('map-overlay', false);
+      document.body.classList.remove('map-open');
+      markLocalDeadInCoop('siren');
+      A.stopVoices();
+      A.setBreathing && A.setBreathing(0);
+      A.setTrailhoundSniff && A.setTrailhoundSniff(false);
+      A.setMimicPull && A.setMimicPull(false);
+      resetStormState();
+      if (document.pointerLockElement) document.exitPointerLock();
+      if (!Net || !Net.isCoop()) {
+        siren.scripted = true;
+        siren.forceLean = 0.95;
+        siren.glowOverride = 1;
+        siren.speedNow = 0;
+        siren.yaw = Math.atan2(player.pos.x - siren.pos.x, player.pos.z - siren.pos.z);
+        startClassicJumpscare('siren');
+      }
+      startDeathSound();
+      A.playJumpscareSting && A.playJumpscareSting('siren');
+      A.playMusic(null, 0.5);
+      return;
+    }
+
     if (cause === 'tenant') _invState.tenantThreat = false;
     if (cause === 'silent') _invState.silentWarned = false;
     if (cause === 'fastone') _invState.fastoneActive = false;
@@ -6153,6 +6366,8 @@
     closeChat(false);
     dieT = 0;
     player.alive = false;
+    player.downed = false;
+    player.bleedout = 0;
     player.onZipline = null;
     player.evacAdrenaline = false;
     player.evacSpeedBoost = false;
@@ -6162,6 +6377,9 @@
     player.enabled = false;
     player.flashOn = false;
     player.mapOpen = false;
+    player.reviveProgress = 0;
+    if ($('downed-banner')) $('downed-banner').hidden = true;
+    if ($('revive-bar-wrap')) $('revive-bar-wrap').hidden = true;
     show('map-overlay', false);
     document.body.classList.remove('map-open');
     markLocalDeadInCoop(cause);
@@ -6181,54 +6399,20 @@
     }
     A.setMothFlutter(0);
   }
-  function onCaught() {
-    unlockEntityDossier('siren');
-    clearGlitch();
-    clearBerserkChroma();
-    clearFlashStrobe();
-    clearFallFx();
-    setAdminBlind(false);
-    if (sneaky && sneaky.attacking) sneaky.vanish(player, false);
-    if (fastone && (!Net || !Net.isCoop())) fastone.reset();
-    if (state === 'play' && !siren.catchDisabled && (!Net || !Net.isCoop())) A.silenceWorld(true);
-    if (state !== 'play' || siren.catchDisabled) return;
-    recordReplayFrame(true);
-    saveReplayToStorage('siren');
-    dieCause = 'siren';
-    state = 'dying';
-    coopMenuOpen = false;
-    closeChat(false);
-    dieT = 0;
-    player.alive = false;
-    player.onZipline = null;
-    player.evacAdrenaline = false;
-    player.evacSpeedBoost = false;
-    player.adrenaline = 0;
-    player.maxStamina = 100;
-    if (player.stamina > 100) player.stamina = 100;
-    player.enabled = false;
-    player.flashOn = false;
-    player.mapOpen = false;
-    show('map-overlay', false);
-    document.body.classList.remove('map-open');
-    markLocalDeadInCoop('siren');
-    A.stopVoices();
-    A.setBreathing && A.setBreathing(0);
-    A.setTrailhoundSniff && A.setTrailhoundSniff(false);
-    A.setMimicPull && A.setMimicPull(false);
-    resetStormState();
-    if (document.pointerLockElement) document.exitPointerLock();
-    if (!Net || !Net.isCoop()) {
-      siren.scripted = true;
-      siren.forceLean = 0.95;
-      siren.glowOverride = 1;
-      siren.speedNow = 0;
-      siren.yaw = Math.atan2(player.pos.x - siren.pos.x, player.pos.z - siren.pos.z);
-      startClassicJumpscare('siren');
+
+  function dieBy(cause) {
+    if (state === 'play' && canGoDowned(cause) && player && !player.downed) {
+      enterDownedState(cause);
+      return;
     }
-    startDeathSound();
-    A.playJumpscareSting && A.playJumpscareSting('siren');
-    A.playMusic(null, 0.5);
+    finalizeDeath(cause, false);
+  }
+  function onCaught() {
+    if (state === 'play' && !siren.catchDisabled && canGoDowned('siren') && player && !player.downed) {
+      enterDownedState('siren');
+      return;
+    }
+    finalizeDeath('siren', true);
   }
   const _dieMat = new THREE.Matrix4(), _dieQuat = new THREE.Quaternion(), _dieUp = new THREE.Vector3(0, 1, 0);
   function updateDying(dt) {
@@ -6320,10 +6504,12 @@
   function cycleSpectate(dir) {
     if (state !== 'spectate' || !Net) return;
     spectateFreePos = null;
-    // Only living, connected teammates can be spectated.
-    const alive = Net.getLivingConnectedPlayers
+    // Prefer standing teammates, falling back to any living teammate.
+    const livingAll = Net.getLivingConnectedPlayers
       ? Net.getLivingConnectedPlayers().filter(p => p.id !== Net.localId)
       : Net.players.filter(p => p.alive !== false && !p.left && !p.hiddenAdmin && p.id !== Net.localId);
+    const standing = livingAll.filter(p => !p.downed);
+    const alive = standing.length ? standing : livingAll;
     if (!alive.length) {
       if (Net.isHost && Net.isHost()) checkMatchOver();
       return;
@@ -6358,6 +6544,8 @@
     spectateFreePos = null;
     document.body.classList.remove('spectating');
     const sb = $('spectate-bar'); if (sb) sb.classList.remove('show');
+    if ($('downed-banner')) $('downed-banner').hidden = true;
+    if ($('revive-bar-wrap')) $('revive-bar-wrap').hidden = true;
     A.silenceWorld(true);
     A.setSilentOne(0); A.setExposure(0); A.setMothFlutter(0); A.setTenant(0);
     A.setBreathing && A.setBreathing(0);
@@ -6710,7 +6898,11 @@
     subMode: '', fallOp: '', fallScale: '', fallDisp: 'none',
     hideView: null, hideRestless: null, hideText: '', tenantOp: '', tenantTf: '', tenantRed: '',
     expoOp: '', expoS: '', expoB: '', expoTwitch: null,
-    soOp: '', soAttack: null, soK: '', soText: ''
+    soOp: '', soAttack: null, soK: '', soText: '',
+    objStepsHtml: '', evListHtml: '',
+    batCnt: -1, bndCnt: -1, flrCnt: -1, rckCnt: -1, batUrg: null, bndUrg: null,
+    downVis: null, downClock: '', downW: '',
+    revVis: null, revW: ''
   };
   let _mapDrawAccum = 0;
   const _flPos = new THREE.Vector3(), _flDir = new THREE.Vector3(), _flCamDir = new THREE.Vector3();
@@ -6980,7 +7172,13 @@
     for (const k in _mc) _mc[k] = undefined;
     _hc.noiseW = _hc.markLeft = _hc.stamW = _hc.batW = _hc.crossDisp = _hc.hpW = _hc.hpNum = _hc.vfInfo = _hc.vfFilm = _hc.vfOp = _hc.subMode = _hc.fallOp = _hc.fallScale = '';
     _hc.hideText = _hc.tenantOp = _hc.tenantTf = _hc.tenantRed = _hc.expoOp = _hc.expoS = _hc.expoB = _hc.soOp = _hc.soK = _hc.soText = '';
+    _hc.objStepsHtml = _hc.evListHtml = '';
+    _hc.batCnt = _hc.bndCnt = _hc.flrCnt = _hc.rckCnt = -1;
+    _hc.batUrg = _hc.bndUrg = _hc.downVis = _hc.revVis = null;
+    _hc.downClock = _hc.downW = _hc.revW = '';
     _hc.fallDisp = 'none';
+    const db = $('downed-banner'); if (db) db.hidden = true;
+    const rb = $('revive-bar-wrap'); if (rb) rb.hidden = true;
     _mapDrawAccum = 0;
     lastStatus = ''; lastHideType = '';
     resetFlareState();
@@ -7355,6 +7553,67 @@
       if (fOp !== _hc.fallOp) { _hc.fallOp = fOp; fallEl.style.opacity = fOp; }
       if (fOp !== '0' && fSc !== _hc.fallScale) { _hc.fallScale = fSc; fallEl.style.transform = fSc; }
     }
+
+    // Survival item bar counts & highlights
+    const caps = LO.ITEM_CAPS || { batteries: 2, bandages: 2, flares: 2, rocks: 3 };
+    const batN = player.batteries || 0;
+    const bndN = player.bandages || 0;
+    const flrN = player.flares || 0;
+    const rckN = player.rocks || 0;
+    const batUrg = batN > 0 && player.battery < 35;
+    const bndUrg = bndN > 0 && player.health < 60 && !player.downed;
+    if (batN !== _hc.batCnt || batUrg !== _hc.batUrg) {
+      _hc.batCnt = batN; _hc.batUrg = batUrg;
+      const sl = hudEl('slotBat', () => $('slot-bat'));
+      const ct = hudEl('cntBat', () => $('item-count-bat'));
+      if (ct) ct.textContent = `${batN}/${caps.batteries}`;
+      if (sl) { sl.classList.toggle('empty', batN <= 0); sl.classList.toggle('urgent', batUrg); }
+    }
+    if (bndN !== _hc.bndCnt || bndUrg !== _hc.bndUrg) {
+      _hc.bndCnt = bndN; _hc.bndUrg = bndUrg;
+      const sl = hudEl('slotBnd', () => $('slot-bnd'));
+      const ct = hudEl('cntBnd', () => $('item-count-bnd'));
+      if (ct) ct.textContent = `${bndN}/${caps.bandages}`;
+      if (sl) { sl.classList.toggle('empty', bndN <= 0); sl.classList.toggle('urgent', bndUrg); }
+    }
+    if (flrN !== _hc.flrCnt) {
+      _hc.flrCnt = flrN;
+      const sl = hudEl('slotFlr', () => $('slot-flr'));
+      const ct = hudEl('cntFlr', () => $('item-count-flr'));
+      if (ct) ct.textContent = `${flrN}/${caps.flares}`;
+      if (sl) sl.classList.toggle('empty', flrN <= 0);
+    }
+    if (rckN !== _hc.rckCnt) {
+      _hc.rckCnt = rckN;
+      const sl = hudEl('slotRck', () => $('slot-rck'));
+      const ct = hudEl('cntRck', () => $('item-count-rck'));
+      if (ct) ct.textContent = `${rckN}/${caps.rocks}`;
+      if (sl) sl.classList.toggle('empty', rckN <= 0);
+    }
+
+    // Co-op Downed banner & bleedout bar
+    const downVis = !!player.downed;
+    const db = hudEl('downedBanner', () => $('downed-banner'));
+    if (db) {
+      if (downVis !== _hc.downVis) { _hc.downVis = downVis; db.hidden = !downVis; }
+      if (downVis) {
+        const bSec = Math.max(0, Math.ceil(player.bleedout || 0)) + 's';
+        const bW = Math.max(0, Math.min(100, ((player.bleedout || 0) / 35) * 100)).toFixed(1) + '%';
+        if (bSec !== _hc.downClock) { _hc.downClock = bSec; const dc = hudEl('downedClock', () => $('downed-clock')); if (dc) dc.textContent = bSec; }
+        if (bW !== _hc.downW) { _hc.downW = bW; const df = hudEl('downedFill', () => $('downed-bleed-fill')); if (df) df.style.width = bW; }
+      }
+    }
+
+    // Teammate hold-E revive progress bar
+    const revVis = !player.downed && (player.reviveProgress || 0) > 0;
+    const rb = hudEl('reviveWrap', () => $('revive-bar-wrap'));
+    if (rb) {
+      if (revVis !== _hc.revVis) { _hc.revVis = revVis; rb.hidden = !revVis; }
+      if (revVis) {
+        const rW = Math.max(0, Math.min(100, (player.reviveProgress || 0) * 100)).toFixed(1) + '%';
+        if (rW !== _hc.revW) { _hc.revW = rW; const rf = hudEl('reviveFill', () => $('revive-bar-fill')); if (rf) rf.style.width = rW; }
+      }
+    }
   }
 
   let _photoCapCanvas = null, _photoCapCtx = null, _photoBlobUrl = '';
@@ -7424,7 +7683,10 @@
       flashOn: !!player.flashOn, cameraUp: !!player.cameraUp,
       hidden: !!(player.hidden || player.hideAnim),
       hideSpotIdx: player.hidden && player.hidden.idx !== undefined ? player.hidden.idx : -1,
-      alive: player.alive !== false, moving: !!player.moving,
+      alive: player.alive !== false,
+      downed: !!player.downed,
+      bleedout: player.downed ? Math.max(0, Math.ceil(player.bleedout || 0)) : 0,
+      moving: !!player.moving,
       sprinting: !!player.sprinting, onZipline: !!player.onZipline, noiseRadius: player.noiseRadius || 0,
       health: player.health !== undefined ? player.health : 100,
     };
@@ -7440,6 +7702,8 @@
       const hm = Net.getPlayer('host');
       if (hm) {
         hm.alive = player.alive !== false;
+        hm.downed = !!lp.downed;
+        hm.bleedout = lp.downed ? Math.max(0, Math.ceil(lp.bleedout || 0)) : 0;
         hm.hidden = !!lp.hidden;
         hm.hideSpotIdx = lp.hideSpotIdx !== undefined ? lp.hideSpotIdx : -1;
         hm.health = lp.health;
@@ -7454,10 +7718,20 @@
     }
     const hp = typeof lp.health === 'number' ? Math.round(lp.health) : 100;
     const hIdx = lp.hideSpotIdx !== undefined ? lp.hideSpotIdx : -1;
-    if (hp !== _lastSentMetaHealth || hIdx !== _lastSentMetaHideIdx) {
+    const dn = !!lp.downed;
+    if (hp !== _lastSentMetaHealth || hIdx !== _lastSentMetaHideIdx || dn !== _lastSentMetaDowned) {
       _lastSentMetaHealth = hp;
       _lastSentMetaHideIdx = hIdx;
-      const meta = { type: 'p_meta', id: Net.localId, health: hp, hideSpotIdx: hIdx, hidden: !!lp.hidden };
+      _lastSentMetaDowned = dn;
+      const meta = {
+        type: 'p_meta',
+        id: Net.localId,
+        health: hp,
+        hideSpotIdx: hIdx,
+        hidden: !!lp.hidden,
+        downed: dn,
+        bleedout: dn ? Math.max(0, Math.ceil(lp.bleedout || 0)) : 0,
+      };
       if (isHost && Net.broadcast) Net.broadcast(meta);
       else if (!isHost && Net.sendToHost) Net.sendToHost(meta);
     }
@@ -7476,6 +7750,8 @@
             id: 'host',
             hp: Math.max(0, Math.min(100, Math.round(player.health !== undefined ? player.health : 100))),
             a: player.alive !== false ? 1 : 0,
+            dn: player.downed ? 1 : 0,
+            bl: player.downed ? Math.max(0, Math.ceil(player.bleedout || 0)) : 0,
             h: (player.hidden || player.hideAnim) ? 1 : 0,
             hs: (player.hidden && player.hidden.idx !== undefined) ? player.hidden.idx : -1,
             x: Math.round((player.pos.x || 0) * 100) / 100,
@@ -7489,10 +7765,14 @@
           const y = rp ? rp.pos.y : (st && typeof st.y === 'number' ? st.y : 0);
           const z = rp ? rp.pos.z : (st && typeof st.z === 'number' ? st.z : 0);
           const hp = rp && typeof rp.health === 'number' ? rp.health : (typeof p.health === 'number' ? p.health : 100);
+          const dn = (rp ? rp.downed : p.downed) ? 1 : 0;
+          const bl = dn ? Math.max(0, Math.ceil((rp && rp.bleedout > 0) ? rp.bleedout : (p.bleedout || 0))) : 0;
           playersSnap.push({
             id: p.id,
             hp: Math.max(0, Math.min(100, Math.round(hp))),
             a: p.alive !== false ? 1 : 0,
+            dn,
+            bl,
             h: p.hidden ? 1 : 0,
             hs: (p.hidden && p.hideSpotIdx !== undefined) ? p.hideSpotIdx : -1,
             x: Math.round((x || 0) * 100) / 100,
@@ -7565,7 +7845,7 @@
         if (isCoop) {
           syncRemotePlayersRoster();
           _coopPlayers.length = 0;
-          _coopPlayers.push(player);
+          if (player && player.alive !== false && !player.downed) _coopPlayers.push(player);
           remotePlayers.forEach((rp, id) => {
             const st = Net.remoteStates && Net.remoteStates.get(id);
             if (st) rp.applyNetState(st);
@@ -7573,11 +7853,12 @@
             if (np && np.alive === false) rp.alive = false;
             syncHideSpotOccupation(id, rp.hidden && rp.alive !== false, rp.hideSpotIdx, rp);
             rp.update(simDt, camera ? camera.position : null);
-            if (rp.alive !== false) {
+            if (rp.alive !== false && !rp.downed) {
               _coopPlayers.push(rp);
               if (rp.flashOn && !rp.hidden) hasRemoteBeam = true;
             }
           });
+          if (_coopPlayers.length === 0 && player) _coopPlayers.push(player);
           updateRemoteLightPool(camera ? camera.position : player.pos);
           updateRemoteRocks(simDt);
         } else {
@@ -7616,7 +7897,25 @@
           }
         }
 
-        if (state === 'play' && !entLock && sneaky.update(simDt, player, camera, siren) === 'kill') dieBy('sneaky');
+        if (state === 'play' && !entLock) {
+          const sneakyRes = sneaky.update(simDt, player, camera, siren);
+          if (sneakyRes === 'kill') {
+            dieBy('sneaky');
+          } else if (sneakyRes === 'hit') {
+            if (player.health > 0 && !player.downed) {
+              player.triggerDizzy && player.triggerDizzy(0.65);
+              A.staticBurst && A.staticBurst(null, 0.55, 0.55);
+              if (LO.activeRunMods && LO.activeRunMods.hardcore) {
+                dieBy('sneaky');
+              } else {
+                player.damage(45, 'sneaky');
+                if (player.health > 0 && !player.downed) {
+                  showHint('The Sneaky One struck from behind — spin around fast when your light flickers!', 3800);
+                }
+              }
+            }
+          }
+        }
         if (state === 'play' && !entLock && fastone.update(simDt, player, camera, siren, gameTime) === 'kill') dieBy('fastone');
         if (state === 'play' && hazards) {
           try { hazards.update(simDt, player, siren, gameTime); } catch (e) { reportLoopErr('hazards', e); }
@@ -7758,7 +8057,6 @@
       if (isCoop) {
         syncRemotePlayersRoster();
         _coopPlayers.length = 0;
-        if (player) _coopPlayers.push(player);
         remotePlayers.forEach((rp, id) => {
           const st = Net.remoteStates && Net.remoteStates.get(id);
           if (st) rp.applyNetState(st);
@@ -7766,11 +8064,12 @@
           if (np && np.alive === false) rp.alive = false;
           syncHideSpotOccupation(id, rp.hidden && rp.alive !== false, rp.hideSpotIdx, rp);
           rp.update(dt, camera ? camera.position : null);
-          if (rp.alive !== false) {
+          if (rp.alive !== false && !rp.downed) {
             _coopPlayers.push(rp);
             if (rp.flashOn && !rp.hidden) hasRemoteBeam = true;
           }
         });
+        if (_coopPlayers.length === 0 && player) _coopPlayers.push(player);
         updateRemoteLightPool(camera ? camera.position : null);
         updateRemoteRocks(dt);
       } else {
@@ -8286,6 +8585,14 @@
     if (mapBadge) mapBadge.addEventListener('click', e => { e.stopPropagation(); if (player) player.toggleMap(); });
     const mapClose = $('map-close-btn');
     if (mapClose) mapClose.addEventListener('click', e => { e.stopPropagation(); if (player) player.toggleMap(false); });
+    const wireItemSlot = (id, fn) => {
+      const el = $(id);
+      if (el) el.addEventListener('click', e => { e.stopPropagation(); if (state === 'play' && player) fn(); });
+    };
+    wireItemSlot('slot-bat', () => player.useBattery && player.useBattery());
+    wireItemSlot('slot-bnd', () => player.useBandage && player.useBandage());
+    wireItemSlot('slot-flr', () => player.throwFlare && player.throwFlare());
+    wireItemSlot('slot-rck', () => player.throwRock && player.throwRock());
     window.addEventListener('resize', applyDisplay);
     LO.events.addEventListener('settings', () => applyDisplay());
     if (window.LO && LO.Net) {
@@ -9838,7 +10145,7 @@
           LO.activeRunMods = normalizeModifiers(msg.modifiers || (Net && Net.hostModifiers));
           if (Array.isArray(Net.players)) {
             Net.players = Net.players.filter(p => !p.left);
-            Net.players.forEach(p => { p.alive = !p.hiddenAdmin; p.hidden = false; p.hideSpotIdx = -1; p.health = 100; });
+            Net.players.forEach(p => { p.alive = !p.hiddenAdmin; p.downed = false; p.bleedout = 0; p.hidden = false; p.hideSpotIdx = -1; p.health = 100; });
           }
           LO.Net.inGame = true;
           startGame(false, msg.seed, msg.evSeed, msg.barrierId);
@@ -10020,12 +10327,18 @@
             if (typeof msg.health === 'number') rp.health = msg.health;
             if (msg.hideSpotIdx !== undefined) rp.hideSpotIdx = msg.hideSpotIdx;
             if (msg.hidden !== undefined) rp.hidden = !!msg.hidden;
+            if (msg.downed !== undefined) rp.downed = !!msg.downed;
+            if (typeof msg.bleedout === 'number') rp.bleedout = Math.max(0, msg.bleedout);
             syncHideSpotOccupation(senderId, rp.hidden && rp.alive !== false, rp.hideSpotIdx, rp);
           }
         } else if (msg.type === 'p_state') {
           syncRemotePlayersRoster();
           const mate = Net.getPlayer ? Net.getPlayer(senderId) : null;
           if (mate && mate.alive === false) msg.alive = false;
+          if (mate && msg.downed !== undefined) {
+            mate.downed = !!msg.downed;
+            if (typeof msg.bleedout === 'number') mate.bleedout = Math.max(0, msg.bleedout);
+          }
           const rp = remotePlayers.get(senderId);
           if (rp) {
             const firstSync = !rp._hasNetSync;
@@ -10125,16 +10438,24 @@
             const who = msg.finderName || 'Teammate';
             showHint(`${who} picked up the Town Map! Press ${LO.isTouch ? 'MAP' : 'M or Tab'} to view.`, 5000);
           }
+        } else if (msg.type === 'flare_throw') {
+          if (Net.isHost()) Net.broadcast(msg, senderId);
+          if (msg.fromId !== Net.localId && player && player.spawnFlareProjectile) {
+            player.spawnFlareProjectile({ x: msg.x, y: msg.y, z: msg.z }, { x: msg.vx, y: msg.vy, z: msg.vz }, true);
+          }
         } else if (msg.type === 'rock_throw') {
           if (Net.isHost()) Net.broadcast(msg, senderId);
           if (msg.fromId !== Net.localId) spawnRemoteRock(msg);
         } else if (msg.type === 'noise_evt') {
           if (!Net.isHost()) return;
           const pos = { x: msg.x || 0, y: msg.y || 0, z: msg.z || 0 };
+          if (msg.kind === 'flare' && entitiesV285 && entitiesV285.onFlarePulse && V().v285) {
+            entitiesV285.onFlarePulse(pos);
+          }
           if (siren && siren.hearNoise) siren.hearNoise(pos, msg.radius || 20);
           if (msg.kind === 'shutter') {
             Net.broadcast({ type: 'remote_photo', id: senderId });
-          } else if (msg.kind && msg.kind !== 'jump' && msg.kind !== 'land' && msg.kind !== 'kicked' && msg.kind !== 'rock') {
+          } else if (msg.kind && msg.kind !== 'jump' && msg.kind !== 'land' && msg.kind !== 'kicked' && msg.kind !== 'rock' && msg.kind !== 'flare') {
             Net.broadcast({ type: 'remote_sfx', kind: msg.kind, x: pos.x, y: pos.y, z: pos.z, fromId: senderId });
           }
         } else if (msg.type === 'remote_photo') {
@@ -10209,26 +10530,88 @@
         } else if (msg.type === 'eject_hide') {
           if (player && (player.hidden || player.hideAnim)) player.ejectFromHide();
         } else if (msg.type === 'player_caught') {
-          onCaught();
+          if (msg.down) enterDownedState('siren');
+          else finalizeDeath('siren', true);
         } else if (msg.type === 'player_kill') {
-          dieBy(msg.cause || 'fastone');
+          if (msg.down) enterDownedState(msg.cause || 'fastone');
+          else dieBy(msg.cause || 'fastone');
+        } else if (msg.type === 'player_downed') {
+          const dId = msg.id || senderId;
+          const mate = Net.getPlayer ? Net.getPlayer(dId) : null;
+          if (mate && mate.alive !== false) {
+            mate.downed = true;
+            mate.bleedout = msg.bleedout || 35;
+            mate.health = 0;
+          }
+          const rp = remotePlayers.get(dId);
+          if (rp) {
+            syncHideSpotOccupation(dId, false, -1, rp);
+            rp.downed = true;
+            rp.bleedout = msg.bleedout || 35;
+            rp.health = 0;
+          }
+          if (dId !== Net.localId) {
+            showHint(`${(mate && mate.name) || 'Teammate'} is DOWNED — hold [E] near them to revive!`, 4200);
+          }
+          if (typeof updateCoopTeamHUD === 'function') updateCoopTeamHUD();
+          if (Net.isHost()) {
+            Net.broadcast({ type: 'player_downed', id: dId, cause: msg.cause || 'siren', bleedout: msg.bleedout || 35 }, senderId);
+            checkMatchOver();
+          }
+        } else if (msg.type === 'revive_teammate') {
+          if (!Net.isHost()) return;
+          const tid = msg.targetId;
+          const mate = Net.getPlayer ? Net.getPlayer(tid) : null;
+          if (!mate || mate.alive === false || !mate.downed) return;
+          mate.downed = false;
+          mate.bleedout = 0;
+          mate.health = 35;
+          const reviver = Net.getPlayer ? Net.getPlayer(senderId) : null;
+          const reviverName = reviver ? reviver.name : 'Teammate';
+          if (tid === Net.localId && player) {
+            player.downed = false;
+            player.alive = true;
+            player.bleedout = 0;
+            player.health = 35;
+            player.reviveGrace = 2.8;
+            const db = $('downed-banner'); if (db) db.hidden = true;
+            A.reviveSuccess && A.reviveSuccess();
+            showHint(`Revived by ${reviverName}!`, 3000);
+          }
+          const rp = remotePlayers.get(tid);
+          if (rp) { rp.downed = false; rp.bleedout = 0; rp.alive = true; rp.health = 35; }
+          Net.broadcast({ type: 'player_revived', id: tid, health: 35, reviverId: senderId, reviverName });
+          if (typeof updateCoopTeamHUD === 'function') updateCoopTeamHUD();
         } else if (msg.type === 'player_revived') {
           coopTeamWiped = false;
           const rid = msg.id;
+          const hpVal = typeof msg.health === 'number' ? msg.health : 100;
           const mate = Net.getPlayer ? Net.getPlayer(rid) : null;
-          if (mate) { mate.alive = true; mate.health = 100; }
+          if (mate) { mate.alive = true; mate.downed = false; mate.bleedout = 0; mate.health = hpVal; }
           const rp = remotePlayers.get(rid);
-          if (rp) { rp.alive = true; rp.health = 100; if (rp.root) rp.root.visible = true; }
+          if (rp) { rp.alive = true; rp.downed = false; rp.bleedout = 0; rp.health = hpVal; if (rp.root) rp.root.visible = true; }
+          if (rid === Net.localId && player) {
+            player.downed = false;
+            player.alive = true;
+            player.bleedout = 0;
+            player.health = hpVal;
+            player.reviveGrace = 2.8;
+            const db = $('downed-banner'); if (db) db.hidden = true;
+            A.reviveSuccess && A.reviveSuccess();
+            showHint(msg.reviverName ? `Revived by ${msg.reviverName}!` : 'Revived!', 3000);
+          }
           if (typeof updateCoopTeamHUD === 'function') updateCoopTeamHUD();
           if (typeof updateSpectateLabel === 'function') updateSpectateLabel();
         } else if (msg.type === 'player_dead') {
           const deadId = msg.id || senderId;
           const mate = Net.getPlayer ? Net.getPlayer(deadId) : null;
-          if (mate) { mate.alive = false; mate.hidden = false; mate.hideSpotIdx = -1; }
+          if (mate) { mate.alive = false; mate.downed = false; mate.bleedout = 0; mate.hidden = false; mate.hideSpotIdx = -1; }
           const rp = remotePlayers.get(deadId);
           if (rp) {
             syncHideSpotOccupation(deadId, false, -1, rp);
             rp.alive = false;
+            rp.downed = false;
+            rp.bleedout = 0;
             if (rp.root) rp.root.visible = false;
           }
           if (typeof updateCoopTeamHUD === 'function') updateCoopTeamHUD();
@@ -10822,11 +11205,13 @@ function boot() {
       const rp = p.id !== LO.Net.localId ? remotePlayers.get(p.id) : null;
       const hp = p.id === LO.Net.localId && player ? player.health : (rp ? rp.health : p.health);
       const isDead = p.left || p.alive === false;
-      const status = p.left ? 'LEFT' : p.alive === false ? 'DEAD' : (p.hidden ? 'HIDDEN' : (typeof hp === 'number' ? Math.max(0, Math.ceil(hp)) + ' HP' : 'OK'));
+      const isDowned = !isDead && !!(rp ? rp.downed : p.downed);
+      const bleedSec = isDowned ? Math.max(0, Math.ceil((rp && rp.bleedout > 0) ? rp.bleedout : (p.id === LO.Net.localId && player ? player.bleedout : p.bleedout) || 0)) : 0;
+      const status = p.left ? 'LEFT' : p.alive === false ? 'DEAD' : isDowned ? `DOWN ${bleedSec}s` : (p.hidden ? 'HIDDEN' : (typeof hp === 'number' ? Math.max(0, Math.ceil(hp)) + ' HP' : 'OK'));
       const vs = LO.Net.getVoiceState ? LO.Net.getVoiceState(p.id) : null;
       const m = rosterMicMeta(vs);
       const micTag = !p.left && vs && vs.hasMic ? (vs.speaking ? 'TALK' : vs.muted ? 'MUTE' : 'MIC') : '';
-      const cls = 'coop-mate' + (isDead ? ' dead' : '') + (vs && vs.speaking ? ' talking' : '') + (vs && vs.hasMic && vs.muted ? ' mic-muted' : '');
+      const cls = 'coop-mate' + (isDead ? ' dead' : '') + (isDowned ? ' downed' : '') + (vs && vs.speaking ? ' talking' : '') + (vs && vs.hasMic && vs.muted ? ' mic-muted' : '');
       html += `<div class="${cls}">
         <span class="coop-mate-dot" style="background:${escHtml(p.color || '#4a78a8')}"></span>
         <span class="coop-mate-name">${escHtml(p.name || 'Investigator')}</span>

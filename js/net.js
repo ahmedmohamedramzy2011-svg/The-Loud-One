@@ -88,6 +88,8 @@ window.LO = window.LO || {};
       h: st.hidden ? 1 : 0,
       hs: (st.hidden && typeof st.hideSpotIdx === 'number') ? st.hideSpotIdx : -1,
       a: st.alive !== false ? 1 : 0,
+      dn: st.downed ? 1 : 0,
+      bl: st.downed ? Math.max(0, Math.ceil(Number(st.bleedout) || 0)) : 0,
       m: st.moving ? 1 : 0,
       sp: st.sprinting ? 1 : 0,
       hp,
@@ -122,6 +124,8 @@ window.LO = window.LO || {};
       hidden,
       hideSpotIdx: hidden ? (typeof pkt.hs === 'number' ? pkt.hs : ((prev && prev.hideSpotIdx !== undefined) ? prev.hideSpotIdx : -1)) : -1,
       alive: pkt.a !== 0,
+      downed: !!pkt.dn,
+      bleedout: pkt.dn ? (typeof pkt.bl === 'number' && isFinite(pkt.bl) ? Math.max(0, pkt.bl) : 35) : 0,
       moving,
       sprinting,
       noiseRadius: moving ? (sprinting ? 35 : (crouch > 0.5 ? 4 : 15)) : 0,
@@ -431,6 +435,9 @@ window.LO = window.LO || {};
     getLivingConnectedPlayers() {
       return this.getConnectedPlayers().filter(p => p.alive !== false);
     },
+    getStandingConnectedPlayers() {
+      return this.getLivingConnectedPlayers().filter(p => !p.downed);
+    },
     getAlivePlayers() {
       return this.getLivingConnectedPlayers();
     },
@@ -475,6 +482,8 @@ window.LO = window.LO || {};
         color: SLOT_COLORS[slot % SLOT_COLORS.length],
         jacketHex: JACKET_COLORS[slot % JACKET_COLORS.length],
         alive: !o.hiddenAdmin,
+        downed: false,
+        bleedout: 0,
         hidden: false,
         hideSpotIdx: -1,
         health: 100,
@@ -2216,11 +2225,15 @@ window.LO = window.LO || {};
             if (msg.hideSpotIdx !== undefined) prev.hideSpotIdx = msg.hideSpotIdx;
             if (typeof msg.pitch === 'number' && isFinite(msg.pitch)) prev.pitch = msg.pitch;
             if (msg.hidden !== undefined) prev.hidden = !!msg.hidden;
+            if (msg.downed !== undefined) prev.downed = !!msg.downed;
+            if (typeof msg.bleedout === 'number' && isFinite(msg.bleedout)) prev.bleedout = Math.max(0, msg.bleedout);
             this.remoteStates.set(peerId, prev);
             if (p) {
               if (typeof msg.health === 'number' && isFinite(msg.health)) p.health = prev.health;
               if (msg.hideSpotIdx !== undefined) p.hideSpotIdx = msg.hideSpotIdx;
               if (msg.hidden !== undefined) p.hidden = !!msg.hidden;
+              if (msg.downed !== undefined) p.downed = !!msg.downed;
+              if (typeof msg.bleedout === 'number' && isFinite(msg.bleedout)) p.bleedout = Math.max(0, msg.bleedout);
             }
             this.broadcast(Object.assign({}, msg, { id: peerId }), peerId);
             if (this.onMessage) this.onMessage(peerId, Object.assign({ type: 'p_meta' }, prev));
@@ -2237,6 +2250,8 @@ window.LO = window.LO || {};
               }
               p.hidden = !!msg.hidden;
               p.hideSpotIdx = msg.hideSpotIdx !== undefined ? msg.hideSpotIdx : -1;
+              if (msg.downed !== undefined) p.downed = !!msg.downed;
+              if (typeof msg.bleedout === 'number' && isFinite(msg.bleedout)) p.bleedout = Math.max(0, msg.bleedout);
               if (typeof msg.health === 'number' && isFinite(msg.health)) p.health = msg.health;
             }
           }
@@ -2406,6 +2421,8 @@ window.LO = window.LO || {};
                     if (target.alive !== false) target.alive = st.alive !== false;
                     target.hidden = !!st.hidden;
                     target.hideSpotIdx = st.hidden ? st.hideSpotIdx : -1;
+                    if (st.downed !== undefined) target.downed = !!st.downed;
+                    if (typeof st.bleedout === 'number' && isFinite(st.bleedout)) target.bleedout = Math.max(0, st.bleedout);
                     if (typeof st.health === 'number') target.health = st.health;
                   }
                   if (this.onMessage) this.onMessage(target.id, st);
@@ -2569,12 +2586,16 @@ window.LO = window.LO || {};
                   if (msg.hideSpotIdx !== undefined) prev.hideSpotIdx = msg.hideSpotIdx;
                   if (typeof msg.pitch === 'number' && isFinite(msg.pitch)) prev.pitch = msg.pitch;
                   if (msg.hidden !== undefined) prev.hidden = !!msg.hidden;
+                  if (msg.downed !== undefined) prev.downed = !!msg.downed;
+                  if (typeof msg.bleedout === 'number' && isFinite(msg.bleedout)) prev.bleedout = Math.max(0, msg.bleedout);
                   this.remoteStates.set(msg.id, prev);
                   const lp = this.getPlayer(msg.id);
                   if (lp && !lp.left) {
                     if (typeof msg.health === 'number' && isFinite(msg.health)) lp.health = prev.health;
                     if (msg.hideSpotIdx !== undefined) lp.hideSpotIdx = msg.hideSpotIdx;
                     if (msg.hidden !== undefined) lp.hidden = !!msg.hidden;
+                    if (msg.downed !== undefined) lp.downed = !!msg.downed;
+                    if (typeof msg.bleedout === 'number' && isFinite(msg.bleedout)) lp.bleedout = Math.max(0, msg.bleedout);
                   }
                   if (this.onMessage) this.onMessage(msg.id, Object.assign({}, prev, { type: 'p_meta' }));
                   return;
@@ -2586,11 +2607,15 @@ window.LO = window.LO || {};
                     const hp = typeof ps.hp === 'number' ? ps.hp : (typeof ps.health === 'number' ? ps.health : undefined);
                     const alive = ps.a !== undefined ? !!ps.a : (ps.alive !== undefined ? ps.alive !== false : undefined);
                     const hidden = ps.h !== undefined ? !!ps.h : (ps.hidden !== undefined ? !!ps.hidden : undefined);
+                    const downed = ps.dn !== undefined ? !!ps.dn : (ps.downed !== undefined ? !!ps.downed : undefined);
+                    const bleedout = ps.bl !== undefined ? Math.max(0, Number(ps.bl) || 0) : (typeof ps.bleedout === 'number' ? Math.max(0, ps.bleedout) : undefined);
                     const hideSpotIdx = ps.hs !== undefined ? ps.hs : ps.hideSpotIdx;
                     const prev = this.remoteStates.get(ps.id) || { type: 'p_state', id: ps.id };
                     if (typeof hp === 'number' && isFinite(hp)) prev.health = Math.max(0, Math.min(100, Math.round(hp)));
                     if (alive !== undefined) prev.alive = alive;
                     if (hidden !== undefined) prev.hidden = hidden;
+                    if (downed !== undefined) prev.downed = downed;
+                    if (bleedout !== undefined) prev.bleedout = bleedout;
                     if (hideSpotIdx !== undefined) prev.hideSpotIdx = hidden === false ? -1 : hideSpotIdx;
                     if (typeof ps.x === 'number' && isFinite(ps.x)) prev.x = ps.x;
                     if (typeof ps.y === 'number' && isFinite(ps.y)) prev.y = ps.y;
@@ -2600,6 +2625,8 @@ window.LO = window.LO || {};
                     if (lp && !lp.left) {
                       if (alive !== undefined && lp.alive !== false) lp.alive = alive;
                       if (hidden !== undefined) lp.hidden = hidden;
+                      if (downed !== undefined) lp.downed = downed;
+                      if (bleedout !== undefined) lp.bleedout = bleedout;
                       if (hideSpotIdx !== undefined) lp.hideSpotIdx = hidden === false ? -1 : hideSpotIdx;
                       if (typeof prev.health === 'number') lp.health = prev.health;
                     }

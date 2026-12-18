@@ -675,7 +675,7 @@
     if (LO.ambush.active === 'fastone') LO.ambush.active = null;
   };
 FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
-  if (!localPlayer || !localPlayer.alive || localPlayer.calm || this.state !== 'idle') return;
+  if (!localPlayer || !localPlayer.alive || localPlayer.downed || localPlayer.calm || this.state !== 'idle') return;
   this.targetPlayerId = null;
   const inForest = !(LO.ver && !LO.ver().forestRing) && this.world.isForest && this.world.isForest(localPlayer.pos);
   if (inForest) this.startForestStalk(localPlayer, time);
@@ -916,7 +916,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
 
     let player = resolveTarget();
 
-    if (this.state !== 'idle' && (!player || player.calm || !player.alive)) {
+    if (this.state !== 'idle' && (!player || player.calm || !player.alive || player.downed)) {
       this.clearHighlight();
       if (this.state === 'chase' || this.state === 'telegraph') this.startExit(player);
       else if (this.state === 'forest_stalk') {
@@ -940,7 +940,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
       const sPos = siren && siren.pos ? siren.pos : null;
       for (let i = 0; i < allPlayers.length; i++) {
         const p = allPlayers[i];
-        if (!p || !p.alive || p.calm || p.hidden || p.hideAnim) continue;
+        if (!p || !p.alive || p.downed || p.calm || p.hidden || p.hideAnim) continue;
         if (sPos) {
           const req = LO.NOISE.flashlight * 1.3 * (p.indoor ? 0.6 : 1) + 4;
           const dx = p.pos.x - sPos.x, dz = p.pos.z - sPos.z;

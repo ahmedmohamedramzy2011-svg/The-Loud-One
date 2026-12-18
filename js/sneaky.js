@@ -120,7 +120,7 @@
     if (LO.admin && LO.admin.freezeAllEntities) return;
     dt = this.realDt(dt);
     if (dt <= 0) return;
-    if ((LO.ver && !LO.ver().sneaky) || (LO.admin && LO.admin.noSneaky) || player.calm || !player.alive) {
+    if ((LO.ver && !LO.ver().sneaky) || (LO.admin && LO.admin.noSneaky) || player.calm || !player.alive || player.downed) {
       if (this.attacking) this.vanish(player, false);
       return;
     }
@@ -195,7 +195,7 @@
       _toIt.normalize();
       if (_f2.dot(_toIt) > FACE_COS) { this.vanish(player, true); return; }
     }
-    if (this.t >= (this.window || WINDOW)) { this.vanish(player, false); return 'kill'; }
+    if (this.t >= (this.window || WINDOW)) { this.vanish(player, false); return 'hit'; }
   };
 
   Sneaky.prototype.vanish = function (player, seen) {
@@ -225,7 +225,7 @@
     }
     if (LO.ambush.active || LO.ambush.now < LO.ambush.gapUntil) return null;
     const eligible = (players || []).filter(p => {
-      if (!p || !p.alive || p.calm || p.hidden || p.hideAnim) return false;
+      if (!p || !p.alive || p.downed || p.calm || p.hidden || p.hideAnim) return false;
       const hearFlash = LO.NOISE.flashlight * 1.3 * (p.indoor ? 0.6 : 1);
       const dSiren = siren && siren.pos ? Math.hypot(p.pos.x - siren.pos.x, p.pos.z - siren.pos.z) : 999;
       return dSiren >= hearFlash + 4;

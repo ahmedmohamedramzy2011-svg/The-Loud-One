@@ -979,6 +979,56 @@
     });
   };
 
+  A.bandageHeal = function () {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // soft cloth wrap rustle + gentle relief tone
+    const n = noiseSrc(false, false);
+    const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.frequency.setValueAtTime(1400, t); nf.Q.value = 1.6;
+    const ng = ctx.createGain(); env(ng, t, 0.04, 0.22, 0.2, 0.0001);
+    n.connect(nf); nf.connect(ng); ng.connect(sfxBus);
+    n.start(t); n.stop(t + 0.52);
+    [60, 67, 72].forEach((m, i) => {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = mtof(m);
+      const g = ctx.createGain(); env(g, t + 0.08 + i * 0.07, 0.02, 0.12, 0.25, 0.0001);
+      o.connect(g); g.connect(sfxBus); o.start(t + 0.08 + i * 0.07); o.stop(t + 0.55);
+    });
+  };
+
+  A.flareIgnite = function (pos) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime;
+    let dest = sfxBus;
+    if (pos) {
+      const p = panner(pos, 5, 1.0);
+      p.connect(worldBus);
+      dest = p;
+    }
+    const n = noiseSrc(false, false);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass';
+    f.frequency.setValueAtTime(3400, t);
+    f.frequency.exponentialRampToValueAtTime(1600, t + 0.85);
+    f.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.32, t + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.09, t + 0.28);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 1.05);
+    n.connect(f); f.connect(g); g.connect(dest);
+    if (!pos && sfxReverbTap) g.connect(sfxReverbTap);
+    n.start(t); n.stop(t + 1.1);
+  };
+
+  A.reviveSuccess = function () {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [64, 68, 71, 76].forEach((m, i) => {
+      const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = mtof(m);
+      const g = ctx.createGain(); env(g, t + i * 0.055, 0.01, 0.16, 0.26, 0.0001);
+      o.connect(g); g.connect(sfxBus); o.start(t + i * 0.055); o.stop(t + 0.65);
+    });
+  };
+
   A.evidenceSting = function () {
     if (!ctx) return;
     const t = ctx.currentTime;

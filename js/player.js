@@ -16,10 +16,14 @@
   const TENANT_HURT = 10;    // seconds of hiding before it starts to hurt you
   const TENANT_DAMAGE = 30;
   const MAX_ROCKS = 3;
+  const MAX_BATTERIES = 2;
+  const MAX_BANDAGES = 2;
+  const MAX_FLARES = 2;
   // THE EXPOSURE: appears in the viewfinder after 4s of camera use, lunges at 10s
   const EXPO = { SHOW: 4, LUNGE: 10, DECAY: 0.6, WASTED: 2.5, LUNGE_DMG: 40, BANISH_DMG: 25 };
   LO.EXPO = EXPO;
   LO.MAX_ROCKS = MAX_ROCKS;
+  LO.ITEM_CAPS = { batteries: MAX_BATTERIES, bandages: MAX_BANDAGES, flares: MAX_FLARES, rocks: MAX_ROCKS };
   // THE SILENT ONE (Phenomenon-249): drawn to complete silence
   const SILENT_WARN = 20, SILENT_ATTACK = 30, SILENT_DAMAGE = 10, SILENT_TICK = 1.0;
   LO.SILENT = { WARN: SILENT_WARN, ATTACK: SILENT_ATTACK };   // seconds you can hide before the Tenant loses patience
@@ -98,9 +102,25 @@
     ((this.world && this.world.hideSpots) || []).forEach(sp => sp.setOpen && sp.setOpen(0));
     this.hideTime = 0;
     this.rocks = 0;
+    this.batteries = 0;
+    this.bandages = 0;
+    this.flares = 0;
     (this.projectiles || []).forEach(r => r.mesh.parent && r.mesh.parent.remove(r.mesh));
     this.projectiles = [];
+    (this.activeFlares || []).forEach(f => {
+      if (f.mesh && f.mesh.parent) f.mesh.parent.remove(f.mesh);
+      if (f.light && f.light.parent) f.light.parent.remove(f.light);
+    });
+    this.activeFlares = [];
     this.health = 100;          // never regenerates
+    this.downed = false;
+    this.bleedout = 0;
+    this.downedCause = '';
+    this.reviveGrace = 0;
+    this.reviveProgress = 0;
+    this.reviveTargetId = null;
+    this.reviveTargetName = '';
+    this.touchHoldUse = false;
     this.silentTime = 0;
     this.silentTick = 0;
     this.noSilent = false;
@@ -188,6 +208,8 @@
       hidden: !!(this.hidden || this.hideAnim),
       hideSpotIdx: this.hidden && this.hidden.idx !== undefined ? this.hidden.idx : -1,
       alive: !!this.alive,
+      downed: !!this.downed,
+      bleedout: this.downed ? Math.max(0, +this.bleedout.toFixed(1)) : 0,
       moving: !!this.moving,
       sprinting: !!this.sprinting,
       onZipline: !!this.onZipline,
@@ -252,16 +274,20 @@
       const ae = document.activeElement;
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable)) return;
       self.keys[e.code] = true;
-      if (!self.enabled) return;
+      if (!self.enabled || self.alive === false) return;
+      if (e.code === 'Space') e.preventDefault();
+      if (self.downed) return;
       if (e.code === 'KeyF') self.toggleFlash();
-      if (e.code === 'KeyE') self.interact();
+      if (e.code === 'KeyE' && !e.repeat) self.interact();
       if (e.code === 'KeyQ' && !self.mapOpen) self.cameraUp = !self.cameraUp;
-      if (e.code === 'KeyG') self.throwRock();
+      if (e.code === 'KeyG' && !e.repeat) self.throwRock();
+      if ((e.code === 'Digit1' || e.code === 'Numpad1') && !e.repeat) self.useBattery();
+      if ((e.code === 'Digit2' || e.code === 'Numpad2') && !e.repeat) self.useBandage();
+      if ((e.code === 'Digit3' || e.code === 'Numpad3') && !e.repeat) self.throwFlare();
       if (e.code === 'KeyM' || e.code === 'Tab') {
         e.preventDefault();
         if (!e.repeat && (!LO.ver || LO.ver().townMap)) self.toggleMap();
       }
-      if (e.code === 'Space') e.preventDefault();
     };
     const onKeyUp = e => { self.keys[e.code] = false; };
     const onMouseMove = e => {
@@ -273,6 +299,7 @@
     };
     const onMouseDown = e => {
       if (!self.enabled || document.pointerLockElement == null) return;
+      if (self.downed || self.alive === false) return;
       if (e.button === 2 && !self.mapOpen) self.cameraUp = true;
       if (e.button === 0) {
         if (self.mapOpen) { self.toggleMap(false); return; }
@@ -312,6 +339,14 @@
         if (m && m.parent) m.parent.remove(m);
       }
       this.projectiles.length = 0;
+    }
+    if (this.activeFlares) {
+      for (let i = 0; i < this.activeFlares.length; i++) {
+        const f = this.activeFlares[i];
+        if (f && f.mesh && f.mesh.parent) f.mesh.parent.remove(f.mesh);
+        if (f && f.light && f.light.parent) f.light.parent.remove(f.light);
+      }
+      this.activeFlares.length = 0;
     }
     if (this.camera) {
       if (this.flash && this.flash.parent === this.camera) this.camera.remove(this.flash);
@@ -365,6 +400,7 @@
     this.photoCooldown = Math.max(0, this.photoCooldown - dt);
     this.ladderCooldown = Math.max(0, (this.ladderCooldown || 0) - dt);
     this.ziplineCooldown = Math.max(0, (this.ziplineCooldown || 0) - dt);
+    this.reviveGrace = Math.max(0, (this.reviveGrace || 0) - dt);
     this.adrenaline = Math.max(0, (this.adrenaline || 0) - dt);
     if (this.adrenaline <= 0) this.evacAdrenaline = false;
     this.adrenalineCooldown = Math.max(0, (this.adrenalineCooldown || 0) - dt);
@@ -372,6 +408,26 @@
     this.trapSlowTimer = Math.max(0, (this.trapSlowTimer || 0) - dt);
     this.rootPinTimer = Math.max(0, (this.rootPinTimer || 0) - dt);
     this.crowStaticTimer = Math.max(0, (this.crowStaticTimer || 0) - dt);
+    if (this.downed) {
+      this.flashOn = false;
+      this.cameraUp = false;
+      this.mapOpen = false;
+      this.silentTime = 0;
+      this.silentTick = 0;
+      this.exposure = 0;
+      this.reviveProgress = 0;
+      this.reviveTargetId = null;
+      this.reviveTargetName = '';
+      this.bleedout = Math.max(0, (this.bleedout || 0) - dt);
+      if (this.bleedout <= 0) {
+        const dc = this.downedCause || 'siren';
+        this.downed = false;
+        this.alive = false;
+        if (this.onBleedout) this.onBleedout(dc);
+        else if (this.onDeath) this.onDeath(dc);
+        return;
+      }
+    }
     if ((this.adminSpeedTimer || 0) > 0) {
       this.adminSpeedTimer = Math.max(0, this.adminSpeedTimer - dt);
       if (this.adminSpeedTimer <= 0) this.adminSpeedMult = 1;
@@ -535,7 +591,7 @@
     } else {
       this.hideTime = Math.max(0, this.hideTime - dt * 0.5);
       // ---------- movement ----------
-      const wantCrouch = k.KeyC || k.ControlLeft || k.ControlRight;
+      const wantCrouch = !this.downed && (k.KeyC || k.ControlLeft || k.ControlRight);
       this.crouch += ((wantCrouch ? 1 : 0) - this.crouch) * Math.min(1, dt * 10);
       let fwd = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
       let str = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
@@ -544,7 +600,7 @@
       let analog = 1;
       if (tm && Math.hypot(tm.x, tm.y) > 0.15) { fwd = -tm.y; str = tm.x; analog = Math.min(1, Math.hypot(tm.x, tm.y)); }
       moving = fwd !== 0 || str !== 0;
-      const wantSprint = (k.ShiftLeft || k.ShiftRight) && moving && fwd > 0.3 && !wantCrouch && !this.cameraUp;
+      const wantSprint = !this.downed && (k.ShiftLeft || k.ShiftRight) && moving && fwd > 0.3 && !wantCrouch && !this.cameraUp;
       if (this.adrenaline > 0) this.exhausted = false;
       if (this.windedTimer > 0) this.exhausted = true;
       else if (this.exhausted && this.stamina > 35) this.exhausted = false;
@@ -570,10 +626,14 @@
       const pSpeedMult = (this.adminSpeedMult !== undefined && isFinite(this.adminSpeedMult)) ? this.adminSpeedMult : 1;
       const speedMult = (adm.speedMult || 1) * pSpeedMult;
       const sprintSpeed = this.adrenaline > 0 ? 13.8 : (this.evacSpeedBoost ? 9.8 : 6.9);
-      let speed = (wantCrouch ? 1.6 : sprinting ? sprintSpeed : 3.3) * (sprinting ? 1 : Math.max(0.5, analog)) * speedMult;
-      if (this.cameraUp) speed *= 0.6;
-      if (this.trapSlowTimer > 0) speed *= 0.28;
-      if (this.rootPinTimer > 0) speed *= 0.08;
+      let speed = this.downed
+        ? (1.18 * Math.max(0.5, analog) * speedMult)
+        : ((wantCrouch ? 1.6 : sprinting ? sprintSpeed : 3.3) * (sprinting ? 1 : Math.max(0.5, analog)) * speedMult);
+      if (!this.downed) {
+        if (this.cameraUp) speed *= 0.6;
+        if (this.trapSlowTimer > 0) speed *= 0.28;
+        if (this.rootPinTimer > 0) speed *= 0.08;
+      }
       const sinY = Math.sin(this.yaw), cosY = Math.cos(this.yaw);
       let mx = -sinY * fwd + cosY * str, mz = -cosY * fwd - sinY * str;
       const ml = Math.hypot(mx, mz) || 1;
@@ -608,7 +668,7 @@
             this.spike = Math.max(this.spike, 4.5);
             LO.audio.rootSnareFree && LO.audio.rootSnareFree();
           }
-        } else if (!this.adminFrozen && k.Space && this.onGround && (adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina) || this.stamina > 12) && !wantCrouch) {
+        } else if (!this.adminFrozen && !this.downed && k.Space && this.onGround && (adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina) || this.stamina > 12) && !wantCrouch) {
           this.vel.y = adm.superJump ? 8.8 : 4.6; this.onGround = false;
           this.fallPeakY = this.pos.y;
           if (!(adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina))) this.stamina -= 12;
@@ -733,23 +793,27 @@
     // every source STACKS: walking with the light on is louder than either alone
     const Vn = LO.ver ? LO.ver() : { forestRing: true };
     let n = 0;
-    if (this.flashOn) n += NOISE.flashlight;
-    if (this.moving && !this.hidden) {
-      n += this.sprinting ? NOISE.sprint : this.crouch > 0.5 ? NOISE.crouch : NOISE.walk;
-      if (Vn.forestRing && inForest) n += this.sprinting ? 8 : this.crouch > 0.5 ? 2.5 : 5;
+    if (this.downed) {
+      n = moving ? 2 : 0;
+    } else {
+      if (this.flashOn) n += NOISE.flashlight;
+      if (this.moving && !this.hidden) {
+        n += this.sprinting ? NOISE.sprint : this.crouch > 0.5 ? NOISE.crouch : NOISE.walk;
+        if (Vn.forestRing && inForest) n += this.sprinting ? 8 : this.crouch > 0.5 ? 2.5 : 5;
+      }
+      n += this.spike;
+      if (indoor) n *= 0.6;
+      if (this.hidden) n = this.spike > 0 ? this.spike * 0.5 : 0;
+      if (this.onZipline) { n = 0; this.spike = 0; }
+      if (admB.zeroNoise) n = 0;
     }
-    n += this.spike;
-    if (indoor) n *= 0.6;
-    if (this.hidden) n = this.spike > 0 ? this.spike * 0.5 : 0;
-    if (this.onZipline) { n = 0; this.spike = 0; }
-    if (admB.zeroNoise) n = 0;
     this.noiseRadius = n;
 
     // ---------- THE SILENT ONE ----------
     // any sound at all resets it; total silence (including hiding) feeds it
     const Vs = LO.ver ? LO.ver() : { silent: true, silentDamage: SILENT_DAMAGE, rocks: true, exposure: true };
     const extLock = !!(LO.entityLockout);
-    if (!Vs.silent || extLock || n > 0 || this.noSilent || this.onZipline || admB.noSilent || this.calm) { this.silentTime = 0; this.silentTick = 0; }
+    if (!Vs.silent || extLock || n > 0 || this.noSilent || this.onZipline || admB.noSilent || this.calm || this.downed) { this.silentTime = 0; this.silentTick = 0; }
     else {
       this.silentTime += dt;
       if (this.silentTime >= SILENT_ATTACK) {
@@ -763,85 +827,162 @@
 
     // ---------- pickups ----------
     const pickups = W.pickups;
-    for (let pi = 0; pi < pickups.length; pi++) {
-      const p = pickups[pi];
-      if (p.taken) continue;
-      if (p.type === 'rock' && !Vs.rocks) continue;
-      const pdx = p.pos.x - this.pos.x, pdz = p.pos.z - this.pos.z;
-      if (pdx * pdx + pdz * pdz < 1.96 &&
-          Math.abs((p.baseY !== undefined ? p.baseY : (p.pos.y || 0)) - (this.pos.y + 0.5)) < 1.9) {
-        if (p.type === 'rock') {
-          if (this.hidden) continue;
-          if (this.rocks >= MAX_ROCKS) {
-            if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`You can only carry ${MAX_ROCKS} rocks.`); }
+    if (!this.downed && !this.hidden) {
+      for (let pi = 0; pi < pickups.length; pi++) {
+        const p = pickups[pi];
+        if (p.taken) continue;
+        if (p.type === 'rock' && !Vs.rocks) continue;
+        const pdx = p.pos.x - this.pos.x, pdz = p.pos.z - this.pos.z;
+        if (pdx * pdx + pdz * pdz < 1.96 &&
+            Math.abs((p.baseY !== undefined ? p.baseY : (p.pos.y || 0)) - (this.pos.y + 0.5)) < 1.9) {
+          if (p.type === 'rock') {
+            if (this.rocks >= MAX_ROCKS) {
+              if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`You can only carry ${MAX_ROCKS} rocks.`); }
+              continue;
+            }
+            p.taken = true; p.mesh.visible = false;
+            this.rocks++;
+            LO.audio.click(false);
+            this.onPickup && this.onPickup(pi, 'rock');
+            this.hint && this.hint(`Rock picked up (${this.rocks}/${MAX_ROCKS}). ${LO.isTouch ? 'Tap THROW' : 'Press G'} to throw and distract it.`);
             continue;
           }
-          p.taken = true; p.mesh.visible = false;
-          this.rocks++;
-          LO.audio.click(false);
-          this.onPickup && this.onPickup(pi, 'rock');
-          this.hint && this.hint(`Rock picked up (${this.rocks}/${MAX_ROCKS}). ${LO.isTouch ? 'Tap THROW' : 'Press G'} to throw and distract it.`);
-          continue;
+          if (p.type === 'bandage') {
+            if (this.bandages >= MAX_BANDAGES) {
+              if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`Bandages full (${MAX_BANDAGES}/${MAX_BANDAGES}).`); }
+              continue;
+            }
+            p.taken = true; p.mesh.visible = false;
+            this.bandages++;
+            LO.audio.pickup();
+            this.onPickup && this.onPickup(pi, 'bandage');
+            this.hint && this.hint(`Bandage picked up (${this.bandages}/${MAX_BANDAGES}). Press 2 to heal +40 HP.`);
+            continue;
+          }
+          if (p.type === 'flare') {
+            if (this.flares >= MAX_FLARES) {
+              if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`Noise Flares full (${MAX_FLARES}/${MAX_FLARES}).`); }
+              continue;
+            }
+            p.taken = true; p.mesh.visible = false;
+            this.flares++;
+            LO.audio.pickup();
+            this.onPickup && this.onPickup(pi, 'flare');
+            this.hint && this.hint(`Noise Flare picked up (${this.flares}/${MAX_FLARES}). Press 3 to throw a 52m decoy.`);
+            continue;
+          }
+          // battery pickup: store spare (up to 2) or auto-charge if spares are full
+          if (this.batteries < MAX_BATTERIES) {
+            p.taken = true; p.mesh.visible = false;
+            this.batteries++;
+            LO.audio.pickup();
+            this.onPickup && this.onPickup(pi, 'battery');
+            this.hint && this.hint(`Battery collected (${this.batteries}/${MAX_BATTERIES}). Press 1 to load (+45%).`);
+          } else if (this.battery < 98) {
+            p.taken = true; p.mesh.visible = false;
+            this.battery = Math.min(100, this.battery + 45);
+            LO.audio.pickup();
+            this.onPickup && this.onPickup(pi, 'battery');
+            this.hint && this.hint('Spare Batteries full (2/2) — loaded +45% charge directly.');
+          } else {
+            if (!p.fullWarned) { p.fullWarned = true; this.hint && this.hint(`Batteries full (${MAX_BATTERIES}/${MAX_BATTERIES}).`); }
+          }
         }
-        p.taken = true; p.mesh.visible = false;
-        this.battery = Math.min(100, this.battery + 45);
-        LO.audio.pickup();
-        this.onPickup && this.onPickup(pi, 'battery');
-        this.hint && this.hint('Battery found (+45%)');
       }
     }
 
-    // ---------- thrown rocks ----------
+    // ---------- thrown rocks & burning flares ----------
     this.updateRocks(dt);
+    this.updateFlares(dt, time);
 
-    // ---------- interaction prompt ----------
+    // ---------- teammate revive & interaction prompt ----------
     this._promptScanT = (this._promptScanT || 0) - dt;
-    if (this.hidden) {
+    if (this.downed) {
+      this.reviveProgress = 0;
+      this.reviveTargetId = null;
+      this.reviveTargetName = '';
+      this.prompt = '';
+      this._promptScanT = 0;
+    } else if (this.hidden) {
+      this.reviveProgress = 0; this.reviveTargetId = null; this.reviveTargetName = '';
       this.prompt = '<kbd>E</kbd>Leave hiding spot';
       this._promptScanT = 0;
     } else if (this.onZipline) {
+      this.reviveProgress = 0; this.reviveTargetId = null; this.reviveTargetName = '';
       this.prompt = '';
       this._promptScanT = 0;
     } else if (this.onLadder) {
+      this.reviveProgress = 0; this.reviveTargetId = null; this.reviveTargetName = '';
       const lad = this.onLadder;
       if (this.pos.y >= lad.topY - 1.2 || this.pos.y <= lad.bottomY + 1.2) this.prompt = '<kbd>W</kbd>/<kbd>S</kbd>Climb · <kbd>E</kbd>Step off';
       else this.prompt = '<kbd>W</kbd>/<kbd>S</kbd>Climb Ladder';
       this._promptScanT = 0;
     } else if (this.mapOpen) {
+      this.reviveProgress = 0; this.reviveTargetId = null; this.reviveTargetName = '';
       this.prompt = '';
       this._promptScanT = 0;
     } else {
-      const movedOrTurned = Math.abs(this.pos.x - this._lastPX) + Math.abs(this.pos.z - this._lastPZ) + Math.abs(this.pos.y - this._lastPY) >= 0.14 ||
-        Math.abs(this.yaw - this._lastPYaw) >= 0.08 ||
-        this.hidden !== this._lastPHidden || this.mapOpen !== this._lastPMap ||
-        this.onLadder !== this._lastPLad || this.onZipline !== this._lastPZip;
-      if (this._promptScanT <= 0 || movedOrTurned) {
-        this._promptScanT = 0.08;
-        this._lastPX = this.pos.x; this._lastPY = this.pos.y; this._lastPZ = this.pos.z; this._lastPYaw = this.yaw;
-        this._lastPHidden = this.hidden; this._lastPMap = this.mapOpen; this._lastPLad = this.onLadder; this._lastPZip = this.onZipline;
-        this.prompt = '';
-        const evCar = this.nearestEvacCar();
-        const tc = this.nearestTowerConsole();
-        const zip = this.nearestZipline();
-        const pickZipFirst = !!(zip && (!tc || Math.hypot(zip.mountPos.x - this.pos.x, zip.mountPos.z - this.pos.z) < Math.hypot(tc.consolePos.x - this.pos.x, tc.consolePos.z - this.pos.z)));
-        const gen = this.nearestGenerator();
-        const sd = this.nearestSatelliteDish();
-        const fc = this.nearestFuelCan();
-        const sr = this.nearestSheriffRadio();
-        const wm = this.nearestWallMap();
-        const lad = this.nearestLadder();
-        const sp = this.nearestHideSpot();
-        if (evCar) this.prompt = '<kbd>E</kbd>Evacuate in Patrol Car';
-        else if (pickZipFirst) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
-        else if (tc) this.prompt = this.getTowerPrompt ? this.getTowerPrompt() : '<kbd>E</kbd>Cell Tower Uplink';
-        else if (zip) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
-        else if (gen) this.prompt = gen.active ? 'Generator Online (Powering Grid)' : (this.fuelCans > 0 ? `<kbd>E</kbd>Fuel & Start Generator (${this.fuelCans}/3 Cans)` : 'Generator Offline — Need Fuel Can');
-        else if (sd) this.prompt = '<kbd>E</kbd>Pick Up Satellite Dish';
-        else if (fc) this.prompt = this.fuelCans >= 3 ? 'Fuel Capacity Full (3/3 Cans)' : '<kbd>E</kbd>Take Fuel Can';
-        else if (wm) this.prompt = '<kbd>E</kbd>Take Town Map';
-        else if (lad) this.prompt = '<kbd>E</kbd>Climb Cell Tower Ladder';
-        else if (sr) this.prompt = sr.interactCount > 0 ? `<kbd>E</kbd>Do Not Pick Up (${sr.interactCount}/3)` : '<kbd>E</kbd>Inspect Dispatch Radio';
-        else if (sp) this.prompt = sp._occupiedBy ? 'Someone is hiding inside...' : (sp.lockedUntil > performance.now() / 1000 ? 'Something is moving inside...' : `<kbd>E</kbd>Hide in ${sp.type}`);
+      const revTarget = this.nearestDownedTeammate ? this.nearestDownedTeammate() : null;
+      const eHeld = !!(k.KeyE || this.touchHoldUse);
+      if (revTarget) {
+        this._promptScanT = 0;
+        if (eHeld) {
+          if (this.reviveTargetId !== revTarget.id) {
+            this.reviveProgress = 0;
+            this.reviveTargetId = revTarget.id;
+          }
+          this.reviveTargetName = revTarget.name || 'Teammate';
+          this.reviveProgress = Math.min(1, (this.reviveProgress || 0) + dt / 2.6);
+          const pct = Math.round(this.reviveProgress * 100);
+          this.prompt = `REVIVING ${String(this.reviveTargetName).toUpperCase()}... ${pct}%`;
+          if (this.reviveProgress >= 1) {
+            this.reviveProgress = 0;
+            this.reviveTargetId = null;
+            this.reviveTargetName = '';
+            this.onReviveTeammate && this.onReviveTeammate(revTarget);
+          }
+        } else {
+          this.reviveProgress = 0;
+          this.reviveTargetId = null;
+          this.reviveTargetName = '';
+          this.prompt = `Hold <kbd>E</kbd>Revive ${revTarget.name || 'Teammate'} (${Math.ceil(revTarget.bleedout || 0)}s)`;
+        }
+      } else {
+        this.reviveProgress = 0;
+        this.reviveTargetId = null;
+        this.reviveTargetName = '';
+        const movedOrTurned = Math.abs(this.pos.x - this._lastPX) + Math.abs(this.pos.z - this._lastPZ) + Math.abs(this.pos.y - this._lastPY) >= 0.14 ||
+          Math.abs(this.yaw - this._lastPYaw) >= 0.08 ||
+          this.hidden !== this._lastPHidden || this.mapOpen !== this._lastPMap ||
+          this.onLadder !== this._lastPLad || this.onZipline !== this._lastPZip;
+        if (this._promptScanT <= 0 || movedOrTurned) {
+          this._promptScanT = 0.08;
+          this._lastPX = this.pos.x; this._lastPY = this.pos.y; this._lastPZ = this.pos.z; this._lastPYaw = this.yaw;
+          this._lastPHidden = this.hidden; this._lastPMap = this.mapOpen; this._lastPLad = this.onLadder; this._lastPZip = this.onZipline;
+          this.prompt = '';
+          const evCar = this.nearestEvacCar();
+          const tc = this.nearestTowerConsole();
+          const zip = this.nearestZipline();
+          const pickZipFirst = !!(zip && (!tc || Math.hypot(zip.mountPos.x - this.pos.x, zip.mountPos.z - this.pos.z) < Math.hypot(tc.consolePos.x - this.pos.x, tc.consolePos.z - this.pos.z)));
+          const gen = this.nearestGenerator();
+          const sd = this.nearestSatelliteDish();
+          const fc = this.nearestFuelCan();
+          const sr = this.nearestSheriffRadio();
+          const wm = this.nearestWallMap();
+          const lad = this.nearestLadder();
+          const sp = this.nearestHideSpot();
+          if (evCar) this.prompt = '<kbd>E</kbd>Evacuate in Patrol Car';
+          else if (pickZipFirst) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
+          else if (tc) this.prompt = this.getTowerPrompt ? this.getTowerPrompt() : '<kbd>E</kbd>Cell Tower Uplink';
+          else if (zip) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
+          else if (gen) this.prompt = gen.active ? 'Generator Online (Powering Grid)' : (this.fuelCans > 0 ? `<kbd>E</kbd>Fuel & Start Generator (${this.fuelCans}/3 Cans)` : 'Generator Offline — Need Fuel Can');
+          else if (sd) this.prompt = '<kbd>E</kbd>Pick Up Satellite Dish';
+          else if (fc) this.prompt = this.fuelCans >= 3 ? 'Fuel Capacity Full (3/3 Cans)' : '<kbd>E</kbd>Take Fuel Can';
+          else if (wm) this.prompt = '<kbd>E</kbd>Take Town Map';
+          else if (lad) this.prompt = '<kbd>E</kbd>Climb Cell Tower Ladder';
+          else if (sr) this.prompt = sr.interactCount > 0 ? `<kbd>E</kbd>Do Not Pick Up (${sr.interactCount}/3)` : '<kbd>E</kbd>Inspect Dispatch Radio';
+          else if (sp) this.prompt = sp._occupiedBy ? 'Someone is hiding inside...' : (sp.lockedUntil > performance.now() / 1000 ? 'Something is moving inside...' : `<kbd>E</kbd>Hide in ${sp.type}`);
+        }
       }
     }
 
@@ -907,7 +1048,7 @@
 
   Player.prototype.applyCamera = function (dt, time) {
     const cam = this.camera;
-    const eye = this.hidden ? (this.hidden.pos.y - (this.hidden.baseY || 0)) : (1.62 - this.crouch * 0.67);
+    const eye = this.downed ? 0.56 : (this.hidden ? (this.hidden.pos.y - (this.hidden.baseY || 0)) : (1.62 - this.crouch * 0.67));
     const bobAmt = LO.settings.headBob ? 1 : 0;
     this.shake = Math.max(0, this.shake - dt * 0.8);
     this.shockwave = Math.max(0, (this.shockwave || 0) - dt * 1.32);
@@ -973,7 +1114,8 @@
     cam.rotation.y = this.yaw + dz * Math.cos(dtz * 2.1) * 0.055 + swYaw;
     cam.rotation.x = this.pitch + dz * Math.sin(dtz * 3.1) * 0.045 + fi * 0.06 + swPitch;
     cam.rotation.z = Math.sin(this.stepPhase * Math.PI * 0.5) * 0.006 * bobAmt * (this.moving ? 1 : 0)
-      + dz * (Math.sin(dtz * 2.5) * 0.14 + Math.sin(dtz * 5.2) * 0.045) + eroll + fallRoll + swRoll;
+      + dz * (Math.sin(dtz * 2.5) * 0.14 + Math.sin(dtz * 5.2) * 0.045) + eroll + fallRoll + swRoll
+      + (this.downed ? 0.15 : 0);
     const boostFov = this.sprinting ? (this.adrenaline > 0 ? 5.5 : (this.evacSpeedBoost ? 3.2 : 0)) : 0;
     const fov = LO.settings.fov * (1 - this.zoom * 0.35) + boostFov + dz * Math.sin(dtz * 3.7) * 5.5 + fa * 6.5 - fi * 3.5 + swFov;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
@@ -1134,8 +1276,175 @@
     }
   };
 
+  // ------------------------------------------------------------
+  //  SURVIVAL ITEMS — Battery [1], Bandage [2], Noise Flare [3]
+  // ------------------------------------------------------------
+  Player.prototype.useBattery = function () {
+    if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
+    const infBat = !!(LO.admin && LO.admin.infBattery);
+    if (!infBat && (this.batteries || 0) <= 0) {
+      LO.audio.click && LO.audio.click(false);
+      this.hint && this.hint('No spare batteries.');
+      return false;
+    }
+    if (this.battery >= 99.5) {
+      this.hint && this.hint('Flashlight battery is already full.');
+      return false;
+    }
+    if (!infBat) this.batteries--;
+    this.battery = Math.min(100, this.battery + 45);
+    LO.audio.pickup && LO.audio.pickup();
+    this.hint && this.hint(`Loaded spare battery (+45%).`);
+    return true;
+  };
+
+  Player.prototype.useBandage = function () {
+    if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
+    if ((this.bandages || 0) <= 0) {
+      LO.audio.click && LO.audio.click(false);
+      this.hint && this.hint('No bandages carried.');
+      return false;
+    }
+    if (this.health >= 100 && (!this.dizzy || this.dizzy <= 0) && (!this.trapSlowTimer || this.trapSlowTimer <= 0)) {
+      this.hint && this.hint('Already at full health.');
+      return false;
+    }
+    this.bandages--;
+    this.health = Math.min(100, (this.health || 0) + 40);
+    this.dizzy = 0;
+    this.trapSlowTimer = Math.min(this.trapSlowTimer || 0, 0.4);
+    LO.audio.bandageHeal ? LO.audio.bandageHeal() : (LO.audio.pickup && LO.audio.pickup());
+    this.onHeal && this.onHeal(40);
+    this.hint && this.hint('Applied bandage (+40 HP).');
+    return true;
+  };
+
+  const _flareGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.28, 8);
+  _flareGeo.rotateZ(Math.PI * 0.42);
+  const _flareBodyMat = new THREE.MeshBasicMaterial({ color: 0xcc2626 });
+  const _flareGlowTex = (() => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    const r = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+    r.addColorStop(0, 'rgba(255,220,190,0.95)');
+    r.addColorStop(0.3, 'rgba(255,60,35,0.75)');
+    r.addColorStop(1, 'rgba(255,20,10,0)');
+    g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+
+  Player.prototype.spawnFlareProjectile = function (origin, vel, isRemote) {
+    const grp = new THREE.Group();
+    const stick = new THREE.Mesh(_flareGeo, _flareBodyMat);
+    const spMat = new THREE.SpriteMaterial({ map: _flareGlowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const glow = new THREE.Sprite(spMat);
+    glow.position.set(0.11, 0.02, 0);
+    glow.scale.set(1.2, 1.2, 1);
+    grp.add(stick, glow);
+    grp.position.copy(origin);
+    this.scene.add(grp);
+    const light = new THREE.PointLight(0xff3824, 2.4, 20, 1.6);
+    light.position.copy(origin);
+    this.scene.add(light);
+    LO.audio.flareIgnite && LO.audio.flareIgnite(origin);
+    this.activeFlares.push({
+      mesh: grp,
+      glow,
+      glowMat: spMat,
+      light,
+      vel: vel.clone(),
+      landed: false,
+      life: 10.5,
+      pulseCd: 0.2,
+      isRemote: !!isRemote,
+    });
+  };
+
+  Player.prototype.throwFlare = function () {
+    if (!this.enabled || this.downed || this.alive === false || this.hidden || this.mapOpen || this.adminFrozen) return false;
+    if ((this.flares || 0) <= 0) {
+      LO.audio.click && LO.audio.click(false);
+      this.hint && this.hint('No noise flares carried.');
+      return false;
+    }
+    this.flares--;
+    const dir = _throwDir;
+    this.camera.getWorldDirection(dir);
+    const origin = this.camera.position.clone().addScaledVector(dir, 0.55);
+    const vel = dir.clone().multiplyScalar(15.5); vel.y += 4.2;
+    this.spawnFlareProjectile(origin, vel, false);
+    this.onFlareThrow && this.onFlareThrow(origin, vel);
+    this.spike = Math.max(this.spike, 4);
+    LO.audio.jumpGrunt && LO.audio.jumpGrunt();
+    return true;
+  };
+
+  Player.prototype.updateFlares = function (dt, time) {
+    const W = this.world;
+    if (!this.activeFlares || !this.activeFlares.length) return;
+    for (let i = this.activeFlares.length - 1; i >= 0; i--) {
+      const f = this.activeFlares[i];
+      const p = f.mesh.position;
+      if (!f.landed) {
+        f.vel.y -= 13 * dt;
+        const nx = p.x + f.vel.x * dt, nz = p.z + f.vel.z * dt;
+        const cols = W.queryColliders ? W.queryColliders(nx, nz, 0.5) : W.colliders;
+        const hit = hitCollider(cols, p.y, nx, nz) || (W.evColliders.length && hitCollider(W.evColliders, p.y, nx, nz));
+        if (hit) { f.vel.x *= -0.18; f.vel.z *= -0.18; } else { p.x = nx; p.z = nz; }
+        p.y += f.vel.y * dt;
+        f.mesh.rotation.y += dt * 7;
+        const flareFloor = (W.floorHeightAt ? W.floorHeightAt(p.x, p.z, p.y) : 0) + 0.08;
+        if (p.y <= flareFloor) {
+          p.y = flareFloor;
+          f.landed = true;
+          f.vel.set(0, 0, 0);
+          f.pulseCd = 0;
+        }
+      }
+      f.life -= dt;
+      const flicker = 0.78 + Math.sin((time || 0) * 34 + i * 2.1) * 0.22;
+      const fade = Math.max(0, Math.min(1, f.life / 1.5));
+      if (f.light) {
+        f.light.position.set(p.x, p.y + 0.24, p.z);
+        f.light.intensity = 2.6 * flicker * fade;
+      }
+      if (f.glow) {
+        const s = (1.1 + flicker * 0.45) * (0.4 + 0.6 * fade);
+        f.glow.scale.set(s, s, 1);
+      }
+      if (f.landed && !f.isRemote && f.life > 0.2) {
+        f.pulseCd -= dt;
+        if (f.pulseCd <= 0) {
+          f.pulseCd = 0.95;
+          this.onFlarePulse && this.onFlarePulse(p);
+        }
+      }
+      if (f.life <= 0) {
+        if (f.mesh && f.mesh.parent) f.mesh.parent.remove(f.mesh);
+        if (f.light && f.light.parent) f.light.parent.remove(f.light);
+        if (f.glowMat && f.glowMat.dispose) f.glowMat.dispose();
+        this.activeFlares.splice(i, 1);
+      }
+    }
+  };
+
+  Player.prototype.nearestDownedTeammate = function () {
+    if (!this.getRemotePlayers || this.downed || this.hidden) return null;
+    const map = this.getRemotePlayers();
+    if (!map) return null;
+    let best = null, bd2 = 2.6 * 2.6;
+    map.forEach(rp => {
+      if (!rp || rp.alive === false || !rp.downed || rp.hidden) return;
+      if (Math.abs((rp.pos.y || 0) - this.pos.y) > 1.8) return;
+      const dx = rp.pos.x - this.pos.x, dz = rp.pos.z - this.pos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bd2) { bd2 = d2; best = rp; }
+    });
+    return best;
+  };
+
   Player.prototype.damage = function (amount, cause) {
-    if (this.health <= 0) return;
+    if (this.downed || this.health <= 0 || (this.reviveGrace || 0) > 0) return;
     if ((LO.admin && LO.admin.god) || this.adminGod) return;
     const isHardcore = !!(LO.activeRunMods && LO.activeRunMods.hardcore);
     const hasHealth = !LO.ver || LO.ver().health;
