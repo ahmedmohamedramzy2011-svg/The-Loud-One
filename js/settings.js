@@ -39,12 +39,15 @@ window.LO = window.LO || {};
     // entity field dossier (unlocked per encountered & fully investigated monster)
     discoveredEntities: {},
     investigatedEntities: {},
+    // strictly version-gated NVG unlock (must beat the game on v2.9.2 or newer)
+    nvgUnlockedVer: '',
     // playable version
-    gameVersion: '2.9.1',
-    autoLatest: '2.9.1',
+    gameVersion: '2.9.2',
+    autoLatest: '2.9.2',
   }, PRESETS.medium);
 
   const VERSIONS = [
+    { id: '2.9.2', label: 'v2.9.2', era: 'Night Vision Goggles, Mobile Overhaul & Survival Polish' },
     { id: '2.9.1', label: 'v2.9.1', era: 'The Mimic & Trailhound Reworks' },
     { id: '2.9.0', label: 'v2.9.0', era: 'Expanded Objective Loop, Final Evacuation, Chromatic Shockwaves & Timeout Jumpscare' },
     { id: '2.8.5', label: 'v2.8.5', era: '5 New Entities, Hidden Easter Eggs, Flickering Bulbs & Audio/Jumpscare Rework' },
@@ -148,21 +151,41 @@ window.LO = window.LO || {};
       v285: v >= 20805,
       extendedMission: v >= 20900,
       v291: v >= 20901,
+      v292: v >= 20902,
     };
   }
 
   const LATEST_VER = VERSIONS[0].id;
+  const NVG_MIN_VER_NUM = 20902;
   const S = Object.assign({}, DEFAULTS);
   let loadedAuto = null;
+  let hadSavedSettings = false;
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
+      hadSavedSettings = true;
       const parsed = JSON.parse(raw);
       loadedAuto = parsed.autoLatest;
       Object.assign(S, parsed);
     }
   } catch (e) { /* storage unavailable — defaults are fine */ }
-  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === '2.8.5' || S.gameVersion === '2.9.0' || S.gameVersion === loadedAuto)) {
+  // Default first-time mobile/touch users to a leaner preset for smoother framerates
+  if (!hadSavedSettings && typeof window !== 'undefined') {
+    const touchFirst = ('ontouchstart' in window || (navigator && navigator.maxTouchPoints > 0)) &&
+      (window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : true);
+    if (touchFirst) {
+      const lowMem = (navigator && ((navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4)));
+      const tier = lowMem ? 'low' : 'medium';
+      S.quality = tier;
+      Object.assign(S, PRESETS[tier]);
+      if (lowMem) S.filmGrain = false;
+    }
+  }
+  // Strictly sanitize nvgUnlockedVer — pre-2.9.2 completions or legacy flags NEVER unlock NVG
+  if (typeof S.nvgUnlockedVer !== 'string' || verNum(S.nvgUnlockedVer) < NVG_MIN_VER_NUM) {
+    S.nvgUnlockedVer = '';
+  }
+  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === '2.8.5' || S.gameVersion === '2.9.0' || S.gameVersion === '2.9.1' || S.gameVersion === loadedAuto)) {
     S.gameVersion = LATEST_VER;
     S.autoLatest = LATEST_VER;
   }
@@ -476,6 +499,24 @@ window.LO = window.LO || {};
     return true;
   }
 
+  function isNvgUnlocked() {
+    return typeof S.nvgUnlockedVer === 'string' && S.nvgUnlockedVer.length > 0 && verNum(S.nvgUnlockedVer) >= NVG_MIN_VER_NUM;
+  }
+
+  function unlockNvgForVersion(verId) {
+    const clean = String(verId || '');
+    if (!clean || verNum(clean) < NVG_MIN_VER_NUM) return false;
+    const already = isNvgUnlocked();
+    if (!already || verNum(clean) > verNum(S.nvgUnlockedVer)) {
+      S.nvgUnlockedVer = clean;
+      save();
+    }
+    if (!already && LO.events && typeof LO.events.dispatchEvent === 'function') {
+      LO.events.dispatchEvent(new CustomEvent('nvg-unlocked', { detail: { version: clean } }));
+    }
+    return !already;
+  }
+
   function resetDiscoveredEntities() {
     S.discoveredEntities = {};
     S.investigatedEntities = {};
@@ -642,6 +683,10 @@ window.LO = window.LO || {};
     isEntityInvestigated,
     getInvestigatedEntities,
     resetDiscoveredEntities,
+    verNum,
+    NVG_MIN_VER_NUM,
+    isNvgUnlocked,
+    unlockNvgForVersion,
     PRESETS,
     DEFAULTS,
     GRAPHICS_OPTIONS,

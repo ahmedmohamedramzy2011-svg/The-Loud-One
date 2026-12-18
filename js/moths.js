@@ -301,6 +301,14 @@
     this.maxLit = 0;
   };
 
+  Moths.prototype.setNvgHidden = function (hidden) {
+    this._nvgHidden = !!hidden;
+    if (this._nvgHidden && this.root) {
+      this.root.visible = false;
+      LO.audio && LO.audio.setMothFlutter && LO.audio.setMothFlutter(0);
+    }
+  };
+
   const _fwd = new V3(), _to = new V3(), _chest = new V3(), _pFwd = new V3(), _pEye = new V3();
   Moths.prototype.update = function (dt, playerOrList, camera, time) {
     const V = LO.ver ? LO.ver() : { moths: true, mothCount: COUNT, mothLimit: LIGHT_LIMIT, mothDamage: DAMAGE };
@@ -309,7 +317,9 @@
       LO.audio.setMothFlutter(0);
       return;
     }
-    this.root.visible = true;
+    const localNvg = Array.isArray(playerOrList) ? !!(playerOrList[0] && playerOrList[0].nvgOn) : !!(playerOrList && playerOrList.nvgOn);
+    this._nvgHidden = localNvg;
+    this.root.visible = !localNvg;
     const activeLimit = V.mothCount || COUNT;
     const stareLimit = V.mothLimit || LIGHT_LIMIT;
     const W = this.world;
@@ -435,7 +445,12 @@
 
       if (m.lit >= stareLimit) this.shriek(m, litBy || localPlayer, idx);
     }
-    LO.audio.setMothFlutter(Math.min(1, this.maxLit));
+    if (this._nvgHidden) {
+      this.root.visible = false;
+      LO.audio.setMothFlutter(0);
+    } else {
+      LO.audio.setMothFlutter(Math.min(1, this.maxLit));
+    }
   };
 
   Moths.prototype.shriek = function (m, player, idx) {
@@ -465,7 +480,13 @@
       LO.audio.setMothFlutter(0);
       return;
     }
-    this.root.visible = true;
+    const localNvg = !!(player && player.nvgOn);
+    this._nvgHidden = localNvg;
+    this.root.visible = !localNvg;
+    if (localNvg) {
+      LO.audio.setMothFlutter(0);
+      return;
+    }
     const stareLimit = V.mothLimit || LIGHT_LIMIT;
     const camP = camera.position;
     const MOTH_VIS_R2 = (LO.admin && LO.admin.fullbright) ? 1e9 : 60 * 60;

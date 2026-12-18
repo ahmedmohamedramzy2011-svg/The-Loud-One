@@ -1362,6 +1362,20 @@ window.LO = window.LO || {};
   EntitiesV285.prototype.onPlayerFlashToggle = function (player) {
     const m = this.mimic;
     if (!m || m.state !== 'gaze_lock') return false;
+    const V = LO.ver ? LO.ver() : { v292: true };
+    if (V.v292) {
+      // On v2.9.2+, regular flashlight flickering cannot dispel The Mimic — NVG FLASH is required
+      m.flickerDisrupt = Math.max(m.flickerDisrupt || 0, 0.08);
+      if (this.onHint && !m._nvgHintShown) {
+        m._nvgHintShown = true;
+        if (player && player.hasNvg) {
+          this.onHint('The Mimic resists normal light — use NVG [4] and FLASH [V] to dispel it!', 4000);
+        } else {
+          this.onHint('The Mimic resists normal light — use NVG FLASH (unlock by beating v2.9.2+) or look away!', 4200);
+        }
+      }
+      return false;
+    }
     m.flickerCount = (m.flickerCount || 0) + 1;
     m.flickerDisrupt = 0.22;
     const prog = m.flickerCount / (m.flickerTarget || 6);
@@ -1374,6 +1388,7 @@ window.LO = window.LO || {};
       m.gazeTime = 0;
       m.flickerCount = 0;
       m.flickerDisrupt = 0;
+      m._nvgHintShown = false;
       m.group.visible = false;
       this._setMimicDisguise(null);
       this._releaseAmbush('mimic', true);
@@ -1381,6 +1396,28 @@ window.LO = window.LO || {};
       return true;
     }
     return false;
+  };
+
+  EntitiesV285.prototype.dispelMimicWithNvgFlash = function (player) {
+    const m = this.mimic;
+    if (!m || (m.state !== 'gaze_lock' && m.state !== 'lurk' && m.state !== 'surge')) return false;
+    const dist = player && player.pos ? Math.hypot(m.pos.x - player.pos.x, m.pos.z - player.pos.z) : 0;
+    if (dist > 34) return false;
+    LO.audio.mimicVanish && LO.audio.mimicVanish(m.pos);
+    LO.audio.setMimicPull && LO.audio.setMimicPull(false);
+    m.state = 'cooldown';
+    m.timer = this._nextAmbushTime();
+    m.gazeTime = 0;
+    m.reveal = 0;
+    m.flickerCount = 0;
+    m.flickerDisrupt = 0;
+    m._nvgHintShown = false;
+    if (m.group) m.group.visible = false;
+    this._setMimicDisguise(null);
+    this._releaseAmbush('mimic', true);
+    this.onInvestigate && this.onInvestigate('mimic');
+    this.onHint && this.onHint('NVG FLASH dispelled The Mimic!', 2800);
+    return true;
   };
 
   EntitiesV285.prototype.forceTrailhound = function (player) {
@@ -2030,6 +2067,7 @@ window.LO = window.LO || {};
             m.flickerCount = 0;
             m.flickerTarget = 6;
             m.flickerDisrupt = 0;
+            m._nvgHintShown = false;
             this._pickMimicDisguise(ctx, false);
             m.group.visible = true;
             this._claimAmbush('mimic');
@@ -2224,26 +2262,29 @@ window.LO = window.LO || {};
           this._emitMimicDecoy(m, player, ctx);
         }
 
-        // Check if player spots / shines beam directly at Mimic
-        const dot = (dx / dist) * this._camDir.x + (dz / dist) * this._camDir.z;
-        const lightMult = player.flashOn ? 1.5 : 0.75;
-        if (dist < 24 && dot > 0.87) {
-          m.reveal += dt * lightMult;
-          if (m.disguised && m.disguiseHeadPivot) m.disguiseHeadPivot.rotation.z += (Math.random() - 0.5) * 0.22;
-          else m.head.rotation.z += (Math.random() - 0.5) * 0.22;
-        } else {
-          m.reveal = Math.max(0, m.reveal - dt * 0.45);
-        }
+        // Check if player spots / shines beam directly at Mimic (on v2.9.2+, requires NVG FLASH instead)
+        if (!V.v292) {
+          const dot = (dx / dist) * this._camDir.x + (dz / dist) * this._camDir.z;
+          const lightMult = player.flashOn ? 1.5 : 0.75;
+          if (dist < 24 && dot > 0.87) {
+            m.reveal += dt * lightMult;
+            if (m.disguised && m.disguiseHeadPivot) m.disguiseHeadPivot.rotation.z += (Math.random() - 0.5) * 0.22;
+            else m.head.rotation.z += (Math.random() - 0.5) * 0.22;
+          } else {
+            m.reveal = Math.max(0, m.reveal - dt * 0.45);
+          }
 
-        if (m.reveal >= 0.85) {
-          LO.audio.mimicVanish && LO.audio.mimicVanish(m.pos);
-          m.state = 'cooldown';
-          m.timer = this._nextAmbushTime();
-          this._setMimicDisguise(null);
-          m.group.visible = false;
-          this._releaseAmbush('mimic', true);
-          this.onInvestigate && this.onInvestigate('mimic');
-        } else if (dist < 3.8 && !player.hidden) {
+          if (m.reveal >= 0.85) {
+            LO.audio.mimicVanish && LO.audio.mimicVanish(m.pos);
+            m.state = 'cooldown';
+            m.timer = this._nextAmbushTime();
+            this._setMimicDisguise(null);
+            m.group.visible = false;
+            this._releaseAmbush('mimic', true);
+            this.onInvestigate && this.onInvestigate('mimic');
+          }
+        }
+        if (dist < 3.8 && !player.hidden) {
           this._setMimicDisguise(null);
           LO.audio.mimicScreech && LO.audio.mimicScreech(m.pos);
           player.shake = Math.max(player.shake, 0.8);

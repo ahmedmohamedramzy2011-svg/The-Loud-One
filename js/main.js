@@ -46,6 +46,9 @@
   let evidenceCount = 0;
   let endingQueued = false;
   let parkedCar = null;
+  let nvgCrateObj = null;
+  let _nvgFlareTex = null;
+  let _nvgHemiSaved = null;
   let skipHeld = 0;
 
   // Co-op runtime state
@@ -2273,13 +2276,15 @@
         player.setShadowMode(S.shadows);
       }
       const rawDpr = window.devicePixelRatio || 1;
-      const maxDpr = isTitleUltra ? 1.5 : (S.quality === 'ultra' ? 1.25 : 1.0);
+      const touchCap = LO.isTouch ? (isTitleUltra ? 1.25 : 1.0) : (isTitleUltra ? 1.5 : (S.quality === 'ultra' ? 1.25 : 1.0));
+      const maxDpr = touchCap;
       const capPr = (S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, maxDpr);
       const pr = _isSoftwareGl ? 1.0 : Math.min(maxDpr, capPr * S.renderScale);
       renderer.setPixelRatio(pr);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
       document.body.classList.toggle('pixelated', !isTitleUltra && S.renderScale < 0.75);
       document.body.classList.toggle('low-perf', !isTitleUltra && (S.quality === 'low' || S.lighting === 'simple'));
+      document.body.classList.toggle('mobile-opt', !!LO.isTouch);
       renderer.toneMappingExposure = 1.15 * S.brightness;
       if (camera) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); }
       if (scene && scene.fog && state !== 'ending') {
@@ -2546,6 +2551,7 @@
       _prevLamp0Int = world.streetLampPool[0].intensity;
       world.streetLampPool[0].intensity = 1.4;
     }
+    if (player && player.setCompileWarmup) player.setCompileWarmup(true);
     if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(true);
     if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(true);
     if (fastone) {
@@ -2581,6 +2587,7 @@
     }
     if (entitiesV285 && entitiesV285.setCompileWarmup) entitiesV285.setCompileWarmup(false);
     if (hazards && hazards.setCompileWarmup) hazards.setCompileWarmup(false);
+    if (player && player.setCompileWarmup) player.setCompileWarmup(false);
     if (world && world.streetLampPool && world.streetLampPool[0]) world.streetLampPool[0].intensity = _prevLamp0Int;
     if (world && world.remoteBurstLight) world.remoteBurstLight.intensity = _prevRbInt;
     if (world && world.remoteFlashLight) world.remoteFlashLight.intensity = _prevRfInt;
@@ -2751,6 +2758,21 @@
     player.onFlashDeadClick = () => {
       if (entitiesV285 && entitiesV285.onPlayerFlashToggle) entitiesV285.onPlayerFlashToggle(player);
     };
+    player.onNvgPickup = () => {
+      triggerItemSlotAnim($('slot-nvg'), $('item-delta-nvg'), 'pickup', 'EQUIPPED');
+    };
+    player.onNvgToggle = on => {
+      if (moths && moths.setNvgHidden) moths.setNvgHidden(!!on);
+      if (!on) restoreNvgLighting();
+    };
+    player.onNvgFlash = () => {
+      if (entitiesV285 && entitiesV285.dispelMimicWithNvgFlash) {
+        entitiesV285.dispelMimicWithNvgFlash(player);
+      }
+      if (siren && siren.hearNoise && player && player.pos) {
+        siren.hearNoise(player.pos, 14);
+      }
+    };
     player.onFuelPickup = can => {
       if (!V().extendedMission || !can || can.taken) return;
       can.taken = true;
@@ -2913,9 +2935,16 @@
         if (kind === 'shutter') Net.broadcast({ type: 'remote_photo', id: 'host' });
       }
     };
-    player.onPickup = (idx) => {
+    player.onPickup = (idx, kind) => {
+      if (kind === 'battery' && player && _hc.batCnt >= (LO.ITEM_CAPS ? LO.ITEM_CAPS.batteries : 2) && player.batteries === _hc.batCnt) {
+        triggerItemSlotAnim($('slot-bat'), $('item-delta-bat'), 'pickup', '+45%');
+      }
       if (Net && Net.isClient()) Net.sendToHost({ type: 'pickup_taken', idx });
       else if (Net && Net.isHost()) Net.broadcast({ type: 'pickup_sync', idx });
+    };
+    player.onItemEmpty = (type) => {
+      const mapId = type === 'battery' ? 'slot-bat' : type === 'bandage' ? 'slot-bnd' : type === 'flare' ? 'slot-flr' : '';
+      if (mapId) triggerItemSlotClass($(mapId), 'anim-deny', 320);
     };
     player.onMapTaken = () => {
       if (Net && Net.isClient()) Net.sendToHost({ type: 'map_found' });
@@ -3121,6 +3150,8 @@
     };
     if (Net && Net.isCoop()) syncRemotePlayersRoster();
     parkedCar = null;
+    nvgCrateObj = null;
+    _nvgHemiSaved = null;
     worldDirty = false;
     warmCompileScene();
     prepareTitleWorldCache(world);
@@ -5180,6 +5211,7 @@
       parkedCar = world.car(c.x, c.z, 0, { paint: carPaint });
     }
     if (parkedCar) parkedCar.visible = false;
+    ensureNvgCrate(false);
     const showRocks = V().rocks;
     world.pickups.forEach(p => {
       p.taken = (p.type === 'rock' && !showRocks) || (p.type === 'bandage' && !V().health);
@@ -5579,6 +5611,7 @@
       parkedCar = world.car(c.x, c.z, 0, { paint: carPaint });
     }
     if (parkedCar) parkedCar.visible = true;
+    ensureNvgCrate(true);
     siren.scripted = false;
     siren.glowOverride = undefined;
     siren.spawnFar();
@@ -5883,6 +5916,17 @@
   }
 
   function startEnding() {
+    restoreNvgLighting();
+    if (player) { player.nvgOn = false; }
+    const nvgOv = $('nvg-overlay');
+    if (nvgOv) nvgOv.classList.remove('active');
+    document.body.classList.remove('nvg-on');
+    if (LO.Settings && LO.Settings.unlockNvgForVersion) {
+      const newlyUnlocked = LO.Settings.unlockNvgForVersion(V().id);
+      if (newlyUnlocked) {
+        try { showHint('NIGHT VISION GOGGLES UNLOCKED — check the green-flare crate near the car next run!', 6500); } catch (e) {}
+      }
+    }
     if (sneaky) sneaky.reset();
     if (fastone) fastone.reset();
     if (moths) { moths.root.visible = false; A.setMothFlutter(0); }
@@ -6254,6 +6298,7 @@
     player.onLadder = null;
     player.onZipline = null;
     player.downed = true;
+    player.clearHandViewmodel && player.clearHandViewmodel();
     player.bleedout = 35;
     player.downedCause = cause || 'siren';
     player.health = 0;
@@ -6306,6 +6351,7 @@
       dieT = 0;
       player.alive = false;
       player.downed = false;
+      player.clearHandViewmodel && player.clearHandViewmodel();
       player.bleedout = 0;
       player.onZipline = null;
       player.evacAdrenaline = false;
@@ -6367,6 +6413,7 @@
     dieT = 0;
     player.alive = false;
     player.downed = false;
+    player.clearHandViewmodel && player.clearHandViewmodel();
     player.bleedout = 0;
     player.onZipline = null;
     player.evacAdrenaline = false;
@@ -7166,6 +7213,146 @@
     fl.style.setProperty('--bloom-s', _flState.s.toFixed(2));
     fl.style.setProperty('--streak-s', (0.75 + _flState.int * 0.7).toFixed(2));
   }
+  function triggerItemSlotAnim(slotEl, deltaEl, kind, deltaText) {
+    if (!slotEl) return;
+    if (slotEl._animTimer) { clearTimeout(slotEl._animTimer); slotEl._animTimer = null; }
+    slotEl.classList.remove('anim-pickup', 'anim-consume', 'anim-equip', 'anim-holster', 'anim-deny');
+    void slotEl.offsetWidth;
+    if (deltaEl) deltaEl.textContent = deltaText || '';
+    slotEl.classList.add(kind === 'pickup' ? 'anim-pickup' : 'anim-consume');
+    slotEl._animTimer = setTimeout(() => {
+      slotEl.classList.remove('anim-pickup', 'anim-consume');
+      slotEl._animTimer = null;
+    }, 740);
+  }
+  function triggerItemSlotClass(slotEl, cls, ms) {
+    if (!slotEl) return;
+    if (slotEl._stateTimer) { clearTimeout(slotEl._stateTimer); slotEl._stateTimer = null; }
+    slotEl.classList.remove('anim-equip', 'anim-holster', 'anim-deny');
+    void slotEl.offsetWidth;
+    slotEl.classList.add(cls);
+    slotEl._stateTimer = setTimeout(() => {
+      slotEl.classList.remove(cls);
+      slotEl._stateTimer = null;
+    }, ms || 420);
+  }
+  function clearItemSlotAnims() {
+    ['slot-bat', 'slot-bnd', 'slot-flr', 'slot-nvg'].forEach(id => {
+      const el = $(id);
+      if (!el) return;
+      if (el._animTimer) { clearTimeout(el._animTimer); el._animTimer = null; }
+      if (el._stateTimer) { clearTimeout(el._stateTimer); el._stateTimer = null; }
+      el.classList.remove('anim-pickup', 'anim-consume', 'anim-equip', 'anim-holster', 'anim-deny', 'equipped');
+    });
+    const eh = $('item-equip-hint');
+    if (eh) eh.hidden = true;
+  }
+  function getNvgFlareGlowTex() {
+    if (_nvgFlareTex) return _nvgFlareTex;
+    const cv = document.createElement('canvas');
+    cv.width = 128; cv.height = 128;
+    const g = cv.getContext('2d');
+    const rg = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+    rg.addColorStop(0, 'rgba(215,255,220,1)');
+    rg.addColorStop(0.22, 'rgba(80,255,120,0.88)');
+    rg.addColorStop(0.55, 'rgba(22,190,65,0.34)');
+    rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg;
+    g.fillRect(0, 0, 128, 128);
+    _nvgFlareTex = new THREE.CanvasTexture(cv);
+    return _nvgFlareTex;
+  }
+  function ensureNvgCrate(showInPlay) {
+    if (!world || !scene || !world.playerCarPos) return null;
+    if (!nvgCrateObj) {
+      const c = world.playerCarPos;
+      const cx = c.x + 2.35;
+      const cz = c.z + 0.65;
+      const grp = new THREE.Group();
+      grp.position.set(cx, 0, cz);
+      grp.rotation.y = -0.32;
+
+      const crateMat = new THREE.MeshStandardMaterial({ color: 0x2f3c2d, roughness: 0.85, metalness: 0.15 });
+      const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e241f, roughness: 0.65, metalness: 0.45 });
+      const lensMat = new THREE.MeshBasicMaterial({ color: 0x56ff78 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.46, 0.58), crateMat);
+      body.position.set(0, 0.23, 0);
+      grp.add(body);
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.09, 0.62), trimMat);
+      lid.position.set(0, 0.49, 0);
+      grp.add(lid);
+      [-0.28, 0.28].forEach(sx => {
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.52, 0.60), trimMat);
+        strap.position.set(sx, 0.27, 0);
+        grp.add(strap);
+      });
+      // Green stencil indicator strip on top of crate
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.02, 0.08), lensMat);
+      strip.position.set(0, 0.545, 0.12);
+      grp.add(strip);
+
+      // Green signal flare resting next to the crate (emissive + sprite glow — NO PointLight)
+      const flareStick = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.036, 0.042, 0.34, 8),
+        new THREE.MeshStandardMaterial({ color: 0x236a35, roughness: 0.6, metalness: 0.1 })
+      );
+      flareStick.position.set(0.68, 0.09, 0.18);
+      flareStick.rotation.set(0.18, 0.35, 1.24);
+      grp.add(flareStick);
+
+      const flareTip = new THREE.Mesh(
+        new THREE.SphereGeometry(0.055, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xaaffb4 })
+      );
+      flareTip.position.set(0.84, 0.15, 0.21);
+      grp.add(flareTip);
+
+      const flareGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: getNvgFlareGlowTex(),
+        color: 0x52ff72,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }));
+      flareGlow.position.set(0.84, 0.22, 0.21);
+      flareGlow.scale.set(1.65, 1.65, 1);
+      grp.add(flareGlow);
+
+      scene.add(grp);
+      nvgCrateObj = { group: grp, x: cx, y: 0, z: cz, taken: false, flareGlow, flareTip };
+      world.nvgCrate = nvgCrateObj;
+    }
+    const unlocked = !!(LO.Settings && LO.Settings.isNvgUnlocked && LO.Settings.isNvgUnlocked());
+    const eligible = !!(showInPlay && V().v292 && unlocked && !nvgCrateObj.taken && !(player && player.hasNvg));
+    nvgCrateObj.taken = false;
+    nvgCrateObj.group.visible = eligible;
+    return nvgCrateObj;
+  }
+  function applyNvgLighting(on) {
+    if (!world || !world.hemi) return;
+    if (on) {
+      if (!_nvgHemiSaved) {
+        _nvgHemiSaved = {
+          intensity: world.hemi.intensity,
+          colorHex: world.hemi.color.getHex(),
+          groundHex: world.hemi.groundColor.getHex(),
+        };
+      }
+      world.hemi.color.setHex(0x88ff9d);
+      world.hemi.groundColor.setHex(0x143319);
+      world.hemi.intensity = Math.max(_nvgHemiSaved.intensity, 1.05);
+    } else {
+      restoreNvgLighting();
+    }
+  }
+  function restoreNvgLighting() {
+    if (!world || !world.hemi || !_nvgHemiSaved) return;
+    world.hemi.color.setHex(_nvgHemiSaved.colorHex);
+    world.hemi.groundColor.setHex(_nvgHemiSaved.groundHex);
+    world.hemi.intensity = _nvgHemiSaved.intensity;
+    _nvgHemiSaved = null;
+  }
   function hudEl(key, getter) { return _hud[key] || (_hud[key] = getter()); }
   function resetHudCache() {
     for (const k in _hc) _hc[k] = null;
@@ -7175,8 +7362,16 @@
     _hc.objStepsHtml = _hc.evListHtml = '';
     _hc.batCnt = _hc.bndCnt = _hc.flrCnt = _hc.rckCnt = -1;
     _hc.batUrg = _hc.bndUrg = _hc.downVis = _hc.revVis = null;
+    _hc.nvgOn = null; _hc.nvgHas = null; _hc.nvgFlashTxt = ''; _hc.nvgBatTxt = ''; _hc.nvgSlotState = '';
+    _hc.equippedItem = '';
+    _hc.equipHintVis = null;
+    _hc.equipHintTxt = '';
     _hc.downClock = _hc.downW = _hc.revW = '';
     _hc.fallDisp = 'none';
+    clearItemSlotAnims();
+    restoreNvgLighting();
+    const nvgOv = $('nvg-overlay'); if (nvgOv) nvgOv.classList.remove('active', 'flash-pulse');
+    document.body.classList.remove('nvg-on');
     const db = $('downed-banner'); if (db) db.hidden = true;
     const rb = $('revive-bar-wrap'); if (rb) rb.hidden = true;
     _mapDrawAccum = 0;
@@ -7563,25 +7758,48 @@
     const batUrg = batN > 0 && player.battery < 35;
     const bndUrg = bndN > 0 && player.health < 60 && !player.downed;
     if (batN !== _hc.batCnt || batUrg !== _hc.batUrg) {
+      const prevBat = _hc.batCnt;
       _hc.batCnt = batN; _hc.batUrg = batUrg;
       const sl = hudEl('slotBat', () => $('slot-bat'));
       const ct = hudEl('cntBat', () => $('item-count-bat'));
+      const dl = hudEl('delBat', () => $('item-delta-bat'));
       if (ct) ct.textContent = `${batN}/${caps.batteries}`;
-      if (sl) { sl.classList.toggle('empty', batN <= 0); sl.classList.toggle('urgent', batUrg); }
+      if (sl) {
+        sl.classList.toggle('empty', batN <= 0);
+        sl.classList.toggle('urgent', batUrg);
+        if (prevBat >= 0 && batN !== prevBat) {
+          triggerItemSlotAnim(sl, dl, batN > prevBat ? 'pickup' : 'consume', batN > prevBat ? `+${batN - prevBat}` : '+45%');
+        }
+      }
     }
     if (bndN !== _hc.bndCnt || bndUrg !== _hc.bndUrg) {
+      const prevBnd = _hc.bndCnt;
       _hc.bndCnt = bndN; _hc.bndUrg = bndUrg;
       const sl = hudEl('slotBnd', () => $('slot-bnd'));
       const ct = hudEl('cntBnd', () => $('item-count-bnd'));
+      const dl = hudEl('delBnd', () => $('item-delta-bnd'));
       if (ct) ct.textContent = `${bndN}/${caps.bandages}`;
-      if (sl) { sl.classList.toggle('empty', bndN <= 0); sl.classList.toggle('urgent', bndUrg); }
+      if (sl) {
+        sl.classList.toggle('empty', bndN <= 0);
+        sl.classList.toggle('urgent', bndUrg);
+        if (prevBnd >= 0 && bndN !== prevBnd) {
+          triggerItemSlotAnim(sl, dl, bndN > prevBnd ? 'pickup' : 'consume', bndN > prevBnd ? `+${bndN - prevBnd}` : '+40 HP');
+        }
+      }
     }
     if (flrN !== _hc.flrCnt) {
+      const prevFlr = _hc.flrCnt;
       _hc.flrCnt = flrN;
       const sl = hudEl('slotFlr', () => $('slot-flr'));
       const ct = hudEl('cntFlr', () => $('item-count-flr'));
+      const dl = hudEl('delFlr', () => $('item-delta-flr'));
       if (ct) ct.textContent = `${flrN}/${caps.flares}`;
-      if (sl) sl.classList.toggle('empty', flrN <= 0);
+      if (sl) {
+        sl.classList.toggle('empty', flrN <= 0);
+        if (prevFlr >= 0 && flrN !== prevFlr) {
+          triggerItemSlotAnim(sl, dl, flrN > prevFlr ? 'pickup' : 'consume', flrN > prevFlr ? `+${flrN - prevFlr}` : '-1');
+        }
+      }
     }
     if (rckN !== _hc.rckCnt) {
       _hc.rckCnt = rckN;
@@ -7589,6 +7807,89 @@
       const ct = hudEl('cntRck', () => $('item-count-rck'));
       if (ct) ct.textContent = `${rckN}/${caps.rocks}`;
       if (sl) sl.classList.toggle('empty', rckN <= 0);
+    }
+
+    // Night Vision Goggles slot & green-tint tactical overlay
+    const nvgUnlocked = !!(LO.Settings && LO.Settings.isNvgUnlocked && LO.Settings.isNvgUnlocked());
+    const nvgShowSlot = !!(verNow.v292 && (nvgUnlocked || player.hasNvg));
+    const nvgHas = !!player.hasNvg;
+    const nvgOn = !!(player.nvgOn && nvgHas && !player.hidden && !player.downed && !player.mapOpen && !player.cameraUp);
+    const nvgCd = Math.max(0, player.nvgFlashCd || 0);
+    const nvgSlotState = `${nvgShowSlot ? 1 : 0}:${nvgHas ? 1 : 0}:${nvgOn ? 1 : 0}:${Math.ceil(nvgCd)}`;
+    if (nvgSlotState !== _hc.nvgSlotState) {
+      _hc.nvgSlotState = nvgSlotState;
+      const slN = hudEl('slotNvg', () => $('slot-nvg'));
+      const ctN = hudEl('cntNvg', () => $('item-count-nvg'));
+      if (slN) {
+        slN.hidden = !nvgShowSlot;
+        slN.classList.toggle('empty', !nvgHas);
+        slN.classList.toggle('equipped', nvgOn);
+        slN.classList.toggle('nvg-active', nvgOn);
+      }
+      if (ctN) {
+        ctN.textContent = !nvgHas ? 'CRATE' : nvgOn ? (nvgCd > 0 ? `${Math.ceil(nvgCd)}s` : 'ON') : 'OFF';
+      }
+    }
+    if (nvgOn !== _hc.nvgOn) {
+      _hc.nvgOn = nvgOn;
+      document.body.classList.toggle('nvg-on', nvgOn);
+      const ov = hudEl('nvgOverlay', () => $('nvg-overlay'));
+      if (ov) ov.classList.toggle('active', nvgOn);
+      applyNvgLighting(nvgOn);
+      if (moths && moths.setNvgHidden) moths.setNvgHidden(nvgOn);
+    }
+    if (nvgOn) {
+      const ov = hudEl('nvgOverlay', () => $('nvg-overlay'));
+      if (ov) ov.classList.toggle('flash-pulse', (player.nvgFlashPulse || 0) > 0.08);
+      const nvgBatTxt = `${Math.round(player.battery || 0)}%`;
+      if (nvgBatTxt !== _hc.nvgBatTxt) {
+        _hc.nvgBatTxt = nvgBatTxt;
+        const nb = hudEl('nvgBat', () => $('nvg-bat-readout'));
+        if (nb) nb.textContent = nvgBatTxt;
+      }
+      const nvgFlashTxt = nvgCd > 0.05 ? `FLASH ${nvgCd.toFixed(1)}s` : (LO.isTouch ? 'FLASH READY' : '[V] FLASH READY');
+      if (nvgFlashTxt !== _hc.nvgFlashTxt) {
+        _hc.nvgFlashTxt = nvgFlashTxt;
+        const nf = hudEl('nvgFlashBtn', () => $('nvg-flash-btn'));
+        if (nf) {
+          nf.textContent = nvgFlashTxt;
+          nf.classList.toggle('ready', nvgCd <= 0.05);
+          nf.disabled = nvgCd > 0.05;
+        }
+      }
+    }
+
+    // Active equipped slot highlight + tactile HUD equip/holster animations
+    const eqNow = player.equippedItem || '';
+    if (eqNow !== _hc.equippedItem) {
+      const prevEq = _hc.equippedItem;
+      _hc.equippedItem = eqNow;
+      const slotMap = {
+        battery: hudEl('slotBat', () => $('slot-bat')),
+        bandage: hudEl('slotBnd', () => $('slot-bnd')),
+        flare: hudEl('slotFlr', () => $('slot-flr')),
+      };
+      Object.keys(slotMap).forEach(k => {
+        const el = slotMap[k];
+        if (!el) return;
+        const isEq = eqNow === k;
+        el.classList.toggle('equipped', isEq);
+        if (isEq) triggerItemSlotClass(el, 'anim-equip', 380);
+        else if (prevEq === k && !el.classList.contains('anim-consume')) triggerItemSlotClass(el, 'anim-holster', 260);
+      });
+    }
+    const eqHintShow = !!(eqNow && !player.downed && !player.hidden && !player.cameraUp && !player.mapOpen);
+    const eh = hudEl('equipHint', () => $('item-equip-hint'));
+    if (eh) {
+      if (eqHintShow !== _hc.equipHintVis) { _hc.equipHintVis = eqHintShow; eh.hidden = !eqHintShow; }
+      if (eqHintShow) {
+        const hintStr = eqNow === 'battery'
+          ? (LO.isTouch ? 'TAP BATTERY TO LOAD (+45%)' : '[CLICK / 1] LOAD BATTERY  ·  SCROLL HOLSTER')
+          : eqNow === 'bandage'
+            ? (LO.isTouch ? 'TAP BANDAGE TO HEAL (+40 HP)' : '[CLICK / 2] APPLY BANDAGE  ·  SCROLL HOLSTER')
+            : (LO.isTouch ? 'TAP FLARE TO THROW DECOY' : '[CLICK / 3] THROW FLARE  ·  SCROLL HOLSTER');
+        if (hintStr !== _hc.equipHintTxt) { _hc.equipHintTxt = hintStr; eh.textContent = hintStr; }
+      }
     }
 
     // Co-op Downed banner & bleedout bar
@@ -7922,6 +8223,11 @@
         }
         if (state === 'play' && !entLock && entitiesV285 && entitiesV285.update) {
           try { entitiesV285.update(simDt, player, camera, siren, gameTime, getEntitiesCoopCtx()); } catch (e) { reportLoopErr('entitiesV285', e); }
+        }
+        if (nvgCrateObj && nvgCrateObj.group && nvgCrateObj.group.visible && nvgCrateObj.flareGlow) {
+          const flk = 0.85 + Math.sin(gameTime * 19.3) * 0.12 + Math.sin(gameTime * 31.7) * 0.07;
+          nvgCrateObj.flareGlow.scale.set(1.55 * flk, 1.55 * flk, 1);
+          nvgCrateObj.flareGlow.material.opacity = Math.min(1, 0.78 + Math.sin(gameTime * 23.1) * 0.18);
         }
         if (state === 'play') {
           updateCorkboardEasterEgg();
@@ -8359,6 +8665,15 @@
         case 'updates': openPanel('updates', 'title'); break;
         case 'credits-panel': openPanel('credits-panel', 'title'); break;
         case 'versions': openPanel('versions', 'title'); break;
+        case 'admin':
+          if (LO.isTesting && LO.AdminAuth && LO.AdminAuth.getToken() && LO.admin) {
+            ensureAdminInit();
+            LO.admin.toggle(state);
+          } else {
+            const pausedNow = state === 'paused' || coopMenuOpen;
+            openAdminAuthModal(pausedNow ? 'pause' : state === 'play' ? 'play' : 'title');
+          }
+          break;
         case 'back': closePanel(); break;
         case 'resume': resume(); break;
         case 'retry':
@@ -8589,10 +8904,18 @@
       const el = $(id);
       if (el) el.addEventListener('click', e => { e.stopPropagation(); if (state === 'play' && player) fn(); });
     };
-    wireItemSlot('slot-bat', () => player.useBattery && player.useBattery());
-    wireItemSlot('slot-bnd', () => player.useBandage && player.useBandage());
-    wireItemSlot('slot-flr', () => player.throwFlare && player.throwFlare());
+    wireItemSlot('slot-bat', () => player.selectItem && player.selectItem('battery'));
+    wireItemSlot('slot-bnd', () => player.selectItem && player.selectItem('bandage'));
+    wireItemSlot('slot-flr', () => player.selectItem && player.selectItem('flare'));
+    wireItemSlot('slot-nvg', () => player.toggleNvg && player.toggleNvg());
     wireItemSlot('slot-rck', () => player.throwRock && player.throwRock());
+    const nvgFlashBtn = $('nvg-flash-btn');
+    if (nvgFlashBtn) {
+      nvgFlashBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (state === 'play' && player && player.triggerNvgFlash) player.triggerNvgFlash();
+      });
+    }
     window.addEventListener('resize', applyDisplay);
     LO.events.addEventListener('settings', () => applyDisplay());
     if (window.LO && LO.Net) {

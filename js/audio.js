@@ -1019,6 +1019,58 @@
     n.start(t); n.stop(t + 1.1);
   };
 
+  A.nvgToggle = function (on) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    const g = ctx.createGain();
+    if (on) {
+      o.frequency.setValueAtTime(1600, t);
+      o.frequency.exponentialRampToValueAtTime(4200, t + 0.14);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.055, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+      o.connect(g); g.connect(sfxBus);
+      o.start(t); o.stop(t + 0.26);
+    } else {
+      o.frequency.setValueAtTime(3200, t);
+      o.frequency.exponentialRampToValueAtTime(900, t + 0.11);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.04, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+      o.connect(g); g.connect(sfxBus);
+      o.start(t); o.stop(t + 0.17);
+    }
+  };
+
+  A.nvgFlash = function () {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime;
+    // Capacitor pop + short sharp whine discharge
+    const n = noiseSrc(false, false);
+    const f = ctx.createBiquadFilter(); f.type = 'highpass';
+    f.frequency.setValueAtTime(1800, t);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, t);
+    ng.gain.exponentialRampToValueAtTime(0.28, t + 0.008);
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    n.connect(f); f.connect(ng); ng.connect(sfxBus);
+    if (sfxReverbTap) ng.connect(sfxReverbTap);
+    n.start(t); n.stop(t + 0.2);
+
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(5200, t);
+    o.frequency.exponentialRampToValueAtTime(1800, t + 0.26);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, t);
+    og.gain.exponentialRampToValueAtTime(0.08, t + 0.012);
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(og); og.connect(sfxBus);
+    o.start(t); o.stop(t + 0.32);
+  };
+
   A.reviveSuccess = function () {
     if (!ctx) return;
     const t = ctx.currentTime;

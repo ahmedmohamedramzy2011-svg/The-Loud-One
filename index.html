@@ -6,7 +6,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.9.3">
+<link rel="stylesheet" href="css/style.css?v=2.9.6">
 </head>
 <body>
 
@@ -46,13 +46,16 @@
     </nav>
   </div>
   <div class="title-footer">
-    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.9.1</button>
+    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.9.2</button>
     <span class="ver-sep" aria-hidden="true">&nbsp;·&nbsp;</span>
     <button type="button" id="footer-settings-btn" class="footer-settings-btn" data-action="settings" title="Open Settings" aria-label="Settings">
       <svg class="footer-cog" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
         <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54a7.03 7.03 0 0 0-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.26.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.24 1.12-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/>
       </svg>
       <span>SETTINGS</span>
+    </button>
+    <button type="button" id="footer-admin-btn" class="footer-settings-btn mobile-admin-trigger" data-action="admin" title="Open Admin Panel" aria-label="Admin Panel">
+      <span>ADMIN</span>
     </button>
     <span class="ver-sep">&nbsp;·&nbsp; stay quiet</span>
     <span class="ver-sep admin-only">&nbsp;·&nbsp;</span>
@@ -110,7 +113,7 @@
             <div class="coop-label">BUILD VERSION</div>
             <div class="mp-field-hint">Choose which Hollow Creek build ruleset to play.</div>
           </div>
-          <button type="button" id="solo-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.1</button>
+          <button type="button" id="solo-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.2</button>
         </div>
       </div>
       <div class="coop-actions">
@@ -210,7 +213,7 @@
               <div class="coop-label">BUILD VERSION</div>
               <div class="mp-field-hint">All joining teammates sync to this build.</div>
             </div>
-            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.1</button>
+            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.2</button>
           </div>
         </div>
         <div id="coop-host-status" class="coop-status"></div>
@@ -249,7 +252,7 @@
         </div>
         <div class="coop-ver-wrap">
           <div class="coop-label">BUILD VERSION</div>
-          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.9.1</button>
+          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.9.2</button>
         </div>
         <div class="coop-ping-wrap">
           <div class="coop-label">PING</div>
@@ -315,9 +318,10 @@
           <tr><td>Right mouse / Q</td><td>Raise camera</td></tr>
           <tr><td>Left mouse</td><td>Take photo (while camera raised)</td></tr>
           <tr><td>E</td><td>Hide / take Town Map / Revive teammate (hold) / leave</td></tr>
-          <tr><td>1</td><td>Use Spare Battery (+45% charge)</td></tr>
-          <tr><td>2</td><td>Apply Field Bandage (+40 HP)</td></tr>
-          <tr><td>3</td><td>Throw Noise Flare (lures monsters)</td></tr>
+          <tr><td>1 / 2 / 3</td><td>Equip Battery / Bandage / Flare (press again or Left Click to use)</td></tr>
+          <tr><td>4</td><td>Toggle Night Vision Goggles (unlock by beating v2.9.2+)</td></tr>
+          <tr><td>V / Left Click</td><td>NVG FLASH — dispels The Mimic (10s cooldown)</td></tr>
+          <tr><td>Mouse Wheel</td><td>Cycle Equipped Item / Holster</td></tr>
           <tr><td>G</td><td>Throw a rock</td></tr>
           <tr><td>H</td><td>Hint (after 3 minutes without new evidence)</td></tr>
           <tr><td>M / Tab</td><td>Toggle Town Map (once collected)</td></tr>
@@ -352,7 +356,13 @@
       <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
     </div>
     <div class="panel-body">
-      <div class="upd" data-ver="2.9.1"><h3>v2.9.1 <span>current</span></h3><ul>
+      <div class="upd" data-ver="2.9.2"><h3>Version 2.9.2 <span>current</span></h3><ul>
+          <li>Significant UI overhaul</li>
+          <li>New items</li>
+          <li>Nerfed entities</li>
+          <li>General quality of life fixes</li>
+        </ul></div>
+      <div class="upd" data-ver="2.9.1"><h3>v2.9.1</h3><ul>
           <li>Reworked The Mimic encounter mechanics and audio/visual behavior</li>
           <li>Reworked The Trailhound tracking cues and pursuit threat</li>
         </ul></div>
@@ -616,24 +626,43 @@
       <div class="bar battery"><div id="battery-fill"></div></div>
     </div>
   </div>
+  <div id="item-equip-hint" hidden></div>
   <div id="item-bar" aria-label="Survival Items">
-    <button type="button" class="item-slot empty" id="slot-bat" data-item="battery" title="Use Spare Battery [1]">
+    <button type="button" class="item-slot empty" id="slot-bat" data-item="battery" title="Equip / Load Spare Battery [1]">
+      <span class="item-fx-ring" aria-hidden="true"></span>
+      <span class="item-delta" id="item-delta-bat" aria-hidden="true"></span>
       <span class="item-key">1</span>
       <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M16 7V5h-2V3h-4v2H8v2H6v14h12V7h-2Zm-3 9v2h-2v-2H9l3-5v3h2l-3 5h2Z"/></svg>
       <span class="item-label">BATTERY</span>
       <span class="item-count" id="item-count-bat">0/2</span>
+      <span class="item-equip-bar" aria-hidden="true"></span>
     </button>
-    <button type="button" class="item-slot empty" id="slot-bnd" data-item="bandage" title="Apply Field Bandage [2]">
+    <button type="button" class="item-slot empty" id="slot-bnd" data-item="bandage" title="Equip / Apply Field Bandage [2]">
+      <span class="item-fx-ring" aria-hidden="true"></span>
+      <span class="item-delta" id="item-delta-bnd" aria-hidden="true"></span>
       <span class="item-key">2</span>
       <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M15.8 3.2a4.2 4.2 0 0 1 5 5L8.2 20.8a4.2 4.2 0 0 1-5-5L15.8 3.2Zm-4.9 6.3-1.4 1.4 1.4 1.4-1.4 1.4 1.4 1.4 1.4-1.4 1.4 1.4 1.4-1.4-1.4-1.4 1.4-1.4-1.4-1.4-1.4 1.4-1.4-1.4Z"/></svg>
       <span class="item-label">BANDAGE</span>
       <span class="item-count" id="item-count-bnd">0/2</span>
+      <span class="item-equip-bar" aria-hidden="true"></span>
     </button>
-    <button type="button" class="item-slot empty" id="slot-flr" data-item="flare" title="Throw Noise Flare [3]">
+    <button type="button" class="item-slot empty" id="slot-flr" data-item="flare" title="Equip / Throw Noise Flare [3]">
+      <span class="item-fx-ring" aria-hidden="true"></span>
+      <span class="item-delta" id="item-delta-flr" aria-hidden="true"></span>
       <span class="item-key">3</span>
       <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2c1.5 1.8 2.2 3.3 1.4 4.8-.4.7-1.1 1.1-1.4 1.2-.3-.1-1-.5-1.4-1.2C9.8 5.3 10.5 3.8 12 2ZM9.5 10h5v11h-5V10Zm1.5 2v2h2v-2h-2Z"/></svg>
       <span class="item-label">FLARE</span>
       <span class="item-count" id="item-count-flr">0/2</span>
+      <span class="item-equip-bar" aria-hidden="true"></span>
+    </button>
+    <button type="button" class="item-slot empty" id="slot-nvg" data-item="nvg" title="Toggle Night Vision Goggles [4]" hidden>
+      <span class="item-fx-ring" aria-hidden="true"></span>
+      <span class="item-delta" id="item-delta-nvg" aria-hidden="true"></span>
+      <span class="item-key">4</span>
+      <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 9h5l2 2h4l2-2h5v8h-4.2l-2.3-2h-5l-2.3 2H3V9Zm4.5 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm9 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg>
+      <span class="item-label">NVG</span>
+      <span class="item-count" id="item-count-nvg">CRATE</span>
+      <span class="item-equip-bar" aria-hidden="true"></span>
     </button>
     <button type="button" class="item-slot empty" id="slot-rck" data-item="rock" title="Throw Rock [G]">
       <span class="item-key">G</span>
@@ -671,16 +700,33 @@
     <button class="t-btn" id="t-pause" data-t="pause" aria-label="Pause">II</button>
     <div id="t-buttons">
       <button class="t-btn big" id="t-shutter" data-t="shutter">SNAP</button>
-      <button class="t-btn" data-t="camera" id="t-camera">CAMERA</button>
-      <button class="t-btn" data-t="use" id="t-use">HIDE</button>
+      <button class="t-btn nvg-flash-touch" data-t="nvg-flash" id="t-nvg-flash" style="display:none">FLASH</button>
+      <button class="t-btn" data-t="use" id="t-use">USE</button>
       <button class="t-btn" data-t="light" id="t-light">LIGHT</button>
+      <button class="t-btn" data-t="camera" id="t-camera">CAM</button>
       <button class="t-btn" data-t="crouch" id="t-crouch">CROUCH</button>
       <button class="t-btn" data-t="jump">JUMP</button>
       <button class="t-btn" data-t="sprint" id="t-sprint">SPRINT</button>
-      <button class="t-btn" data-t="throw" id="t-throw">THROW</button>
+      <button class="t-btn" data-t="nvg" id="t-nvg" style="display:none">NVG</button>
+      <button class="t-btn" data-t="throw" id="t-throw">ROCK</button>
       <button class="t-btn" data-t="map" id="t-map" style="display:none">MAP</button>
       <button class="t-btn" data-t="hint" id="t-hint">HINT</button>
     </div>
+  </div>
+</div>
+
+<!-- Night Vision Goggles tactical green-tint filter -->
+<div id="nvg-overlay" aria-hidden="true">
+  <div class="nvg-tint"></div>
+  <div class="nvg-scan"></div>
+  <div class="nvg-mask"></div>
+  <div class="nvg-flash-bloom"></div>
+  <div class="nvg-hud-strip">
+    <span class="nvg-tag">NVG</span>
+    <span class="nvg-sep" aria-hidden="true">·</span>
+    <span id="nvg-bat-readout">100%</span>
+    <span class="nvg-sep" aria-hidden="true">·</span>
+    <button type="button" id="nvg-flash-btn" class="nvg-flash-btn ready">[V] FLASH READY</button>
   </div>
 </div>
 
@@ -790,6 +836,7 @@
     <nav class="menu">
       <button data-action="resume">RESUME</button>
       <button data-action="settings">SETTINGS</button>
+      <button type="button" id="pause-admin-btn" class="mobile-admin-trigger" data-action="admin">ADMIN PANEL</button>
       <button data-action="quit">QUIT TO TITLE</button>
     </nav>
   </div>
@@ -886,27 +933,27 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.9.3"></script>
-<script src="js/net.js?v=2.9.3"></script>
-<script src="js/remoteplayer.js?v=2.9.3"></script>
-<script src="audio/sounds.js?v=2.9.3"></script>
-<script src="audio/voice.js?v=2.9.3"></script>
-<script src="js/audio.js?v=2.9.3"></script>
-<script src="js/textures.js?v=2.9.3"></script>
-<script src="js/world.js?v=2.9.3"></script>
-<script src="js/sirenhead.js?v=2.9.3"></script>
-<script src="js/player.js?v=2.9.3"></script>
-<script src="js/moths.js?v=2.9.3"></script>
-<script src="js/deathroom.js?v=2.9.3"></script>
-<script src="js/sneaky.js?v=2.9.3"></script>
-<script src="js/fastone.js?v=2.9.3"></script>
-<script src="js/cutscenes.js?v=2.9.3"></script>
-<script src="js/tvfx.js?v=2.9.3"></script>
-<script src="js/admin.js?v=2.9.3"></script>
-<script src="js/map.js?v=2.9.3"></script>
-<script src="js/hazards.js?v=2.9.3"></script>
-<script src="js/entities_v285.js?v=2.9.3"></script>
-<script src="js/main.js?v=2.9.3"></script>
-<script src="js/touch.js?v=2.9.3"></script>
+<script src="js/settings.js?v=2.9.6"></script>
+<script src="js/net.js?v=2.9.6"></script>
+<script src="js/remoteplayer.js?v=2.9.6"></script>
+<script src="audio/sounds.js?v=2.9.6"></script>
+<script src="audio/voice.js?v=2.9.6"></script>
+<script src="js/audio.js?v=2.9.6"></script>
+<script src="js/textures.js?v=2.9.6"></script>
+<script src="js/world.js?v=2.9.6"></script>
+<script src="js/sirenhead.js?v=2.9.6"></script>
+<script src="js/player.js?v=2.9.6"></script>
+<script src="js/moths.js?v=2.9.6"></script>
+<script src="js/deathroom.js?v=2.9.6"></script>
+<script src="js/sneaky.js?v=2.9.6"></script>
+<script src="js/fastone.js?v=2.9.6"></script>
+<script src="js/cutscenes.js?v=2.9.6"></script>
+<script src="js/tvfx.js?v=2.9.6"></script>
+<script src="js/admin.js?v=2.9.6"></script>
+<script src="js/map.js?v=2.9.6"></script>
+<script src="js/hazards.js?v=2.9.6"></script>
+<script src="js/entities_v285.js?v=2.9.6"></script>
+<script src="js/main.js?v=2.9.6"></script>
+<script src="js/touch.js?v=2.9.6"></script>
 </body>
 </html>

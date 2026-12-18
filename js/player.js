@@ -9,7 +9,7 @@
 
   // noise radii in metres: how far away Siren Head can hear each thing
   const NOISE = {
-    flashlight: 9, crouch: 4, walk: 16, sprint: 46,
+    flashlight: 9, nvg: 2.5, crouch: 4, walk: 16, sprint: 46,
     jump: 30, land: 36, shutter: 14, hide: 5, kicked: 42,
   };
   const TENANT_LIMIT = 14;
@@ -54,6 +54,7 @@
     // camera flash burst
     this.burst = new THREE.PointLight(0xffffff, 0, 30, 1.5);
     camera.add(this.burst);
+    this.initHandViewmodel(camera);
     scene.add(camera);
 
     this.raycaster = new THREE.Raycaster();
@@ -94,6 +95,10 @@
     LO.audio && LO.audio.setBreathing && LO.audio.setBreathing(0);
     this.battery = 100;
     this.flashOn = false;
+    this.hasNvg = false;
+    this.nvgOn = false;
+    this.nvgFlashCd = 0;
+    this.nvgFlashPulse = 0;
     this.cameraUp = false;
     this.hidden = null;
     this.hideAnim = null;
@@ -105,11 +110,31 @@
     this.batteries = 0;
     this.bandages = 0;
     this.flares = 0;
+    this.equippedItem = null;
+    this.handRaise = 0;
+    this.handSwitchT = 0;
+    this.handAnim = null;
+    this._pendingFlare = null;
+    this._handInertiaX = 0;
+    this._handInertiaY = 0;
+    if (this.handRoot) this.handRoot.visible = false;
+    if (this.handLight) {
+      this.handLight.intensity = 0;
+      this.handLight.color.setHex(0xdce6ff);
+      this.handLight.distance = 1.05;
+      this.handLight.decay = 2.0;
+      this.handLight.position.set(0.04, 0.16, -0.18);
+    }
+    if (this.flareLightPool) {
+      for (let i = 0; i < this.flareLightPool.length; i++) {
+        this.flareLightPool[i].intensity = 0;
+        this.flareLightPool[i].position.set(0, -50, 0);
+      }
+    }
     (this.projectiles || []).forEach(r => r.mesh.parent && r.mesh.parent.remove(r.mesh));
     this.projectiles = [];
     (this.activeFlares || []).forEach(f => {
       if (f.mesh && f.mesh.parent) f.mesh.parent.remove(f.mesh);
-      if (f.light && f.light.parent) f.light.parent.remove(f.light);
     });
     this.activeFlares = [];
     this.health = 100;          // never regenerates
@@ -204,6 +229,7 @@
       pitch: +this.pitch.toFixed(3),
       crouch: +this.crouch.toFixed(2),
       flashOn: !!this.flashOn,
+      nvgOn: !!this.nvgOn,
       cameraUp: !!this.cameraUp,
       hidden: !!(this.hidden || this.hideAnim),
       hideSpotIdx: this.hidden && this.hidden.idx !== undefined ? this.hidden.idx : -1,
@@ -281,9 +307,13 @@
       if (e.code === 'KeyE' && !e.repeat) self.interact();
       if (e.code === 'KeyQ' && !self.mapOpen) self.cameraUp = !self.cameraUp;
       if (e.code === 'KeyG' && !e.repeat) self.throwRock();
-      if ((e.code === 'Digit1' || e.code === 'Numpad1') && !e.repeat) self.useBattery();
-      if ((e.code === 'Digit2' || e.code === 'Numpad2') && !e.repeat) self.useBandage();
-      if ((e.code === 'Digit3' || e.code === 'Numpad3') && !e.repeat) self.throwFlare();
+      if ((e.code === 'Digit1' || e.code === 'Numpad1') && !e.repeat) self.selectItem('battery');
+      if ((e.code === 'Digit2' || e.code === 'Numpad2') && !e.repeat) self.selectItem('bandage');
+      if ((e.code === 'Digit3' || e.code === 'Numpad3') && !e.repeat) self.selectItem('flare');
+      if ((e.code === 'Digit4' || e.code === 'Numpad4') && !e.repeat) self.toggleNvg();
+      if (e.code === 'KeyV' && !e.repeat && self.nvgOn) {
+        self.triggerNvgFlash();
+      }
       if (e.code === 'KeyM' || e.code === 'Tab') {
         e.preventDefault();
         if (!e.repeat && (!LO.ver || LO.ver().townMap)) self.toggleMap();
@@ -304,18 +334,27 @@
       if (e.button === 0) {
         if (self.mapOpen) { self.toggleMap(false); return; }
         if (self.cameraUp) self.takePhoto();
+        else if (self.equippedItem) self.useEquippedItem();
+        else if (self.nvgOn) self.triggerNvgFlash();
         else self.hint && self.hint('Raise your camera first — hold RIGHT MOUSE or press Q' + (LO.isTouch ? ' (tap CAMERA)' : ''));
       }
     };
     const onMouseUp = e => { if (e.button === 2) self.cameraUp = false; };
+    const onWheel = e => {
+      if (!self.enabled || document.pointerLockElement == null) return;
+      if (self.downed || self.alive === false || self.mapOpen || self.hidden || self.cameraUp) return;
+      if (!e.deltaY) return;
+      self.cycleEquippedItem(e.deltaY > 0 ? 1 : -1);
+    };
     const onContextMenu = e => e.preventDefault();
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     document.addEventListener('mousemove', onMouseMove);
     document.addEventListener('mousedown', onMouseDown);
     document.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('wheel', onWheel, { passive: true });
     document.addEventListener('contextmenu', onContextMenu);
-    this._boundHandlers = { onKeyDown, onKeyUp, onMouseMove, onMouseDown, onMouseUp, onContextMenu };
+    this._boundHandlers = { onKeyDown, onKeyUp, onMouseMove, onMouseDown, onMouseUp, onWheel, onContextMenu };
   };
 
   Player.prototype.dispose = function () {
@@ -326,6 +365,7 @@
       document.removeEventListener('mousemove', h.onMouseMove);
       document.removeEventListener('mousedown', h.onMouseDown);
       document.removeEventListener('mouseup', h.onMouseUp);
+      if (h.onWheel) window.removeEventListener('wheel', h.onWheel);
       document.removeEventListener('contextmenu', h.onContextMenu);
       this._boundHandlers = null;
     }
@@ -344,16 +384,30 @@
       for (let i = 0; i < this.activeFlares.length; i++) {
         const f = this.activeFlares[i];
         if (f && f.mesh && f.mesh.parent) f.mesh.parent.remove(f.mesh);
-        if (f && f.light && f.light.parent) f.light.parent.remove(f.light);
       }
       this.activeFlares.length = 0;
+    }
+    if (this._flareWarmupMesh && this._flareWarmupMesh.parent) {
+      this._flareWarmupMesh.parent.remove(this._flareWarmupMesh);
+    }
+    this._flareWarmupMesh = null;
+    if (this.flareLightPool && this.scene) {
+      for (let i = 0; i < this.flareLightPool.length; i++) {
+        const fl = this.flareLightPool[i];
+        if (fl && fl.parent === this.scene) this.scene.remove(fl);
+      }
+      this.flareLightPool.length = 0;
     }
     if (this.camera) {
       if (this.flash && this.flash.parent === this.camera) this.camera.remove(this.flash);
       if (this.flashTarget && this.flashTarget.parent === this.camera) this.camera.remove(this.flashTarget);
       if (this.burst && this.burst.parent === this.camera) this.camera.remove(this.burst);
+      if (this.handLight && this.handLight.parent === this.camera) this.camera.remove(this.handLight);
+      if (this.handRoot && this.handRoot.parent === this.camera) this.camera.remove(this.handRoot);
       if (this.camera.parent) this.camera.parent.remove(this.camera);
     }
+    this.handLight = null;
+    this.handRoot = null;
     this.world = null;
     this.scene = null;
   };
@@ -389,8 +443,65 @@
       return;
     }
     this.flashOn = !this.flashOn;
+    if (this.flashOn && this.nvgOn) {
+      this.nvgOn = false;
+      LO.audio.nvgToggle && LO.audio.nvgToggle(false);
+    }
     LO.audio.click(this.flashOn);
     this.onFlashToggle && this.onFlashToggle(this.flashOn);
+  };
+
+  Player.prototype.toggleNvg = function () {
+    if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
+    if (!this.hasNvg) {
+      const unlocked = LO.Settings && LO.Settings.isNvgUnlocked && LO.Settings.isNvgUnlocked();
+      this.hint && this.hint(unlocked
+        ? 'Pick up the Night Vision Goggles from the crate by the green flare near the car.'
+        : 'Night Vision Goggles unlock after beating v2.9.2 or newer.', 3600);
+      LO.audio.click && LO.audio.click(false);
+      return false;
+    }
+    if (this.hidden || this.mapOpen) return false;
+    if (!this.nvgOn && this.battery <= 0) {
+      LO.audio.click && LO.audio.click(false);
+      this.hint && this.hint('Battery is dead — load a spare battery to power NVG.');
+      return false;
+    }
+    if (this.cameraUp) this.cameraUp = false;
+    this.nvgOn = !this.nvgOn;
+    if (this.nvgOn && this.flashOn) {
+      this.flashOn = false;
+      LO.audio.click && LO.audio.click(false);
+    }
+    LO.audio.nvgToggle && LO.audio.nvgToggle(this.nvgOn);
+    this.onNvgToggle && this.onNvgToggle(this.nvgOn);
+    return this.nvgOn;
+  };
+
+  Player.prototype.triggerNvgFlash = function () {
+    if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
+    if (!this.hasNvg || !this.nvgOn || this.hidden || this.mapOpen) return false;
+    if ((this.nvgFlashCd || 0) > 0) {
+      this.hint && this.hint(`NVG FLASH recharging (${this.nvgFlashCd.toFixed(1)}s).`, 1800);
+      LO.audio.click && LO.audio.click(false);
+      return false;
+    }
+    this.nvgFlashCd = 10.0;
+    this.nvgFlashPulse = 1.0;
+    if (this.burst) this.burst.intensity = 22;
+    LO.audio.nvgFlash && LO.audio.nvgFlash();
+    this.addNoise(14, 'nvg_flash');
+    this.onNvgFlash && this.onNvgFlash();
+    return true;
+  };
+
+  Player.prototype.nearestNvgCrate = function () {
+    if (!this.world || !this.world.nvgCrate || this.hasNvg) return null;
+    const c = this.world.nvgCrate;
+    if (!c.group || !c.group.visible || c.taken) return null;
+    const d = Math.hypot(this.pos.x - c.x, this.pos.z - c.z);
+    if (d > 3.2 || Math.abs((this.pos.y || 0) - (c.y || 0)) > 2.2) return null;
+    return c;
   };
 
   // ------------------------------------------------------------
@@ -408,8 +519,11 @@
     this.trapSlowTimer = Math.max(0, (this.trapSlowTimer || 0) - dt);
     this.rootPinTimer = Math.max(0, (this.rootPinTimer || 0) - dt);
     this.crowStaticTimer = Math.max(0, (this.crowStaticTimer || 0) - dt);
+    this.nvgFlashCd = Math.max(0, (this.nvgFlashCd || 0) - dt);
+    this.nvgFlashPulse = Math.max(0, (this.nvgFlashPulse || 0) - dt * 3.8);
     if (this.downed) {
       this.flashOn = false;
+      this.nvgOn = false;
       this.cameraUp = false;
       this.mapOpen = false;
       this.silentTime = 0;
@@ -774,11 +888,17 @@
 
     // ---------- battery ----------
     const admB = LO.admin || {};
+    if (this.nvgOn && (this.hidden || this.mapOpen || this.cameraUp || !this.hasNvg)) {
+      this.nvgOn = false;
+    }
     if (admB.infBattery) {
       this.battery = 100;
     } else if (this.flashOn) {
       this.battery = Math.max(0, this.battery - dt * 100 / 360);
       if (this.battery <= 0) { this.flashOn = false; LO.audio.click(false); this.hint && this.hint('The flashlight died.'); }
+    } else if (this.nvgOn) {
+      this.battery = Math.max(0, this.battery - dt * 100 / 260);
+      if (this.battery <= 0) { this.nvgOn = false; LO.audio.nvgToggle && LO.audio.nvgToggle(false); this.hint && this.hint('Night vision battery depleted.'); }
     }
     let flick = 0;
     if (this.flashOn && this.battery < 15 && Math.random() < 0.08) flick = 1;
@@ -797,6 +917,7 @@
       n = moving ? 2 : 0;
     } else {
       if (this.flashOn) n += NOISE.flashlight;
+      if (this.nvgOn) n += NOISE.nvg;
       if (this.moving && !this.hidden) {
         n += this.sprinting ? NOISE.sprint : this.crouch > 0.5 ? NOISE.crouch : NOISE.walk;
         if (Vn.forestRing && inForest) n += this.sprinting ? 8 : this.crouch > 0.5 ? 2.5 : 5;
@@ -856,7 +977,7 @@
             this.bandages++;
             LO.audio.pickup();
             this.onPickup && this.onPickup(pi, 'bandage');
-            this.hint && this.hint(`Bandage picked up (${this.bandages}/${MAX_BANDAGES}). Press 2 to heal +40 HP.`);
+            this.hint && this.hint(`Bandage picked up (${this.bandages}/${MAX_BANDAGES}). Press 2 to equip, then Click or press 2 to heal.`);
             continue;
           }
           if (p.type === 'flare') {
@@ -868,7 +989,7 @@
             this.flares++;
             LO.audio.pickup();
             this.onPickup && this.onPickup(pi, 'flare');
-            this.hint && this.hint(`Noise Flare picked up (${this.flares}/${MAX_FLARES}). Press 3 to throw a 52m decoy.`);
+            this.hint && this.hint(`Noise Flare picked up (${this.flares}/${MAX_FLARES}). Press 3 to equip, then Click or press 3 to throw.`);
             continue;
           }
           // battery pickup: store spare (up to 2) or auto-charge if spares are full
@@ -877,7 +998,7 @@
             this.batteries++;
             LO.audio.pickup();
             this.onPickup && this.onPickup(pi, 'battery');
-            this.hint && this.hint(`Battery collected (${this.batteries}/${MAX_BATTERIES}). Press 1 to load (+45%).`);
+            this.hint && this.hint(`Battery collected (${this.batteries}/${MAX_BATTERIES}). Press 1 to equip, then Click or press 1 to load.`);
           } else if (this.battery < 98) {
             p.taken = true; p.mesh.visible = false;
             this.battery = Math.min(100, this.battery + 45);
@@ -967,6 +1088,7 @@
           const gen = this.nearestGenerator();
           const sd = this.nearestSatelliteDish();
           const fc = this.nearestFuelCan();
+          const nvgC = this.nearestNvgCrate();
           const sr = this.nearestSheriffRadio();
           const wm = this.nearestWallMap();
           const lad = this.nearestLadder();
@@ -978,6 +1100,7 @@
           else if (gen) this.prompt = gen.active ? 'Generator Online (Powering Grid)' : (this.fuelCans > 0 ? `<kbd>E</kbd>Fuel & Start Generator (${this.fuelCans}/3 Cans)` : 'Generator Offline — Need Fuel Can');
           else if (sd) this.prompt = '<kbd>E</kbd>Pick Up Satellite Dish';
           else if (fc) this.prompt = this.fuelCans >= 3 ? 'Fuel Capacity Full (3/3 Cans)' : '<kbd>E</kbd>Take Fuel Can';
+          else if (nvgC) this.prompt = '<kbd>E</kbd>Take Night Vision Goggles';
           else if (wm) this.prompt = '<kbd>E</kbd>Take Town Map';
           else if (lad) this.prompt = '<kbd>E</kbd>Climb Cell Tower Ladder';
           else if (sr) this.prompt = sr.interactCount > 0 ? `<kbd>E</kbd>Do Not Pick Up (${sr.interactCount}/3)` : '<kbd>E</kbd>Inspect Dispatch Radio';
@@ -1167,6 +1290,7 @@
       this.flash.position.set(0.28, -0.22, 0);
       this.flashTarget.position.set(0.1, -0.1, -10);
     }
+    this.updateHandViewmodel && this.updateHandViewmodel(dt, time);
   };
 
   function collideList(p, list) {
@@ -1277,13 +1401,602 @@
   };
 
   // ------------------------------------------------------------
-  //  SURVIVAL ITEMS — Battery [1], Bandage [2], Noise Flare [3]
+  //  3D HAND-HELD VIEWMODEL + SURVIVAL ITEMS — Battery [1], Bandage [2], Noise Flare [3]
   // ------------------------------------------------------------
+  Player.prototype.initHandViewmodel = function (camera) {
+    if (!camera || this.handRoot) return;
+    const root = new THREE.Group();
+    root.visible = false;
+    camera.add(root);
+    this.handRoot = root;
+
+    // Always-visible single pooled camera PointLight (prevents NUM_POINT_LIGHTS shader recompiles on equip/holster/flare strike)
+    const hLight = new THREE.PointLight(0xdce6ff, 0, 1.05, 2.0);
+    hLight.position.set(0.04, 0.16, -0.18);
+    camera.add(hLight);
+    this.handLight = hLight;
+    this.flareHandLight = null;
+
+    // Pre-allocated fixed pool of 2 world-space PointLights for burning flares (zero shader spikes on throw/burnout)
+    this.flareLightPool = [];
+    if (this.scene) {
+      for (let fi = 0; fi < 2; fi++) {
+        const pl = new THREE.PointLight(0xff3824, 0, 20, 1.6);
+        pl.position.set(0, -50, 0);
+        this.scene.add(pl);
+        this.flareLightPool.push(pl);
+      }
+    }
+
+    const sleeveMat = new THREE.MeshLambertMaterial({ color: 0x1f2429 });
+    const cuffMat = new THREE.MeshLambertMaterial({ color: 0x13161a });
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0xb6876d });
+    const knuckleMat = new THREE.MeshLambertMaterial({ color: 0xa4755b });
+
+    function buildArm(side) {
+      const armPivot = new THREE.Group();
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, 0.28, 10), sleeveMat);
+      sleeve.rotation.x = Math.PI * 0.5;
+      sleeve.position.set(0, -0.015, 0.19);
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.043, 0.045, 10), cuffMat);
+      cuff.rotation.x = Math.PI * 0.5;
+      cuff.position.set(0, -0.012, 0.055);
+      const palm = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.026, 0.082), skinMat);
+      palm.position.set(0, -0.008, -0.008);
+      const fingerGroup = new THREE.Group();
+      fingerGroup.position.set(0, -0.004, -0.048);
+      for (let f = 0; f < 4; f++) {
+        const fx = (f - 1.5) * 0.0155 * side;
+        const seg1 = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.015, 0.036), knuckleMat);
+        seg1.position.set(fx, -0.004, -0.016);
+        seg1.rotation.x = 0.55;
+        const seg2 = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.013, 0.028), skinMat);
+        seg2.position.set(fx, -0.018, -0.034);
+        seg2.rotation.x = 1.15;
+        fingerGroup.add(seg1, seg2);
+      }
+      const thumbPivot = new THREE.Group();
+      thumbPivot.position.set(-0.034 * side, 0.002, 0.008);
+      const thumb1 = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.015, 0.038), skinMat);
+      thumb1.position.set(-0.008 * side, 0.008, -0.018);
+      thumb1.rotation.set(0.32, 0.36 * side, 0);
+      thumbPivot.add(thumb1);
+
+      const itemAnchor = new THREE.Group();
+      itemAnchor.position.set(-0.005 * side, 0.018, -0.024);
+
+      armPivot.add(sleeve, cuff, palm, fingerGroup, thumbPivot, itemAnchor);
+      return { root: armPivot, palm, fingers: fingerGroup, thumb: thumbPivot, anchor: itemAnchor };
+    }
+
+    this.rightHand = buildArm(1);
+    this.leftHand = buildArm(-1);
+    this.leftHand.root.visible = false;
+    root.add(this.rightHand.root, this.leftHand.root);
+
+    // ---- 3D Item: Battery ----
+    const batGrp = new THREE.Group();
+    const batBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.025, 0.025, 0.095, 12),
+      new THREE.MeshLambertMaterial({ color: 0x1c1f24 })
+    );
+    const batBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0256, 0.0256, 0.018, 12),
+      new THREE.MeshLambertMaterial({ color: 0xc9962b, emissive: 0x3b2905 })
+    );
+    batBand.position.y = -0.008;
+    const batCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.026, 0.026, 0.030, 12),
+      new THREE.MeshLambertMaterial({ color: 0xf2bf3f, emissive: 0x452d05 })
+    );
+    batCap.position.y = 0.034;
+    const batNub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.009, 0.009, 0.008, 10),
+      new THREE.MeshLambertMaterial({ color: 0xd8dce2 })
+    );
+    batNub.position.y = 0.052;
+    const batBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.024, 0.024, 0.008, 12),
+      new THREE.MeshLambertMaterial({ color: 0x9aa2ad })
+    );
+    batBase.position.y = -0.048;
+    batGrp.add(batBody, batBand, batCap, batNub, batBase);
+    batGrp.visible = false;
+
+    // ---- 3D Item: Bandage ----
+    const bndGrp = new THREE.Group();
+    const bndPouch = new THREE.Mesh(
+      new THREE.BoxGeometry(0.084, 0.028, 0.068),
+      new THREE.MeshLambertMaterial({ color: 0xe8e3d8, emissive: 0x181715 })
+    );
+    const bndRoll = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.016, 0.016, 0.066, 10),
+      new THREE.MeshLambertMaterial({ color: 0xf2ede3, emissive: 0x181715 })
+    );
+    bndRoll.rotation.x = Math.PI * 0.5;
+    bndRoll.position.set(-0.038, 0.002, 0);
+    const crossMat = new THREE.MeshBasicMaterial({ color: 0xcf2626 });
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.004, 0.014), crossMat);
+    crossH.position.set(0.006, 0.015, 0);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.004, 0.042), crossMat);
+    crossV.position.set(0.006, 0.015, 0);
+    bndGrp.add(bndPouch, bndRoll, crossH, crossV);
+    bndGrp.visible = false;
+
+    // Bandage wrap cloth strip stretched across hands during apply animation
+    const wrapStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 0.006, 0.044),
+      new THREE.MeshLambertMaterial({ color: 0xf0ebe1, emissive: 0x1d1b18 })
+    );
+    wrapStrip.visible = false;
+    root.add(wrapStrip);
+    this.bandageWrapStrip = wrapStrip;
+
+    // ---- 3D Item: Noise Flare ----
+    const flrGrp = new THREE.Group();
+    const flrTube = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.018, 0.145, 12),
+      new THREE.MeshLambertMaterial({ color: 0xaa1d1d, emissive: 0x220404 })
+    );
+    const flrGrip = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0192, 0.0192, 0.048, 12),
+      new THREE.MeshLambertMaterial({ color: 0x181a1f })
+    );
+    flrGrip.position.y = -0.025;
+    const flrCollar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0205, 0.0205, 0.020, 12),
+      new THREE.MeshLambertMaterial({ color: 0xd4a442, emissive: 0x2d1f07 })
+    );
+    flrCollar.position.y = 0.064;
+    const flrHead = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.015, 0.017, 0.016, 10),
+      new THREE.MeshLambertMaterial({ color: 0x3b231d, emissive: 0x1a0804 })
+    );
+    flrHead.position.y = 0.080;
+    const flrTipSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: _flareGlowTex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }));
+    flrTipSprite.position.set(0, 0.092, 0);
+    flrTipSprite.scale.set(0.0, 0.0, 1);
+    flrGrp.add(flrTube, flrGrip, flrCollar, flrHead, flrTipSprite);
+    flrGrp.visible = false;
+    this.flareTipSprite = flrTipSprite;
+
+    this.rightHand.anchor.add(batGrp, bndGrp, flrGrp);
+    this.handItemModels = { battery: batGrp, bandage: bndGrp, flare: flrGrp };
+
+    // Shared projectile glow material & hidden warmup mesh so first flare throw triggers zero uploads/compiles
+    if (this.scene && !this._flareWarmupMesh) {
+      const wm = this._createFlareMesh();
+      wm.visible = false;
+      wm.position.set(0, -50, 0);
+      this.scene.add(wm);
+      this._flareWarmupMesh = wm;
+    }
+  };
+
+  Player.prototype.setCompileWarmup = function (on) {
+    if (!this.handRoot) return;
+    if (on) {
+      this._warmupPrev = {
+        rootVis: this.handRoot.visible,
+        leftVis: this.leftHand ? this.leftHand.root.visible : false,
+        stripVis: this.bandageWrapStrip ? this.bandageWrapStrip.visible : false,
+        batVis: this.handItemModels && this.handItemModels.battery ? this.handItemModels.battery.visible : false,
+        bndVis: this.handItemModels && this.handItemModels.bandage ? this.handItemModels.bandage.visible : false,
+        flrVis: this.handItemModels && this.handItemModels.flare ? this.handItemModels.flare.visible : false,
+        tipScale: this.flareTipSprite ? this.flareTipSprite.scale.x : 0,
+        handInt: this.handLight ? this.handLight.intensity : 0,
+        flarePoolInt: this.flareLightPool && this.flareLightPool[0] ? this.flareLightPool[0].intensity : 0,
+        wmVis: this._flareWarmupMesh ? this._flareWarmupMesh.visible : false,
+      };
+      this.handRoot.visible = true;
+      if (this.leftHand) this.leftHand.root.visible = true;
+      if (this.bandageWrapStrip) this.bandageWrapStrip.visible = true;
+      if (this.handItemModels) {
+        if (this.handItemModels.battery) this.handItemModels.battery.visible = true;
+        if (this.handItemModels.bandage) this.handItemModels.bandage.visible = true;
+        if (this.handItemModels.flare) this.handItemModels.flare.visible = true;
+      }
+      if (this.flareTipSprite) this.flareTipSprite.scale.set(0.14, 0.14, 1);
+      if (this.handLight) this.handLight.intensity = 0.55;
+      if (this.flareLightPool && this.flareLightPool[0]) this.flareLightPool[0].intensity = 2.0;
+      if (this._flareWarmupMesh) {
+        this._flareWarmupMesh.position.set(
+          this.pos ? this.pos.x : 0,
+          (this.pos ? this.pos.y : 0) + 1.0,
+          (this.pos ? this.pos.z : 0) + 2.0
+        );
+        this._flareWarmupMesh.visible = true;
+      }
+    } else if (this._warmupPrev) {
+      const pr = this._warmupPrev;
+      this._warmupPrev = null;
+      this.handRoot.visible = pr.rootVis;
+      if (this.leftHand) this.leftHand.root.visible = pr.leftVis;
+      if (this.bandageWrapStrip) this.bandageWrapStrip.visible = pr.stripVis;
+      if (this.handItemModels) {
+        if (this.handItemModels.battery) this.handItemModels.battery.visible = pr.batVis;
+        if (this.handItemModels.bandage) this.handItemModels.bandage.visible = pr.bndVis;
+        if (this.handItemModels.flare) this.handItemModels.flare.visible = pr.flrVis;
+      }
+      if (this.flareTipSprite) this.flareTipSprite.scale.set(pr.tipScale, pr.tipScale, 1);
+      if (this.handLight) this.handLight.intensity = pr.handInt;
+      if (this.flareLightPool && this.flareLightPool[0]) this.flareLightPool[0].intensity = pr.flarePoolInt;
+      if (this._flareWarmupMesh) {
+        this._flareWarmupMesh.visible = pr.wmVis;
+        this._flareWarmupMesh.position.set(0, -50, 0);
+      }
+    }
+  };
+
+  Player.prototype.getItemCount = function (type) {
+    if (type === 'battery') return this.batteries || 0;
+    if (type === 'bandage') return this.bandages || 0;
+    if (type === 'flare') return this.flares || 0;
+    return 0;
+  };
+
+  Player.prototype.holsterItem = function () {
+    if (!this.equippedItem) return false;
+    this.equippedItem = null;
+    LO.audio.click && LO.audio.click(false);
+    this.onEquipChange && this.onEquipChange(null, 'holster');
+    return true;
+  };
+
+  Player.prototype.selectItem = function (type) {
+    if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
+    if (this.hidden || this.onLadder || this.onZipline || this.mapOpen) return false;
+    if (type !== 'battery' && type !== 'bandage' && type !== 'flare') return false;
+    if (this.handAnim && this.handAnim.mode === 'using') return false;
+
+    const count = this.getItemCount(type);
+    const infBat = type === 'battery' && !!(LO.admin && LO.admin.infBattery);
+    if (!infBat && count <= 0) {
+      if (this.equippedItem === type) this.equippedItem = null;
+      LO.audio.click && LO.audio.click(false);
+      this.onItemEmpty && this.onItemEmpty(type);
+      const emptyMsg = type === 'battery' ? 'No spare batteries.' : type === 'bandage' ? 'No bandages carried.' : 'No noise flares carried.';
+      this.hint && this.hint(emptyMsg);
+      return false;
+    }
+
+    // Pressing the already-equipped slot key or clicking the equipped slot uses the item immediately
+    if (this.equippedItem === type && !this.cameraUp) {
+      return this.useEquippedItem();
+    }
+
+    if (this.cameraUp) this.cameraUp = false;
+    const switched = this.equippedItem !== type;
+    this.equippedItem = type;
+    if (switched) {
+      this.handSwitchT = 1.0;
+      LO.audio.click && LO.audio.click(true);
+      this.onEquipChange && this.onEquipChange(type, 'equip');
+    }
+    return true;
+  };
+
+  Player.prototype.cycleEquippedItem = function (dir) {
+    if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
+    if (this.hidden || this.onLadder || this.onZipline || this.mapOpen || this.cameraUp) return false;
+    if (this.handAnim && this.handAnim.mode === 'using') return false;
+
+    const infBat = !!(LO.admin && LO.admin.infBattery);
+    const order = [null];
+    if (infBat || (this.batteries || 0) > 0) order.push('battery');
+    if ((this.bandages || 0) > 0) order.push('bandage');
+    if ((this.flares || 0) > 0) order.push('flare');
+    if (order.length <= 1) {
+      if (this.equippedItem) this.holsterItem();
+      return false;
+    }
+    const idx = Math.max(0, order.indexOf(this.equippedItem));
+    const nextIdx = (idx + (dir >= 0 ? 1 : -1) + order.length) % order.length;
+    const next = order[nextIdx];
+    if (next === null) return this.holsterItem();
+    this.equippedItem = next;
+    this.handSwitchT = 1.0;
+    LO.audio.click && LO.audio.click(true);
+    this.onEquipChange && this.onEquipChange(next, 'equip');
+    return true;
+  };
+
+  Player.prototype.useEquippedItem = function () {
+    if (!this.equippedItem) return false;
+    if (this.equippedItem === 'battery') return this.useBattery();
+    if (this.equippedItem === 'bandage') return this.useBandage();
+    if (this.equippedItem === 'flare') return this.throwFlare();
+    return false;
+  };
+
+  Player.prototype.clearHandViewmodel = function () {
+    if (this._pendingFlare && this.scene) {
+      const pf = this._pendingFlare;
+      this._pendingFlare = null;
+      this.spawnFlareProjectile(pf.origin, pf.vel, false);
+      this.onFlareThrow && this.onFlareThrow(pf.origin, pf.vel);
+    }
+    this.equippedItem = null;
+    this.handAnim = null;
+    this.handRaise = 0;
+    this.handSwitchT = 0;
+    if (this.handRoot) this.handRoot.visible = false;
+    if (this.handLight) {
+      this.handLight.intensity = 0;
+      this.handLight.color.setHex(0xdce6ff);
+      this.handLight.distance = 1.05;
+      this.handLight.decay = 2.0;
+    }
+    if (this.bandageWrapStrip) this.bandageWrapStrip.visible = false;
+    if (this.leftHand) this.leftHand.root.visible = false;
+  };
+
+  Player.prototype.updateHandViewmodel = function (dt, time) {
+    if (!this.handRoot) return;
+    const stepDt = Math.min(0.05, dt || 0.016);
+    const playing = !LO.debug || LO.debug.state === 'play';
+    const canHold = playing && this.enabled && this.alive !== false && !this.downed &&
+      !this.hidden && !this.hideAnim && !this.mapOpen && !this.onLadder && !this.onZipline && !this.cameraUp;
+
+    if (!playing || this.alive === false || this.downed) {
+      if (this._pendingFlare) {
+        const pf = this._pendingFlare;
+        this._pendingFlare = null;
+        this.spawnFlareProjectile(pf.origin, pf.vel, false);
+        this.onFlareThrow && this.onFlareThrow(pf.origin, pf.vel);
+      }
+      this.handAnim = null;
+      this.handRaise = 0;
+      this.handRoot.visible = false;
+      if (this.handLight) this.handLight.intensity = 0;
+      if (this.bandageWrapStrip) this.bandageWrapStrip.visible = false;
+      if (this.leftHand) this.leftHand.root.visible = false;
+      return;
+    }
+
+    // Advance active use animation
+    let anim = this.handAnim;
+    if (anim) {
+      anim.t += stepDt;
+      if (anim.item === 'flare' && this._pendingFlare && (anim.t >= 0.11 || !canHold)) {
+        const pf = this._pendingFlare;
+        this._pendingFlare = null;
+        this.spawnFlareProjectile(pf.origin, pf.vel, false);
+        this.onFlareThrow && this.onFlareThrow(pf.origin, pf.vel);
+      }
+      if (anim.t >= anim.dur) {
+        this.handAnim = null;
+        anim = null;
+        if (this.equippedItem && this.getItemCount(this.equippedItem) <= 0 && !(this.equippedItem === 'battery' && LO.admin && LO.admin.infBattery)) {
+          this.equippedItem = null;
+        }
+      }
+    }
+
+    const activeItem = anim ? anim.item : (canHold ? this.equippedItem : null);
+    const wantRaised = canHold && !!activeItem;
+    const riseRate = wantRaised ? 9.5 : 11.5;
+    this.handRaise = Math.max(0, Math.min(1, (this.handRaise || 0) + (wantRaised ? 1 : -1) * stepDt * riseRate));
+    this.handSwitchT = Math.max(0, (this.handSwitchT || 0) - stepDt * 4.2);
+
+    if (this.handRaise <= 0.004 && !anim) {
+      this.handRoot.visible = false;
+      if (this.handLight) this.handLight.intensity = 0;
+      if (this.bandageWrapStrip) this.bandageWrapStrip.visible = false;
+      if (this.leftHand) this.leftHand.root.visible = false;
+      return;
+    }
+
+    this.handRoot.visible = true;
+    const raiseEase = 1 - Math.pow(1 - this.handRaise, 3);
+    const swX = this.handSwitchT || 0;
+    const switchDip = Math.sin(swX * Math.PI) * 0.11;
+
+    // Show only the active 3D item (except after flare release mid-throw!)
+    const models = this.handItemModels || {};
+    const flareReleased = !!(anim && anim.item === 'flare' && anim.t >= 0.11 && !this._pendingFlare);
+    if (models.battery) models.battery.visible = activeItem === 'battery';
+    if (models.bandage) models.bandage.visible = activeItem === 'bandage' && !(anim && anim.item === 'bandage' && anim.t > 0.24 && anim.t < 0.62);
+    if (models.flare) models.flare.visible = activeItem === 'flare' && !flareReleased;
+
+    // Base rest pose per item + tactile sway
+    const sx = (this.swayX || 0) * 0.022;
+    const sy = (this.swayY || 0) * 0.018;
+    const tNow = time || 0;
+    const idleFloat = Math.sin(tNow * 2.1) * 0.004;
+
+    let rx = 0.20 + sx, ry = -0.22 + sy + idleFloat - (1 - raiseEase) * 0.26 - switchDip, rz = -0.34;
+    let rRotX = -0.14 + sy * 1.4 - (1 - raiseEase) * 0.45 - switchDip * 2.2;
+    let rRotY = -0.26 - sx * 1.2 + (1 - raiseEase) * 0.35;
+    let rRotZ = 0.18 + swX * 0.32;
+
+    let lx = -0.26, ly = -0.44, lz = -0.32;
+    let lRotX = 0.15, lRotY = 0.42, lRotZ = -0.32;
+    let showLeft = false;
+    let showStrip = false;
+    let flareGlowAmt = 0;
+
+    if (activeItem === 'battery') {
+      rRotX += 0.16; rRotZ += 0.18;
+      if (this.rightHand) {
+        this.rightHand.fingers.rotation.x = 0.22;
+        this.rightHand.thumb.rotation.z = -0.15;
+      }
+    } else if (activeItem === 'bandage') {
+      rx -= 0.03; ry += 0.01; rz -= 0.02;
+      rRotX += 0.24; rRotY -= 0.16; rRotZ -= 0.08;
+      if (this.rightHand) {
+        this.rightHand.fingers.rotation.x = -0.12;
+        this.rightHand.thumb.rotation.z = 0.08;
+      }
+    } else if (activeItem === 'flare') {
+      rx += 0.01; ry -= 0.01;
+      rRotX += 0.32; rRotZ -= 0.12;
+      if (this.rightHand) {
+        this.rightHand.fingers.rotation.x = 0.35;
+        this.rightHand.thumb.rotation.z = -0.22;
+      }
+    }
+
+    // Item-specific Use Choreography
+    if (anim) {
+      const p = Math.min(1, anim.t / anim.dur);
+      if (anim.item === 'battery') {
+        showLeft = p > 0.04 && p < 0.92;
+        if (p < 0.36) {
+          const k = p / 0.36;
+          const ease = k * k * (3 - 2 * k);
+          rx -= ease * 0.06;
+          ry += ease * 0.07;
+          rz += ease * 0.04;
+          rRotX += ease * 0.55;
+          rRotZ -= ease * 0.42;
+          lx = -0.02 - (1 - ease) * 0.18; ly = -0.22 - (1 - ease) * 0.14; lz = -0.34;
+          lRotX = 0.35; lRotY = 0.55; lRotZ = -0.25;
+        } else if (p < 0.62) {
+          const k = (p - 0.36) / 0.26;
+          const slam = Math.sin(k * Math.PI);
+          rx -= 0.06 + slam * 0.045;
+          ry += 0.07 + slam * 0.045;
+          rz += 0.04 + slam * 0.055;
+          rRotX += 0.55 - slam * 0.24;
+          rRotZ -= 0.42;
+          lx = -0.02 - slam * 0.02; ly = -0.22 + slam * 0.03; lz = -0.34 + slam * 0.02;
+          lRotX = 0.42; lRotY = 0.5; lRotZ = -0.2;
+          if (!anim.slammed && p >= 0.40) {
+            anim.slammed = true;
+            this.shake = Math.max(this.shake || 0, 0.065);
+          }
+        } else {
+          const k = (p - 0.62) / 0.38;
+          const ease = 1 - k * k * (3 - 2 * k);
+          rx -= ease * 0.06;
+          ry += ease * 0.07;
+          rz += ease * 0.04;
+          rRotX += ease * 0.55;
+          rRotZ -= ease * 0.42;
+          lx = -0.02 - (1 - ease) * 0.24; ly = -0.22 - (1 - ease) * 0.22; lz = -0.34;
+        }
+      } else if (anim.item === 'bandage') {
+        showLeft = true;
+        if (p < 0.25) {
+          const k = p / 0.25;
+          const e = k * k * (3 - 2 * k);
+          rx -= e * 0.10; ry += e * 0.04; rz -= e * 0.03;
+          rRotX += e * 0.25; rRotY -= e * 0.25;
+          lx = -0.28 + e * 0.20; ly = -0.40 + e * 0.22; lz = -0.35;
+          lRotX = 0.22; lRotY = 0.48; lRotZ = -0.18;
+        } else if (p < 0.78) {
+          const k = (p - 0.25) / 0.53;
+          const sweep = Math.sin(k * Math.PI * 2);
+          const wrapArc = Math.sin(k * Math.PI);
+          showStrip = true;
+          rx = 0.09 + sweep * 0.055;
+          ry = -0.17 + wrapArc * 0.035 + Math.cos(k * Math.PI * 2) * 0.022;
+          rz = -0.36 - wrapArc * 0.03;
+          rRotX = 0.25 + sweep * 0.18; rRotY = -0.45 + sweep * 0.22; rRotZ = 0.12 - sweep * 0.22;
+          lx = -0.10 - sweep * 0.055;
+          ly = -0.18 + wrapArc * 0.025 - Math.cos(k * Math.PI * 2) * 0.022;
+          lz = -0.36 - wrapArc * 0.02;
+          lRotX = 0.24 - sweep * 0.16; lRotY = 0.45 + sweep * 0.22; lRotZ = -0.16 + sweep * 0.22;
+          if (this.bandageWrapStrip) {
+            this.bandageWrapStrip.position.set((rx + lx) * 0.5, (ry + ly) * 0.5 + 0.015, -0.355);
+            this.bandageWrapStrip.rotation.set(0.35, 0, Math.atan2(ry - ly, rx - lx));
+            const span = Math.max(0.45, Math.hypot(rx - lx, ry - ly) * 3.6);
+            this.bandageWrapStrip.scale.set(span, 1, 1);
+          }
+        } else {
+          const k = (p - 0.78) / 0.22;
+          const e = 1 - k * k * (3 - 2 * k);
+          rx -= e * 0.10; ry += e * 0.04;
+          lx = -0.28 + e * 0.20; ly = -0.40 + e * 0.22; lz = -0.35;
+        }
+      } else if (anim.item === 'flare') {
+        if (p < 0.24) {
+          // Strike striker cap & ignite tip spark!
+          const k = p / 0.24;
+          const spark = Math.sin(k * Math.PI);
+          showLeft = true;
+          flareGlowAmt = 0.45 + k * 0.75;
+          rx += 0.04 * spark; ry += 0.05 * spark; rz += 0.06 * k;
+          rRotX += 0.25 + spark * 0.18; rRotZ += 0.18 * spark;
+          lx = 0.10 - (1 - spark) * 0.18; ly = -0.14 - (1 - spark) * 0.12; lz = -0.33;
+          lRotX = 0.45; lRotY = 0.35; lRotZ = -0.4;
+        } else if (p < 0.52) {
+          // Crisp whip forward & follow-through release
+          const k = (p - 0.24) / 0.28;
+          const thrust = Math.sin(Math.min(1, k * 1.15) * Math.PI * 0.5);
+          flareGlowAmt = Math.max(0, 1 - k * 2.2);
+          rx = 0.20 - thrust * 0.15;
+          ry = -0.18 + thrust * 0.09;
+          rz = -0.28 - thrust * 0.24;
+          rRotX = -0.10 - thrust * 0.92;
+          rRotY = -0.24 + thrust * 0.18;
+          rRotZ = 0.12 - thrust * 0.14;
+          if (this.rightHand) {
+            this.rightHand.fingers.rotation.x = 0.35 * (1 - thrust) - 0.35 * thrust;
+          }
+        } else {
+          // Smooth settle back from throw follow-through
+          const k = (p - 0.52) / 0.48;
+          const e = 1 - k * k * (3 - 2 * k);
+          rx = 0.20 - e * 0.14;
+          ry = -0.18 + e * 0.08 - (1 - e) * 0.04;
+          rz = -0.34 - e * 0.18;
+          rRotX = -0.02 - e * 0.85;
+          if (this.rightHand) {
+            this.rightHand.fingers.rotation.x = -0.25 * e + 0.35 * (1 - e);
+          }
+        }
+      }
+    }
+
+    if (this.rightHand) {
+      this.rightHand.root.position.set(rx, ry, rz);
+      this.rightHand.root.rotation.set(rRotX, rRotY, rRotZ);
+    }
+    if (this.leftHand) {
+      this.leftHand.root.visible = showLeft;
+      if (showLeft) {
+        this.leftHand.root.position.set(lx, ly, lz);
+        this.leftHand.root.rotation.set(lRotX, lRotY, lRotZ);
+      }
+    }
+    if (this.bandageWrapStrip) {
+      this.bandageWrapStrip.visible = showStrip;
+    }
+    if (this.flareTipSprite) {
+      const sp = flareGlowAmt > 0.01 ? (0.09 + flareGlowAmt * 0.09 + Math.sin(tNow * 45) * 0.015) : 0;
+      this.flareTipSprite.scale.set(sp, sp, 1);
+    }
+    if (this.handLight) {
+      if (flareGlowAmt > 0.01) {
+        this.handLight.color.setHex(0xff5229);
+        this.handLight.distance = 2.4;
+        this.handLight.decay = 1.65;
+        this.handLight.position.set(0.18, -0.08, -0.36);
+        this.handLight.intensity = Math.max(0.55 * raiseEase, 1.55 * flareGlowAmt);
+      } else {
+        this.handLight.color.setHex(0xdce6ff);
+        this.handLight.distance = 1.05;
+        this.handLight.decay = 2.0;
+        this.handLight.position.set(0.04, 0.16, -0.18);
+        this.handLight.intensity = 0.55 * raiseEase;
+      }
+    }
+  };
+
   Player.prototype.useBattery = function () {
     if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
     const infBat = !!(LO.admin && LO.admin.infBattery);
     if (!infBat && (this.batteries || 0) <= 0) {
       LO.audio.click && LO.audio.click(false);
+      this.onItemEmpty && this.onItemEmpty('battery');
       this.hint && this.hint('No spare batteries.');
       return false;
     }
@@ -1293,6 +2006,9 @@
     }
     if (!infBat) this.batteries--;
     this.battery = Math.min(100, this.battery + 45);
+    this.handAnim = { item: 'battery', mode: 'using', t: 0, dur: 0.54, slammed: false };
+    this.handRaise = Math.max(this.handRaise || 0, 0.55);
+    if (!infBat && this.batteries <= 0 && this.equippedItem === 'battery') this.equippedItem = null;
     LO.audio.pickup && LO.audio.pickup();
     this.hint && this.hint(`Loaded spare battery (+45%).`);
     return true;
@@ -1302,6 +2018,7 @@
     if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
     if ((this.bandages || 0) <= 0) {
       LO.audio.click && LO.audio.click(false);
+      this.onItemEmpty && this.onItemEmpty('bandage');
       this.hint && this.hint('No bandages carried.');
       return false;
     }
@@ -1313,6 +2030,9 @@
     this.health = Math.min(100, (this.health || 0) + 40);
     this.dizzy = 0;
     this.trapSlowTimer = Math.min(this.trapSlowTimer || 0, 0.4);
+    this.handAnim = { item: 'bandage', mode: 'using', t: 0, dur: 0.72 };
+    this.handRaise = Math.max(this.handRaise || 0, 0.55);
+    if (this.bandages <= 0 && this.equippedItem === 'bandage') this.equippedItem = null;
     LO.audio.bandageHeal ? LO.audio.bandageHeal() : (LO.audio.pickup && LO.audio.pickup());
     this.onHeal && this.onHeal(40);
     this.hint && this.hint('Applied bandage (+40 HP).');
@@ -1333,25 +2053,33 @@
     return new THREE.CanvasTexture(c);
   })();
 
-  Player.prototype.spawnFlareProjectile = function (origin, vel, isRemote) {
+  const _flareProjGlowMat = new THREE.SpriteMaterial({
+    map: _flareGlowTex,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  Player.prototype._createFlareMesh = function () {
     const grp = new THREE.Group();
     const stick = new THREE.Mesh(_flareGeo, _flareBodyMat);
-    const spMat = new THREE.SpriteMaterial({ map: _flareGlowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const glow = new THREE.Sprite(spMat);
+    const glow = new THREE.Sprite(_flareProjGlowMat);
     glow.position.set(0.11, 0.02, 0);
     glow.scale.set(1.2, 1.2, 1);
     grp.add(stick, glow);
+    grp.userData.glow = glow;
+    return grp;
+  };
+
+  Player.prototype.spawnFlareProjectile = function (origin, vel, isRemote) {
+    const grp = this._createFlareMesh();
+    const glow = grp.userData.glow;
     grp.position.copy(origin);
     this.scene.add(grp);
-    const light = new THREE.PointLight(0xff3824, 2.4, 20, 1.6);
-    light.position.copy(origin);
-    this.scene.add(light);
     LO.audio.flareIgnite && LO.audio.flareIgnite(origin);
     this.activeFlares.push({
       mesh: grp,
       glow,
-      glowMat: spMat,
-      light,
       vel: vel.clone(),
       landed: false,
       life: 10.5,
@@ -1364,6 +2092,7 @@
     if (!this.enabled || this.downed || this.alive === false || this.hidden || this.mapOpen || this.adminFrozen) return false;
     if ((this.flares || 0) <= 0) {
       LO.audio.click && LO.audio.click(false);
+      this.onItemEmpty && this.onItemEmpty('flare');
       this.hint && this.hint('No noise flares carried.');
       return false;
     }
@@ -1372,8 +2101,10 @@
     this.camera.getWorldDirection(dir);
     const origin = this.camera.position.clone().addScaledVector(dir, 0.55);
     const vel = dir.clone().multiplyScalar(15.5); vel.y += 4.2;
-    this.spawnFlareProjectile(origin, vel, false);
-    this.onFlareThrow && this.onFlareThrow(origin, vel);
+    this._pendingFlare = { origin, vel };
+    this.handAnim = { item: 'flare', mode: 'using', t: 0, dur: 0.46 };
+    this.handRaise = Math.max(this.handRaise || 0, 0.65);
+    if (this.flares <= 0 && this.equippedItem === 'flare') this.equippedItem = null;
     this.spike = Math.max(this.spike, 4);
     LO.audio.jumpGrunt && LO.audio.jumpGrunt();
     return true;
@@ -1381,7 +2112,13 @@
 
   Player.prototype.updateFlares = function (dt, time) {
     const W = this.world;
-    if (!this.activeFlares || !this.activeFlares.length) return;
+    const pool = this.flareLightPool || [];
+    if (!this.activeFlares || !this.activeFlares.length) {
+      for (let li = 0; li < pool.length; li++) {
+        if (pool[li].intensity !== 0) pool[li].intensity = 0;
+      }
+      return;
+    }
     for (let i = this.activeFlares.length - 1; i >= 0; i--) {
       const f = this.activeFlares[i];
       const p = f.mesh.position;
@@ -1404,10 +2141,7 @@
       f.life -= dt;
       const flicker = 0.78 + Math.sin((time || 0) * 34 + i * 2.1) * 0.22;
       const fade = Math.max(0, Math.min(1, f.life / 1.5));
-      if (f.light) {
-        f.light.position.set(p.x, p.y + 0.24, p.z);
-        f.light.intensity = 2.6 * flicker * fade;
-      }
+      f._lightInt = 2.6 * flicker * fade;
       if (f.glow) {
         const s = (1.1 + flicker * 0.45) * (0.4 + 0.6 * fade);
         f.glow.scale.set(s, s, 1);
@@ -1421,9 +2155,20 @@
       }
       if (f.life <= 0) {
         if (f.mesh && f.mesh.parent) f.mesh.parent.remove(f.mesh);
-        if (f.light && f.light.parent) f.light.parent.remove(f.light);
-        if (f.glowMat && f.glowMat.dispose) f.glowMat.dispose();
         this.activeFlares.splice(i, 1);
+      }
+    }
+    // Bind pre-allocated pooled PointLights to the most recent burning flares (never add/remove lights in scene!)
+    const activeCount = this.activeFlares.length;
+    for (let li = 0; li < pool.length; li++) {
+      const fIdx = activeCount - 1 - li;
+      if (fIdx >= 0) {
+        const f = this.activeFlares[fIdx];
+        const p = f.mesh.position;
+        pool[li].position.set(p.x, p.y + 0.24, p.z);
+        pool[li].intensity = f._lightInt || 0;
+      } else if (pool[li].intensity !== 0) {
+        pool[li].intensity = 0;
       }
     }
   };
@@ -1783,6 +2528,18 @@
     const fc = this.nearestFuelCan();
     if (fc) {
       this.onFuelPickup && this.onFuelPickup(fc);
+      return;
+    }
+    const nvgC = this.nearestNvgCrate();
+    if (nvgC) {
+      nvgC.taken = true;
+      if (nvgC.group) nvgC.group.visible = false;
+      this.hasNvg = true;
+      LO.audio.pickup && LO.audio.pickup();
+      this.onNvgPickup && this.onNvgPickup(nvgC);
+      this.hint && this.hint(LO.isTouch
+        ? 'Night Vision Goggles equipped! Tap NVG to toggle, FLASH to dispel The Mimic (10s CD).'
+        : 'Night Vision Goggles collected! Press [4] to toggle, [V] or Click to FLASH Mimic (10s CD).', 5200);
       return;
     }
     const sr = this.nearestSheriffRadio();
