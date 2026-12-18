@@ -2867,6 +2867,23 @@ body.berserk-evac #hud::after {
 #loading-pct {
   color: var(--ink);
 }
+#loading-continue {
+  margin-top: 6px;
+  text-align: center;
+  font-family: var(--font-title);
+  font-size: clamp(16px, 2vw, 22px);
+  letter-spacing: 3.5px;
+  color: var(--ink);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.98), 0 0 18px rgba(224, 42, 34, 0.45);
+  animation: loadingContinuePulse 1.5s ease-in-out infinite;
+}
+#loading-continue[hidden] {
+  display: none;
+}
+@keyframes loadingContinuePulse {
+  0%, 100% { opacity: 0.48; }
+  50% { opacity: 1; }
+}
 @media (max-width: 600px) {
   .loading-content {
     width: 90vw;

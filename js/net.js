@@ -354,6 +354,7 @@ window.LO = window.LO || {};
     _hostWatchdogTimer: null,
     _watchdogGraceUntil: 0,
     _lastWatchdogTickAt: 0,
+    _loadingBarrierActive: false,
     startedAt: 0,
     _hostToken: '',
     _heartbeatTimer: null,
@@ -1291,6 +1292,19 @@ window.LO = window.LO || {};
       this._pingTimer = setInterval(sendPing, 1000);
     },
 
+    setLoadBarrierActive(active) {
+      const next = !!active;
+      if (this._loadingBarrierActive === next) {
+        if (next) this.refreshAllLastSeen();
+        return;
+      }
+      this._loadingBarrierActive = next;
+      this.refreshAllLastSeen();
+      if (!next) {
+        this.markTransitionLoading(20000);
+      }
+    },
+
     markTransitionLoading(graceMs) {
       const now = Date.now();
       const until = now + Math.max(5000, Number(graceMs) || HOST_LOADING_GRACE_MS);
@@ -1317,6 +1331,11 @@ window.LO = window.LO || {};
       this._lastWatchdogTickAt = Date.now();
       this._hostWatchdogTimer = setInterval(() => {
         if (this.mode !== 'host' || this._closing) return;
+        if (this._loadingBarrierActive) {
+          this.refreshAllLastSeen();
+          this._lastWatchdogTickAt = Date.now();
+          return;
+        }
         const now = Date.now();
         const tickGap = now - (this._lastWatchdogTickAt || now);
         this._lastWatchdogTickAt = now;
@@ -1356,6 +1375,7 @@ window.LO = window.LO || {};
       }
       this._watchdogGraceUntil = 0;
       this._lastWatchdogTickAt = 0;
+      this._loadingBarrierActive = false;
     },
 
     // ============================================================
@@ -3072,6 +3092,7 @@ window.LO = window.LO || {};
       this.startedAt = 0;
       this._hostToken = '';
       this._closing = false;
+      this._loadingBarrierActive = false;
       this.localHiddenAdmin = false;
       this.players = [];
       this.remoteStates.clear();

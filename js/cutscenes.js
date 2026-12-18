@@ -32,16 +32,38 @@
     const { world: W, camera, siren, ui } = ctx;
     const A = LO.audio;
     const carStop = W.playerCarPos;
-    const car = W.car(carStop.x, -480, 0, { headlightsOn: true, noCollide: true, paint: W.mat({ color: 0x23384f, roughness: 0.4, metalness: 0.4 }) });
-    const lights = [];
-    [-0.65, 0.65].forEach(x => {
-      const l = new THREE.SpotLight(0xfff0d0, 6, 70, 0.45, 0.5, 1.2);
-      l.position.set(x, 0.8, 2.3);
-      const tg = new THREE.Object3D(); tg.position.set(x * 2, 0, 20);
-      car.add(l); car.add(tg); l.target = tg;
-      lights.push(l);
+    const carPaint = (W.M && W.M.playerCarPaint) || (W.M ? (W.M.playerCarPaint = W.mat({ color: 0x23384f, roughness: 0.4, metalness: 0.4 })) : null);
+    const car = W.car(carStop.x, -480, 0, { headlightsOn: true, noCollide: true, paint: carPaint });
+    // Volumetric headlight glow cones + reused pooled SpotLight (keeps scene SpotLight count constant -> zero shader recompile on skip/end)
+    const beamMat = (W.M && W.M.cutBeam) || (W.M ? (W.M.cutBeam = new THREE.MeshBasicMaterial({
+      color: 0xfff0d0, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    })) : null);
+    const beamGeo = W._cutBeamGeo || (W._cutBeamGeo = (() => {
+      const g = new THREE.ConeGeometry(4.2, 26, 16, 1, true);
+      g.rotateX(-Math.PI * 0.5);
+      g.translate(0, 0, 13);
+      return g;
+    })());
+    const beamCones = [];
+    if (beamMat) {
+      [-0.65, 0.65].forEach(x => {
+        const cone = new THREE.Mesh(beamGeo, beamMat);
+        cone.position.set(x, 0.72, 2.25);
+        cone.rotation.x = 0.05;
+        car.add(cone);
+        beamCones.push(cone);
+      });
+    }
+    const rf = W.remoteFlashLight || null;
+    const setHeadlights = on => {
+      for (let i = 0; i < beamCones.length; i++) beamCones[i].visible = !!on;
+      if (rf) rf.intensity = on ? 6.5 : 0;
+    };
+    setHeadlights(true);
+    ctx.cleanup.push(() => {
+      if (rf) rf.intensity = 0;
+      car.parent && car.parent.remove(car);
     });
-    ctx.cleanup.push(() => { car.parent && car.parent.remove(car); });
 
     siren.scripted = true;
     siren.pos.set(0, 0, 40);
@@ -63,6 +85,7 @@
       W.setBarricadesRammed && W.setBarricadesRammed();
     });
 
+    const plankGeo = W._cutPlankGeo || (W._cutPlankGeo = new THREE.BoxGeometry(1.15, 0.06, 0.24));
     function triggerBarricadeRam(impactZ) {
       rammed = true;
       ramClock = 0;
@@ -70,7 +93,6 @@
       A.boom && A.boom(0.65);
       ctx.shake(0.85);
       // spawn flying striped planks & wooden barricade splinters over/beside the hood
-      const plankGeo = new THREE.BoxGeometry(1.15, 0.06, 0.24);
       for (let i = 0; i < 16; i++) {
         const m = new THREE.Mesh(plankGeo, i % 2 === 0 ? W.M.barricade : W.M.wood);
         m.position.set(carStop.x + (Math.random() - 0.5) * 4.2, 0.55 + Math.random() * 0.7, impactZ + (Math.random() - 0.5) * 1.4);
@@ -114,10 +136,10 @@
       { at: 21.3, fn: () => A.say('player', 'But I heard the emergency calls. Those weren\'t gas leaks. Those were sirens.') },
       { at: 23.5, fn: () => A.siren(siren.voice, 'call', 0.7) },
       { at: 29.2, fn: () => A.say('player', '...Wait. What is that?') },
-      { at: 32.4, fn: () => { lights.forEach(l => l.intensity = 0); A.staticBurst(null, 0.6, 0.3); } },
-      { at: 32.75, fn: () => { lights.forEach(l => l.intensity = 6); } },
-      { at: 33.0, fn: () => { lights.forEach(l => l.intensity = 0); } },
-      { at: 33.75, fn: () => { lights.forEach(l => l.intensity = 6); siren.pos.set(W.STREETS[4], 0, W.STREETS[4]); siren.glowOverride = 0; } },
+      { at: 32.4, fn: () => { setHeadlights(false); A.staticBurst(null, 0.6, 0.3); } },
+      { at: 32.75, fn: () => { setHeadlights(true); } },
+      { at: 33.0, fn: () => { setHeadlights(false); } },
+      { at: 33.75, fn: () => { setHeadlights(true); siren.pos.set(W.STREETS[4], 0, W.STREETS[4]); siren.glowOverride = 0; } },
       { at: 34.4, fn: () => A.say('player', 'Gone. Okay. Okay. It\'s just the dark.') },
       { at: 39.0, fn: () => A.say('player', 'I need photos. Real proof that thing did this. Get enough, and the police will have to send in everything they\'ve got.') },
       { at: 50.6, fn: () => A.say('player', 'Stay quiet. Whatever happens... stay quiet.') },
@@ -126,6 +148,11 @@
       const t = warp(T);
       const z = carZ(t);
       car.position.set(carStop.x, 0, z);
+      if (rf && rf.intensity > 0) {
+        rf.position.set(carStop.x, 0.88, z + 2.3);
+        rf.target.position.set(carStop.x, 0.1, z + 28);
+        rf.target.updateMatrixWorld();
+      }
       const barLine = -(W.HALF + 4);
       if (!rammed && z + 2.2 >= barLine) {
         triggerBarricadeRam(barLine);

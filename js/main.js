@@ -73,6 +73,15 @@
   let _pendingBeginPlay = false;
   let _compiledWarmOnce = false;
   let _lastTipIdx = -1;
+  let _inGameSirenBgUrl = null;
+  let _loadingContinueCleanup = null;
+  let _coopLoadBarrierSeq = 0;
+  let _coopLoadBarrierId = 0;
+  let _coopLoadBarrierActive = false;
+  const _coopLoadedPeers = new Set();
+  let _waitingCoopLaunch = false;
+  let _pendingCoopLaunch = false;
+  let _clientLoadedRetryTimer = null;
   const LOADING_BG_SRC = '/src/assets/images/siren_head_loading_1797546241841.jpg';
   const LOADING_TIPS = [
     // Actual tips
@@ -2376,10 +2385,11 @@
     }
   }
 
-  function warmCompileScene() {
+  function warmCompileScene(opts) {
     applyDisplay();
     let _prevMothRootVis = false, _prevMoth0Vis = false, _prevSneakyVis = false, _prevEvacVis = false;
     let _prevDebrisB = null, _prevDebrisVis = false, _prevTowerDishVis = false, _prevRoofDishVis = false;
+    let _prevParkedVis = false, _prevFlashInt = 0, _prevBurstInt = 0;
     let _prevRfInt = 0, _prevRbInt = 0, _prevLamp0Int = 0;
     if (moths) {
       _prevMothRootVis = moths.root.visible;
@@ -2396,6 +2406,18 @@
     if (world && world.evacCar && world.evacCar.group) {
       _prevEvacVis = world.evacCar.group.visible;
       world.evacCar.group.visible = true;
+    }
+    if (parkedCar) {
+      _prevParkedVis = parkedCar.visible;
+      parkedCar.visible = true;
+    }
+    if (player && player.flash) {
+      _prevFlashInt = player.flash.intensity;
+      player.flash.intensity = (S.lighting === 'simple') ? 2.2 : 4.8;
+    }
+    if (player && player.burst) {
+      _prevBurstInt = player.burst.intensity;
+      player.burst.intensity = 10;
     }
     if (world && world.buildings && world.buildings.length) {
       for (let i = 0; i < world.buildings.length; i++) {
@@ -2439,7 +2461,18 @@
         world.hideSpots[0]._hlGroup.visible = true;
       }
     }
-    if (renderer && scene && camera) renderer.compile(scene, camera);
+    if (opts && opts.prerenderSpawn && world && world.spawn) {
+      if (world.updatePineCulling) world.updatePineCulling(world.spawn, !!(LO.admin && LO.admin.noFog));
+      if (camera) {
+        camera.position.set(world.spawn.x, 1.65, world.spawn.z);
+        camera.lookAt(world.spawn.x, 1.65, world.spawn.z + 12);
+        camera.updateMatrixWorld();
+      }
+    }
+    if (renderer && scene && camera) {
+      renderer.compile(scene, camera);
+      if (opts && opts.prerenderSpawn) renderer.render(scene, camera);
+    }
     if (fastone) {
       fastone.root.visible = false;
       if (fastone.clones) fastone.clones.forEach(c => { if (c.g) c.g.visible = false; });
@@ -2457,11 +2490,17 @@
     if (world && world.satelliteDish && world.satelliteDish.mesh) world.satelliteDish.mesh.visible = _prevRoofDishVis;
     if (world && world.cellTower && world.cellTower.dishGroup) world.cellTower.dishGroup.visible = _prevTowerDishVis;
     if (_prevDebrisB) _prevDebrisB.visible = _prevDebrisVis;
+    if (player && player.burst) player.burst.intensity = _prevBurstInt;
+    if (player && player.flash) player.flash.intensity = _prevFlashInt;
+    if (parkedCar) parkedCar.visible = _prevParkedVis;
     if (world && world.evacCar && world.evacCar.group) world.evacCar.group.visible = _prevEvacVis;
     if (sneaky && sneaky.root) sneaky.root.visible = _prevSneakyVis;
     if (moths) {
       moths.root.visible = _prevMothRootVis;
       if (moths.moths && moths.moths[0]) moths.moths[0].g.visible = _prevMoth0Vis;
+    }
+    if (opts && opts.prerenderSpawn && renderer && scene && camera) {
+      renderer.render(scene, camera);
     }
     _compiledWarmOnce = true;
   }
@@ -3900,6 +3939,7 @@
         const b = w.buildings[i];
         if (!b || !b.group) continue;
         s.add(b.group);
+        if (b.debrisGroup) s.add(b.debrisGroup);
         if (!b._titleBox) b._titleBox = new THREE.Box3().setFromObject(b.group).expandByScalar(2.0);
       }
     }
@@ -4011,10 +4051,12 @@
     if (world.hillsMesh) world.hillsMesh.visible = !!cfg.hills;
     if (world.birdsGroup) world.birdsGroup.visible = !!(V().forestBirds && cfg.birds);
 
+    if (parkedCar) parkedCar.visible = false;
     if (world.buildings) {
       for (let i = 0; i < world.buildings.length; i++) {
         const b = world.buildings[i];
         if (!b || !b.group) continue;
+        if (b.debrisGroup) b.debrisGroup.visible = !!b.smashed && _titleFrustum.intersectsBox(b._titleBox);
         if (b.smashed) { b.group.visible = false; continue; }
         b.group.visible = _titleFrustum.intersectsBox(b._titleBox);
       }
@@ -4205,7 +4247,9 @@
     if (world.buildings) {
       for (let i = 0; i < world.buildings.length; i++) {
         const b = world.buildings[i];
-        if (b && b.group) b.group.visible = !b.smashed;
+        if (!b) continue;
+        if (b.group) b.group.visible = !b.smashed;
+        if (b.debrisGroup) b.debrisGroup.visible = !!b.smashed;
       }
     }
     if (world.wallMap && world.wallMap.mesh) {
@@ -4319,6 +4363,7 @@
   function setupTitleScene() {
     if (!world || !siren) return;
     _lastTitleShotId = null;
+    if (parkedCar) parkedCar.visible = false;
     siren.scripted = true;
     siren.pos.set(world.STREETS[3], 0, world.STREETS[3] + 8);
     siren.yaw = Math.PI * 1.15;
@@ -4825,6 +4870,13 @@
   function goTitle() {
     _loadToken++;
     _pendingBeginPlay = false;
+    _waitingCoopLaunch = false;
+    _pendingCoopLaunch = false;
+    _coopLoadBarrierActive = false;
+    _coopLoadedPeers.clear();
+    cleanupLoadingContinue();
+    if (_clientLoadedRetryTimer) { clearInterval(_clientLoadedRetryTimer); _clientLoadedRetryTimer = null; }
+    if (Net && Net.setLoadBarrierActive) Net.setLoadBarrierActive(false);
     if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
     _runPlayStarted = false;
     cleanupGhostReplay();
@@ -4893,6 +4945,7 @@
     } else {
       restoreTitleSceneVisibility();
     }
+    if (parkedCar) parkedCar.visible = false;
     applyDisplay();
     setupTitleScene();
     show('title');
@@ -4923,6 +4976,12 @@
       buildWorld(seed, evSeed, false);
     } else {
       restoreTitleSceneVisibility();
+      if (world.buildings) {
+        for (let i = 0; i < world.buildings.length; i++) {
+          const b = world.buildings[i];
+          if (b && b.smashed && b.restore) b.restore();
+        }
+      }
       const sameCleanEvidence = _worldPristine && evSeed !== undefined && evSeed === _builtWorldEvSeed;
       if (!sameCleanEvidence) {
         world.placeEvidence(evSeed);
@@ -4942,6 +5001,12 @@
       syncRemotePlayersRoster();
     }
     if (titleSpot) titleSpot.intensity = 0; siren.root.visible = true; $('title-fade').style.opacity = 0;
+    if (!parkedCar && world && world.car && world.playerCarPos) {
+      const c = world.playerCarPos;
+      const carPaint = (world.M && world.M.playerCarPaint) || (world.M ? (world.M.playerCarPaint = world.mat({ color: 0x23384f, roughness: 0.4, metalness: 0.4 })) : null);
+      parkedCar = world.car(c.x, c.z, 0, { paint: carPaint });
+    }
+    if (parkedCar) parkedCar.visible = false;
     const showRocks = V().rocks;
     world.pickups.forEach(p => {
       p.taken = (p.type === 'rock' && !showRocks);
@@ -5019,90 +5084,24 @@
     return LOADING_TIPS[idx];
   }
 
-  async function startGame(skipIntro, seed, evSeed) {
-    if (seed === undefined && (!Net || !Net.isCoop())) {
-      if (pendingRunSeed !== null && pendingRunSeed !== undefined) {
-        seed = pendingRunSeed;
-        if (evSeed === undefined && pendingEvSeed !== null && pendingEvSeed !== undefined) {
-          evSeed = pendingEvSeed;
-        }
-      } else {
-        seed = (Math.random() * 0x7fffffff) | 0;
-        if (evSeed === undefined) evSeed = (Math.random() * 0x7fffffff) | 0;
-      }
+  function cleanupLoadingContinue() {
+    if (_loadingContinueCleanup) {
+      try { _loadingContinueCleanup(); } catch (e) {}
+      _loadingContinueCleanup = null;
     }
-    pendingRunSeed = null;
-    pendingEvSeed = null;
-    if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
-    if (cutscene) endCutscene();
-    const myToken = ++_loadToken;
-    _pendingBeginPlay = false;
-    cleanupGhostReplay();
-    clearGlitch();
-    LO.TVFX.clear();
-    A.stopDeathMusic(); A.stopRinging(); clearTimeout(deathTimer);
-    A.init();
-    A.stopVoices();
-    hideAllScreens();
-    state = 'loading';
-    resetAfkActivity();
-    if (Net && Net.isHost && Net.isHost() && Net.markTransitionLoading) Net.markTransitionLoading(45000);
-    if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
+    const contEl = $('loading-continue');
+    if (contEl) contEl.hidden = true;
+  }
 
-    const tipEl = $('loading-tip');
-    if (tipEl) tipEl.textContent = pickLoadingTip();
-    const fill = $('loading-fill');
-    if (fill) { fill.style.transition = 'none'; fill.style.width = '8%'; }
-    setLoadingProgress(8, 'PREPARING HOLLOW CREEK...');
-    show('loading-screen');
-    ui.fadeIn(0.2);
-    if (fill) {
-      void fill.offsetWidth;
-      fill.style.transition = '';
+  function proceedAfterLoading(skipIntro) {
+    cleanupLoadingContinue();
+    _waitingCoopLaunch = false;
+    _pendingCoopLaunch = false;
+    if (_clientLoadedRetryTimer) { clearInterval(_clientLoadedRetryTimer); _clientLoadedRetryTimer = null; }
+    if (player && player.keys) {
+      for (const k in player.keys) player.keys[k] = false;
     }
-    const bgImg = $('loading-bg');
-    if (bgImg && !bgImg.complete && bgImg.decode) {
-      await Promise.race([bgImg.decode().catch(() => {}), new Promise(r => setTimeout(r, 180))]);
-    }
-    await nextPaintFrame();
-    if (myToken !== _loadToken || state !== 'loading') return;
-
-    setLoadingProgress(36, 'BUILDING TOWN & FOREST...');
-    await nextPaintFrame();
-    if (myToken !== _loadToken || state !== 'loading') return;
-
-    let recreatedRenderer = false;
-    withEffectiveSettings(false, () => {
-      if (!renderer || _builtRendererAntialias !== !!S.antialias) {
-        createRenderer(false);
-        recreatedRenderer = true;
-      }
-    });
-    const prevWorld = world;
-    resetRun(seed, evSeed);
-    if (myToken !== _loadToken || state !== 'loading') return;
-
-    if (Net && Net.isHost && Net.isHost() && Net.refreshAllLastSeen) Net.refreshAllLastSeen();
-    if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
-
-    setLoadingProgress(74, 'COMPILING SHADERS & LIGHTING...');
-    await nextPaintFrame();
-    if (myToken !== _loadToken || state !== 'loading') return;
-
-    if (!_compiledWarmOnce || recreatedRenderer || world !== prevWorld) {
-      warmCompileScene();
-    } else {
-      applyDisplay();
-    }
-    if (myToken !== _loadToken || state !== 'loading') return;
-
-    if (Net && Net.isHost && Net.isHost() && Net.refreshAllLastSeen) Net.refreshAllLastSeen();
-    if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
-
-    setLoadingProgress(100, 'ENTERING HOLLOW CREEK...');
-    const ok = await waitLoadingMs(180, myToken);
-    if (!ok || myToken !== _loadToken || state !== 'loading') return;
-
+    skipHeld = 0;
     if (skipIntro || _pendingBeginPlay) {
       _pendingBeginPlay = false;
       beginPlay();
@@ -5121,6 +5120,230 @@
       beginPlay();
     });
     cutscene = LO.Cutscenes.opening(cutCtx);
+  }
+
+  function waitForSoloContinue(token, skipIntro) {
+    cleanupLoadingContinue();
+    const contEl = $('loading-continue');
+    if (contEl) {
+      contEl.textContent = LO.isTouch ? 'TAP OR PRESS ANY KEY TO CONTINUE' : 'PRESS ANY KEY TO CONTINUE';
+      contEl.hidden = false;
+    }
+    setLoadingProgress(100, 'READY');
+    const isModifierOnly = code =>
+      code === 'ShiftLeft' || code === 'ShiftRight' ||
+      code === 'ControlLeft' || code === 'ControlRight' ||
+      code === 'AltLeft' || code === 'AltRight' ||
+      code === 'MetaLeft' || code === 'MetaRight' ||
+      code === 'CapsLock';
+    let done = false;
+    const trigger = e => {
+      if (done || token !== _loadToken || state !== 'loading') return;
+      if (e && e.type === 'keydown') {
+        if (e.repeat) return;
+        if (e.ctrlKey && e.shiftKey && e.code === 'F9') return;
+        if (isModifierOnly(e.code)) return;
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        e.preventDefault();
+      }
+      done = true;
+      cleanupLoadingContinue();
+      A.init();
+      proceedAfterLoading(skipIntro);
+    };
+    const screenEl = $('loading-screen');
+    window.addEventListener('keydown', trigger);
+    if (screenEl) screenEl.addEventListener('pointerdown', trigger);
+    _loadingContinueCleanup = () => {
+      window.removeEventListener('keydown', trigger);
+      if (screenEl) screenEl.removeEventListener('pointerdown', trigger);
+    };
+  }
+
+  function getCoopLoadTargets() {
+    const ids = ['host'];
+    if (!Net || !Array.isArray(Net.players)) return ids;
+    for (let i = 0; i < Net.players.length; i++) {
+      const p = Net.players[i];
+      if (!p || p.id === 'host' || p.left || p.hiddenAdmin) continue;
+      if (Net.conns && !Net.conns.has(p.id)) continue;
+      ids.push(p.id);
+    }
+    return ids;
+  }
+
+  function checkCoopAllLoaded() {
+    if (!_coopLoadBarrierActive || !Net || !Net.isHost || !Net.isHost()) return;
+    const targets = getCoopLoadTargets();
+    let readyCount = 0;
+    for (let i = 0; i < targets.length; i++) {
+      if (_coopLoadedPeers.has(targets[i])) readyCount++;
+    }
+    const totalCount = targets.length;
+    if (readyCount >= totalCount && _coopLoadedPeers.has('host')) {
+      _coopLoadBarrierActive = false;
+      const finBarrierId = _coopLoadBarrierId;
+      if (Net.setLoadBarrierActive) Net.setLoadBarrierActive(false);
+      if (Net.broadcast) Net.broadcast({ type: 'coop_launch', barrierId: finBarrierId });
+      if (state === 'loading') {
+        proceedAfterLoading(false);
+      }
+      return;
+    }
+    if (_coopLoadedPeers.has('host') && state === 'loading') {
+      setLoadingProgress(100, `WAITING FOR INVESTIGATORS (${readyCount}/${totalCount} READY)...`);
+    }
+    if (Net.broadcast) {
+      Net.broadcast({
+        type: 'load_wait_status',
+        ready: readyCount,
+        total: totalCount,
+        barrierId: _coopLoadBarrierId,
+      });
+    }
+  }
+
+  function startCoopRunHost() {
+    if (!Net || !Net.isHost || !Net.isHost()) return;
+    if (Array.isArray(Net.players)) {
+      Net.players = Net.players.filter(p => !p.left);
+      Net.players.forEach(p => { p.alive = !p.hiddenAdmin; p.hidden = false; p.hideSpotIdx = -1; p.health = 100; });
+    }
+    coopTeamWiped = false;
+    const seed = (Math.random() * 0x7fffffff) | 0;
+    const evSeed = (Math.random() * 0x7fffffff) | 0;
+    const barrierId = ++_coopLoadBarrierSeq;
+    _coopLoadBarrierId = barrierId;
+    _coopLoadBarrierActive = true;
+    _coopLoadedPeers.clear();
+    _waitingCoopLaunch = false;
+    _pendingCoopLaunch = false;
+    Net.inGame = true;
+    if (Net.setLoadBarrierActive) Net.setLoadBarrierActive(true);
+    if (Net.broadcast) Net.broadcast({ type: 'start_run', seed, evSeed, barrierId });
+    startGame(false, seed, evSeed, barrierId);
+    Net.pushRoomHeartbeat && Net.pushRoomHeartbeat();
+  }
+
+  async function startGame(skipIntro, seed, evSeed, barrierId) {
+    if (seed === undefined && (!Net || !Net.isCoop())) {
+      if (pendingRunSeed !== null && pendingRunSeed !== undefined) {
+        seed = pendingRunSeed;
+        if (evSeed === undefined && pendingEvSeed !== null && pendingEvSeed !== undefined) {
+          evSeed = pendingEvSeed;
+        }
+      } else {
+        seed = (Math.random() * 0x7fffffff) | 0;
+        if (evSeed === undefined) evSeed = (Math.random() * 0x7fffffff) | 0;
+      }
+    }
+    pendingRunSeed = null;
+    pendingEvSeed = null;
+    if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
+    if (cutscene) endCutscene();
+    const myToken = ++_loadToken;
+    _pendingBeginPlay = false;
+    cleanupLoadingContinue();
+    _waitingCoopLaunch = false;
+    if (_clientLoadedRetryTimer) { clearInterval(_clientLoadedRetryTimer); _clientLoadedRetryTimer = null; }
+    if (barrierId !== undefined) _coopLoadBarrierId = barrierId;
+    cleanupGhostReplay();
+    clearGlitch();
+    LO.TVFX.clear();
+    A.stopDeathMusic(); A.stopRinging(); clearTimeout(deathTimer);
+    A.init();
+    A.stopVoices();
+    hideAllScreens();
+    state = 'loading';
+    resetAfkActivity();
+    if (Net && Net.isHost && Net.isHost()) {
+      if (Net.setLoadBarrierActive) Net.setLoadBarrierActive(true);
+      if (Net.markTransitionLoading) Net.markTransitionLoading(45000);
+    }
+    if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
+
+    const tipEl = $('loading-tip');
+    if (tipEl) tipEl.textContent = pickLoadingTip();
+    const bgImg = $('loading-bg');
+    if (bgImg) {
+      const wantSrc = _inGameSirenBgUrl || LOADING_BG_SRC;
+      if (bgImg.getAttribute('src') !== wantSrc) bgImg.src = wantSrc;
+    }
+    const fill = $('loading-fill');
+    if (fill) { fill.style.transition = 'none'; fill.style.width = '8%'; }
+    setLoadingProgress(8, 'PREPARING HOLLOW CREEK...');
+    show('loading-screen');
+    ui.fadeIn(0.2);
+    if (fill) {
+      void fill.offsetWidth;
+      fill.style.transition = '';
+    }
+    if (bgImg && !bgImg.complete && bgImg.decode) {
+      await Promise.race([bgImg.decode().catch(() => {}), new Promise(r => setTimeout(r, 180))]);
+    }
+    await nextPaintFrame();
+    if (myToken !== _loadToken || state !== 'loading') return;
+
+    setLoadingProgress(36, 'BUILDING TOWN & FOREST...');
+    await nextPaintFrame();
+    if (myToken !== _loadToken || state !== 'loading') return;
+
+    withEffectiveSettings(false, () => {
+      if (!renderer || _builtRendererAntialias !== !!S.antialias) {
+        createRenderer(false);
+      }
+    });
+    resetRun(seed, evSeed);
+    if (myToken !== _loadToken || state !== 'loading') return;
+
+    if (Net && Net.isHost && Net.isHost() && Net.refreshAllLastSeen) Net.refreshAllLastSeen();
+    if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
+
+    setLoadingProgress(74, 'COMPILING SHADERS & LIGHTING...');
+    await nextPaintFrame();
+    if (myToken !== _loadToken || state !== 'loading') return;
+
+    warmCompileScene({ prerenderSpawn: true });
+    if (myToken !== _loadToken || state !== 'loading') return;
+
+    if (Net && Net.isHost && Net.isHost() && Net.refreshAllLastSeen) Net.refreshAllLastSeen();
+    if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
+
+    setLoadingProgress(100, 'ENTERING HOLLOW CREEK...');
+    const ok = await waitLoadingMs(180, myToken);
+    if (!ok || myToken !== _loadToken || state !== 'loading') return;
+
+    if (_pendingBeginPlay) {
+      proceedAfterLoading(true);
+      return;
+    }
+
+    if (Net && Net.isCoop && Net.isCoop()) {
+      if (Net.isHost && Net.isHost()) {
+        _coopLoadedPeers.add('host');
+        checkCoopAllLoaded();
+      } else {
+        if (_pendingCoopLaunch) {
+          proceedAfterLoading(false);
+          return;
+        }
+        _waitingCoopLaunch = true;
+        setLoadingProgress(100, 'WAITING FOR OTHER INVESTIGATORS...');
+        const activeBarrierId = _coopLoadBarrierId;
+        const sendReady = () => {
+          if (!_waitingCoopLaunch || state !== 'loading' || myToken !== _loadToken) {
+            if (_clientLoadedRetryTimer) { clearInterval(_clientLoadedRetryTimer); _clientLoadedRetryTimer = null; }
+            return;
+          }
+          Net.sendToHost && Net.sendToHost({ type: 'client_loaded', barrierId: activeBarrierId });
+        };
+        sendReady();
+        _clientLoadedRetryTimer = setInterval(sendReady, 2000);
+      }
+      return;
+    }
+
+    waitForSoloContinue(myToken, !!skipIntro);
   }
 
   function makeCutCtx(onDone) {
@@ -5150,10 +5373,12 @@
     A.stopVoices();
     hideAllScreens();
     if (world.setBarricadesRammed) world.setBarricadesRammed();
-    if (!parkedCar) {
+    if (!parkedCar && world && world.car && world.playerCarPos) {
       const c = world.playerCarPos;
-      parkedCar = world.car(c.x, c.z, 0, { paint: world.mat({ color: 0x23384f, roughness: 0.4, metalness: 0.4 }) });
+      const carPaint = (world.M && world.M.playerCarPaint) || (world.M ? (world.M.playerCarPaint = world.mat({ color: 0x23384f, roughness: 0.4, metalness: 0.4 })) : null);
+      parkedCar = world.car(c.x, c.z, 0, { paint: carPaint });
     }
+    if (parkedCar) parkedCar.visible = true;
     siren.scripted = false;
     siren.glowOverride = undefined;
     siren.spawnFar();
@@ -5181,7 +5406,6 @@
     resetReplayRecording();
     state = 'play';
     recordReplayFrame(true);
-    saveReplayToStorage();
     show('hud');
     updateMatchIdWatermark();
     updateVoiceUI();
@@ -7422,7 +7646,7 @@
       if (!cutscene || (state !== 'opening' && state !== 'ending')) return;
       A.setSubMode && A.setSubMode('mode-cutscene');
       if (world && world.updateWind) world.updateWind(dt, 0.5, camera.position, gameTime);
-      if (world) world.update(dt, gameTime += dt, { still: false, enabled: !!V().forestBirds });
+      if (world) world.update(dt, gameTime += dt, { still: false, enabled: !!V().forestBirds, pos: camera.position });
     } else if (state === 'spectate') {
       gameTime += dt;
       LO.ambush.now = gameTime;
@@ -7710,12 +7934,7 @@
           break;
         case 'coop-start':
           if (LO.Net && LO.Net.isHost()) {
-            const seed = (Math.random() * 0x7fffffff) | 0;
-            const evSeed = (Math.random() * 0x7fffffff) | 0;
-            LO.Net.inGame = true;
-            if (LO.Net.broadcast) LO.Net.broadcast({ type: 'start_run', seed, evSeed });
-            startGame(false, seed, evSeed);
-            LO.Net.pushRoomHeartbeat && LO.Net.pushRoomHeartbeat();
+            startCoopRunHost();
           }
           break;
         case 'coop-leave':
@@ -7738,17 +7957,7 @@
         case 'resume': resume(); break;
         case 'retry':
           if (Net && Net.isCoop() && Net.isHost()) {
-            if (Array.isArray(Net.players)) {
-              Net.players = Net.players.filter(p => !p.left);
-              Net.players.forEach(p => { p.alive = !p.hiddenAdmin; p.hidden = false; p.hideSpotIdx = -1; p.health = 100; });
-            }
-            coopTeamWiped = false;
-            const seed = (Math.random() * 0x7fffffff) | 0;
-            const evSeed = (Math.random() * 0x7fffffff) | 0;
-            Net.inGame = true;
-            if (Net.broadcast) Net.broadcast({ type: 'start_run', seed, evSeed });
-            startGame(false, seed, evSeed);
-            Net.pushRoomHeartbeat && Net.pushRoomHeartbeat();
+            startCoopRunHost();
           } else {
             startGame(true);
           }
@@ -8848,16 +9057,14 @@
           recordAudit('SQUAD', 'GIVE MAP', `Granted Town Map to ${targetLabel}`);
         } else if (cmd === 'start_match') {
           if (!Net.inGame) {
-            const seed = (Math.random() * 0x7fffffff) | 0;
-            const evSeed = (Math.random() * 0x7fffffff) | 0;
-            Net.inGame = true;
-            Net.broadcast({ type: 'start_run', seed, evSeed });
-            startGame(false, seed, evSeed);
-            Net.pushRoomHeartbeat && Net.pushRoomHeartbeat();
+            startCoopRunHost();
             recordAudit('WORLD', 'START MATCH', 'Force-started multiplayer match', 'Room');
           }
         } else if (cmd === 'skip_cutscene') {
           if (state === 'loading' || state === 'opening' || cutscene) {
+            _coopLoadBarrierActive = false;
+            _waitingCoopLaunch = false;
+            if (Net.setLoadBarrierActive) Net.setLoadBarrierActive(false);
             if (typeof endCutscene === 'function') endCutscene();
             Net.broadcast({ type: 'begin_play' });
             if (typeof beginPlay === 'function') beginPlay();
@@ -9430,12 +9637,34 @@
         if (msg.type === 'start_run') {
           resetAfkActivity();
           coopTeamWiped = false;
+          _waitingCoopLaunch = false;
+          _pendingCoopLaunch = false;
+          _coopLoadBarrierId = msg.barrierId || 0;
           if (Array.isArray(Net.players)) {
             Net.players = Net.players.filter(p => !p.left);
             Net.players.forEach(p => { p.alive = !p.hiddenAdmin; p.hidden = false; p.hideSpotIdx = -1; p.health = 100; });
           }
           LO.Net.inGame = true;
-          startGame(false, msg.seed, msg.evSeed);
+          startGame(false, msg.seed, msg.evSeed, msg.barrierId);
+        } else if (msg.type === 'client_loaded') {
+          if (Net.isHost() && _coopLoadBarrierActive && (!msg.barrierId || msg.barrierId === _coopLoadBarrierId)) {
+            _coopLoadedPeers.add(senderId);
+            checkCoopAllLoaded();
+          }
+        } else if (msg.type === 'load_wait_status') {
+          if (!Net.isHost() && state === 'loading' && _waitingCoopLaunch && (!msg.barrierId || msg.barrierId === _coopLoadBarrierId)) {
+            setLoadingProgress(100, `WAITING FOR INVESTIGATORS (${msg.ready || 0}/${msg.total || 1} READY)...`);
+          }
+        } else if (msg.type === 'coop_launch') {
+          if (!Net.isHost() && (!msg.barrierId || msg.barrierId === _coopLoadBarrierId)) {
+            if (state === 'loading') {
+              if (_waitingCoopLaunch) {
+                proceedAfterLoading(false);
+              } else {
+                _pendingCoopLaunch = true;
+              }
+            }
+          }
         } else if (msg.type === 'admin_midjoin') {
           _loadToken++;
           _pendingBeginPlay = false;
@@ -9570,11 +9799,18 @@
           }
         } else if (msg.type === 'cut_skip') {
           if (Net.isHost() && (state === 'loading' || state === 'opening' || cutscene)) {
+            _coopLoadBarrierActive = false;
+            _waitingCoopLaunch = false;
+            if (Net.setLoadBarrierActive) Net.setLoadBarrierActive(false);
             if (typeof endCutscene === 'function') endCutscene();
             Net.broadcast({ type: 'begin_play' });
             if (typeof beginPlay === 'function') beginPlay();
           }
         } else if (msg.type === 'begin_play') {
+          _coopLoadBarrierActive = false;
+          _waitingCoopLaunch = false;
+          _pendingCoopLaunch = false;
+          if (_clientLoadedRetryTimer) { clearInterval(_clientLoadedRetryTimer); _clientLoadedRetryTimer = null; }
           if (state === 'loading') {
             _pendingBeginPlay = true;
           } else {
@@ -9826,6 +10062,8 @@
           if (typeof updateCoopTeamHUD === 'function') updateCoopTeamHUD();
           if (typeof updateSpectateLabel === 'function') updateSpectateLabel();
           if (Net.isHost()) {
+            _coopLoadedPeers.delete(leftId);
+            if (_coopLoadBarrierActive) checkCoopAllLoaded();
             Net.broadcast({ type: 'player_left', id: leftId });
             checkMatchOver();
           }
@@ -9834,11 +10072,54 @@
     }
   }
 
+function captureInGameSirenShot() {
+    if (!renderer || !scene || !camera || !world || !siren) return null;
+    try {
+      const S0 = world.STREETS;
+      const sx = S0[3], sz = 20;
+      const prevFogD = scene.fog ? scene.fog.density : 0.022;
+      siren.root.visible = true;
+      siren.scripted = true;
+      siren.pos.set(sx, 0, sz);
+      siren.yaw = Math.PI * 1.07;
+      siren.speedNow = 0;
+      siren.glowOverride = 0.58;
+      siren.forceLean = 0.16;
+      siren.neckDip = 0;
+      siren.armRaise = 0;
+      siren.root.rotation.x = 0;
+      siren.update(0.016, null, 0);
+      camera.fov = S.fov;
+      camera.updateProjectionMatrix();
+      camera.position.set(sx - 3.6, 1.65, -2.5);
+      _titleLook.set(sx + 0.6, 7.2, sz);
+      camera.lookAt(_titleLook);
+      camera.updateMatrixWorld();
+      if (titleSpot) {
+        titleSpot.color.setHex(0xfff1d6);
+        titleSpot.position.set(sx - 4.0, 2.2, -1.0);
+        titleSpot.target.position.set(sx, 7.8, sz);
+        titleSpot.target.updateMatrixWorld();
+        titleSpot.intensity = 10;
+      }
+      if (scene.fog) scene.fog.density = 0.0175;
+      _lastTitleShotId = null;
+      applyTitleShotCulling('siren_street', sx + 0.6, 7.2, sz);
+      renderer.render(scene, camera);
+      const url = renderer.domElement.toDataURL('image/jpeg', 0.92);
+      if (scene.fog) scene.fog.density = prevFogD;
+      _lastTitleShotId = null;
+      titleT = 0;
+      return (url && url.length > 4000) ? url : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
 function boot() {
     if (enforceNonTestingRoute()) return;
     document.body.classList.toggle('testing-build', !!LO.isTesting);
     document.body.classList.toggle('has-touch', !!LO.isTouch);
-    try { const preloadImg = new Image(); preloadImg.src = LOADING_BG_SRC; } catch (e) {}
     window.addEventListener('pagehide', () => {
       if (state === 'play' || state === 'paused' || state === 'spectate') saveReplayToStorage();
     });
@@ -9854,6 +10135,10 @@ function boot() {
       buildWorld(pendingRunSeed, pendingEvSeed, true);
       setupTitleScene();
       if (renderer && scene && camera) {
+        _inGameSirenBgUrl = captureInGameSirenShot();
+        const bgImg = $('loading-bg');
+        if (bgImg) bgImg.src = _inGameSirenBgUrl || LOADING_BG_SRC;
+        setupTitleScene();
         updateTitle(0.02);
         renderer.render(scene, camera);
       }
