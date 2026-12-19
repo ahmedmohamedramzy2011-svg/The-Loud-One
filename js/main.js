@@ -5997,7 +5997,7 @@
 
   function makeCutCtx(onDone) {
     return {
-      world, camera, siren, scene, ui, cleanup: [], onDone,
+      world, camera, siren, scene, ui, parkedCar, cleanup: [], onDone,
       shake(a) { shakeAmt = Math.max(shakeAmt, a); },
       applyShake(v) { if (shakeAmt > 0) { v.x += (Math.random() - 0.5) * shakeAmt; v.y += (Math.random() - 0.5) * shakeAmt; } },
     };

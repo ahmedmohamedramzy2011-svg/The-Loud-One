@@ -4012,6 +4012,17 @@
           const tx = ts.tx, tz = ts.tz, deckY = 14.0, mastTop = 21.2;
           const mx0 = ts.mx[0], mx1 = ts.mx[1], mz0 = ts.mz[0], mz1 = ts.mz[1];
           const twP = (lx, lz) => [tx + mx0 * lx + mx1 * lz, tz + mz0 * lx + mz1 * lz];
+          const towerRoot = new THREE.Group();
+          towerRoot.userData.noBatch = true;
+          W.root.add(towerRoot);
+          const towerDeco = new Map();
+          const towerOcc = [];
+          const zipRoot = new THREE.Group();
+          zipRoot.userData.noBatch = true;
+          W.root.add(zipRoot);
+          const zipDeco = new Map();
+          const prevCurB = curB;
+          curB = { group: towerRoot, deco: towerDeco, occluders: towerOcc, colliders: [], walkSurfaces: [] };
           const boxLocal = (w, h, d, lx, ly, lz, material, o) => {
             const [wx, wz] = twP(lx, lz);
             const sw = Math.abs(mx0) * w + Math.abs(mx1) * d;
@@ -4182,7 +4193,7 @@
           towerDishGroup.rotation.y = Math.atan2(drumPostX - tx, drumPostZ - tz);
           if (shadows) towerDishGroup.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
           towerDishGroup.visible = false;
-          W.root.add(towerDishGroup);
+          towerRoot.add(towerDishGroup);
           // Uplink Terminal Console on local +Z deck edge
           boxLocal(1.35, 1.25, 0.68, 0, deckY + 0.625, 1.55, beamMat, { collide: true, minY: deckY });
           decoBoxLocal(M.dark, 1.15, 0.65, 0.08, 0, deckY + 0.88, 1.20);
@@ -4192,37 +4203,37 @@
           scrMesh.position.set(scrX, deckY + 0.88, scrZ);
           scrMesh.rotation.y = ts.screenRotY;
           scrMesh.userData.keepDynamic = true;
-          W.root.add(scrMesh);
+          towerRoot.add(scrMesh);
           const ledMat = new THREE.MeshBasicMaterial({ color: 0xff2b2b });
           const [ledX, ledZ] = twP(0.42, 1.24);
           const ledMesh = new THREE.Mesh(new THREE.BoxGeometry(Math.abs(mx0) * 0.18 + Math.abs(mx1) * 0.06, 0.08, Math.abs(mz0) * 0.18 + Math.abs(mz1) * 0.06), ledMat);
           ledMesh.position.set(ledX, deckY + 1.26, ledZ);
           ledMesh.userData.keepDynamic = true;
-          W.root.add(ledMesh);
+          towerRoot.add(ledMesh);
           const [cgX, cgZ] = twP(0, 1.08);
           const consoleGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,255,255,0.65)'), color: 0xff2b2b, depthWrite: false, transparent: true, opacity: 0.48 }));
           consoleGlow.scale.set(1.6, 1.1, 1);
           consoleGlow.position.set(cgX, deckY + 1.05, cgZ);
           consoleGlow.userData.keepDynamic = true;
-          W.root.add(consoleGlow);
+          towerRoot.add(consoleGlow);
           // tower peak red aviation beacon
           const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff241a });
           const beaconOrb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), beaconMat);
           beaconOrb.position.set(mastX, mastTop + 0.22, mastZ);
           beaconOrb.userData.keepDynamic = true;
-          W.root.add(beaconOrb);
+          towerRoot.add(beaconOrb);
           const beaconLight = { color: { setHex() {} }, intensity: 0 };
           const beaconGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(255,48,32,0.85)'), depthWrite: false, transparent: true }));
           beaconGlow.scale.set(3.2, 3.2, 1);
           beaconGlow.position.copy(beaconOrb.position);
           beaconGlow.userData.keepDynamic = true;
-          W.root.add(beaconGlow);
+          towerRoot.add(beaconGlow);
 
           // Visible electromagnetic wave/signal emitter at antenna mast apex (erupts on 100% uplink)
           const emGroup = new THREE.Group();
           emGroup.position.set(mastX, mastTop - 0.1, mastZ);
           emGroup.userData.keepDynamic = true;
-          W.root.add(emGroup);
+          towerRoot.add(emGroup);
           const emRingGeo = new THREE.RingGeometry(0.90, 1.0, 48);
           emRingGeo.rotateX(-Math.PI / 2);
           const emSphereGeo = new THREE.SphereGeometry(1, 20, 14);
@@ -4320,12 +4331,15 @@
           const zipLamp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.18), new THREE.MeshBasicMaterial({ color: 0x52f2ff }));
           zipLamp.position.set(zlX, deckY + 2.36, zlZ);
           zipLamp.userData.keepDynamic = true;
-          W.root.add(zipLamp);
+          towerRoot.add(zipLamp);
           const zipLampGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(82,242,255,0.75)'), depthWrite: false, transparent: true }));
           zipLampGlow.scale.set(1.5, 1.5, 1);
           zipLampGlow.position.copy(zipLamp.position);
           zipLampGlow.userData.keepDynamic = true;
-          W.root.add(zipLampGlow);
+          towerRoot.add(zipLampGlow);
+          // Flush tower static deco into towerRoot before switching to zipRoot
+          flushDeco(towerDeco, towerRoot);
+          curB = { group: zipRoot, deco: zipDeco, occluders: [], colliders: [], walkSurfaces: [] };
           // Landing steel stanchion in town street
           box(0.84, 0.24, 0.84, M.concrete, zipEndX, 0.12, zipEndZ, { collide: false, cast: false });
           box(0.24, 2.45, 0.24, beamMat, zipEndX, 1.225, zipEndZ, { collide: false });
@@ -4333,6 +4347,8 @@
           decoBox(M.amberBeacon, 0.18, 0.10, 0.18, zipEndX, 2.50, zipEndZ);
           // Taut steel cable spanning tower deck to street stanchion
           decoStrut(M.iron, zipStartAnchor.x, zipStartAnchor.y, zipStartAnchor.z, zipEndAnchor.x, zipEndAnchor.y, zipEndAnchor.z, 0.028, 0.028);
+          flushDeco(zipDeco, zipRoot);
+          curB = prevCurB;
           // Pulley trolley & hanging crossbar handle
           const trolley = new THREE.Group();
           trolley.userData.keepDynamic = true;
@@ -4346,7 +4362,7 @@
           trolley.add(tBlock, tStem, tBar);
           trolley.rotation.y = zipYaw;
           trolley.position.copy(zipStartAnchor);
-          W.root.add(trolley);
+          zipRoot.add(trolley);
 
           const [ladWorldX, ladWorldZ] = twP(0, -2.55);
           const [climberX, climberZ] = twP(0, -3.03);
@@ -4371,6 +4387,9 @@
             grantsAdrenaline: !!ts.grantsAdrenaline,
             pos: new THREE.Vector3(tx, 0, tz),
             deckY,
+            root: towerRoot,
+            zipRoot,
+            destroyed: false,
             consolePos: new THREE.Vector3(conWorldX, deckY + 1.0, conWorldZ),
             beaconMat, beaconLight, beaconGlow,
             consoleScreenMat: scrMat, consoleLedMat: ledMat, consoleGlow,
@@ -4414,8 +4433,42 @@
               em.surgeStepCd = 0;
               em.pulseCd = 0.9;
             },
+            setDestroyed(on) {
+              const d = !!on;
+              this.destroyed = d;
+              if (this.root) this.root.visible = !d;
+              if (this.zipRoot) this.zipRoot.visible = !d;
+              if (d) {
+                if (this.beaconLight) this.beaconLight.intensity = 0;
+                if (this.beaconGlow) this.beaconGlow.visible = false;
+                if (this.consoleGlow) this.consoleGlow.visible = false;
+                if (this.dishGroup) this.dishGroup.visible = false;
+                if (this.emSystem) {
+                  const em = this.emSystem;
+                  em.surgeQueue = 0;
+                  em.pulseCd = 0;
+                  em.domeAge = -1;
+                  if (em.group) em.group.visible = false;
+                  if (em.dome) em.dome.visible = false;
+                  if (em.corona) em.corona.visible = false;
+                  for (let i = 0; i < em.arcs.length; i++) em.arcs[i].mesh.visible = false;
+                  for (let i = 0; i < em.waves.length; i++) {
+                    em.waves[i].active = false;
+                    em.waves[i].mesh.visible = false;
+                    em.waves[i].vMesh.visible = false;
+                  }
+                }
+              } else {
+                if (this.emSystem && this.emSystem.group) this.emSystem.group.visible = true;
+                if (this.consoleGlow) this.consoleGlow.visible = true;
+                if (this.dishGroup) this.dishGroup.visible = !!this.dishInstalled;
+                this._bHex = null;
+                this._bVis = null;
+              }
+            },
             setTerminalState(st) {
               this.state = st;
+              if (this.destroyed) return;
               if (st === 'ready') {
                 scrMat.color.setHex(0x165e3a);
                 ledMat.color.setHex(0x38ff8c);
@@ -6201,7 +6254,7 @@
       }
 
       // Extended Mission props & beacons update (Cell Tower, Portable Generators, Fuel Cans, White Evac Car)
-      if (W.cellTower) {
+      if (W.cellTower && !W.cellTower.destroyed) {
         const ct = W.cellTower;
         const speed = ct.state === 'uploading' ? 8.5 : ct.state === 'done' ? 3.2 : 2.1;
         const pulse = 0.5 + 0.5 * Math.sin(time * speed);
