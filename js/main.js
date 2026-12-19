@@ -645,7 +645,12 @@
     if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync();
   }
   function triggerSecretOverride(fromNet) {
-    if (!V().extendedMission || mission.phase !== 'evacuate' || mission.secretOverride) return;
+    if (!V().extendedMission || mission.secretOverride) return;
+    if (!fromNet) {
+      if (mission.phase !== 'uploading' || !mission.dishInstalled) return;
+      const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
+      if (rem > 10.25) return;
+    }
     mission.secretOverride = true;
     // No white evacuation car in this ending — player escapes immediately in their own car!
     if (world && world.setEvacCarActive) world.setEvacCarActive(false);
@@ -676,7 +681,7 @@
     } else if (m.phase === 'evacuate' && mission.phase !== 'evacuate') {
       beginEvacuatePhase(true);
     }
-    if (m.secretOverride && !mission.secretOverride && mission.phase === 'evacuate') {
+    if (m.secretOverride && !mission.secretOverride) {
       triggerSecretOverride(true);
     }
     if (m.phase && m.phase !== mission.phase) {
@@ -875,7 +880,7 @@
         const uFill = hudEl('uploadFill', () => $('upload-fill')); if (uFill) uFill.style.width = pct + '%';
       }
       const secLeft = Math.max(0, Math.ceil(mission.uploadDuration - mission.uploadProgress));
-      const zipSafe = secLeft <= 10;
+      const zipSafe = mission.dishInstalled && secLeft <= 10;
       if (secLeft !== _mc.secLeft || zipSafe !== _mc.zipSafe || stalled !== _mc.uSubStalled) {
         _mc.secLeft = secLeft;
         _mc.zipSafe = zipSafe;
@@ -885,7 +890,7 @@
           uSub.textContent = stalled
             ? 'PAUSED AT 50% — SATELLITE DISH REQUIRED TO BOOST SIGNAL'
             : zipSafe
-              ? `FINALIZING (${secLeft}s) — SAFE TO ZIPLINE DOWN NOW!`
+              ? `FINAL ${secLeft}s — [E] OVERRIDE TOWER (SECRET) OR ZIPLINE DOWN (NORMAL)`
               : `TRANSMITTING EVIDENCE — STAY ATOP TOWER (${secLeft}s)`;
         }
       }
@@ -933,9 +938,9 @@
         return;
       }
       const remaining = Math.max(0, mission.uploadDuration - mission.uploadProgress);
-      if (remaining <= 10.0 && !mission.ziplineWarnShown) {
+      if (remaining <= 10.0 && mission.dishInstalled && !mission.ziplineWarnShown) {
         mission.ziplineWarnShown = true;
-        showHint('FINAL 10 SECONDS — You can ride the Zipline (E) now without aborting!', 4200);
+        showHint('FINAL 10 SECONDS — [E] Override Tower (Secret Ending) OR Zipline Down (Normal Ending)!', 5500);
       }
       if (!Net || !Net.isClient()) {
         if (remaining <= 10.05 && anyLivingPlayerOnZipline()) {
@@ -2933,13 +2938,17 @@
     player.getTowerPrompt = () => {
       if (!V().extendedMission) return '[E] Cell Tower Console';
       if (mission.phase === 'evacuate') {
-        if (mission.secretOverride) return 'TRANSMITTER OVERLOADING...';
-        return '<kbd>E</kbd>OVERLOAD RADIO TOWER (SECRET ENDING)';
+        return 'TRANSMITTER LOCKED — REACH WHITE PATROL CAR';
       }
       if (mission.phase === 'uploading') {
         if (isUploadStalledForDish()) {
           if (player && player.hasDish) return '<kbd>E</kbd>Install Satellite Dish &amp; Resume Uplink (50%)';
           return 'UPLINK PAUSED AT 50% — SATELLITE DISH REQUIRED';
+        }
+        const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
+        if (mission.dishInstalled && rem <= 10.05) {
+          if (mission.secretOverride) return 'TRANSMITTER OVERLOADING...';
+          return `<kbd>E</kbd>OVERRIDE CELL TOWER — ${Math.max(0, Math.ceil(rem))}s (SECRET ENDING)`;
         }
         const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
         return `TRANSMITTING EVIDENCE... ${pct}%`;
@@ -2957,7 +2966,7 @@
       if (V().extendedMission && mission.phase === 'uploading') {
         if (isUploadStalledForDish()) return '<kbd>E</kbd>Ride Zipline Down (Uplink paused at 50%)';
         const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
-        if (rem <= 10.05) return '<kbd>E</kbd>Ride Zipline Down (SAFE — Last 10s)';
+        if (rem <= 10.05) return `<kbd>E</kbd>Ride Zipline Down (NORMAL ENDING — ${Math.max(0, Math.ceil(rem))}s left)`;
         return '<kbd>E</kbd>Ride Zipline Down (ABORTS Uplink until 10s left!)';
       }
       return '<kbd>E</kbd>Ride Zipline Down (Silent)';
@@ -2976,10 +2985,7 @@
     player.onTowerUpload = ct => {
       if (!V().extendedMission) return;
       if (mission.phase === 'evacuate') {
-        if (!mission.secretOverride) {
-          if (Net && Net.isClient()) Net.sendToHost({ type: 'tower_override' });
-          else triggerSecretOverride(false);
-        }
+        // Override window closed once upload finishes — player is locked into normal ending
         return;
       }
       if (mission.phase === 'uploading') {
@@ -2996,6 +3002,12 @@
               _dishStallSayAt = now;
               A.say && A.say('player', 'The cell tower... it isn\'t uploading anymore? I need a dish to boost the signal.');
             }
+          }
+        } else if (mission.dishInstalled && !mission.secretOverride) {
+          const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
+          if (rem <= 10.05) {
+            if (Net && Net.isClient()) Net.sendToHost({ type: 'tower_override' });
+            else triggerSecretOverride(false);
           }
         }
         return;
@@ -4157,14 +4169,31 @@
   }
 
   function openRunSummary(summary, fromState) {
-    if (!renderRunSummary(summary)) return;
+    let ok = renderRunSummary(summary);
+    if (!ok) {
+      const fallback = {
+        outcome: state === 'credits' ? 'escaped' : (state === 'dead' ? 'died' : 'escaped'),
+        endingType: (mission && mission.secretOverride) ? 'secret_override' : 'standard',
+        difficulty: (LO.activeRunMods && LO.activeRunMods.difficulty) || 'normal',
+        durationSec: _runStartMs > 0 ? Math.max(0, Math.round((Date.now() - _runStartMs) / 1000)) : Math.round(gameTime || 0),
+        damageTaken: player ? (player.runDamageTaken || 0) : 0,
+        itemsUsed: player ? (player.runItemsUsed || 0) : 0,
+        stormSurvived: !!_runStormSurvived,
+        modifiers: LO.activeRunMods || {},
+        version: (V && V().id) || S.gameVersion || '2.9.2',
+        unranked: !!hasAnyModifier(LO.activeRunMods),
+        newRecords: [], newMedals: [], newUnlocks: [], newAchievements: [],
+      };
+      ok = renderRunSummary(fallback);
+    }
+    if (!ok) return;
     _lastSummaryOpenFrom = fromState || state || 'title';
     const el = $('run-summary');
-    if (el) el.classList.add('show');
+    if (el) el.classList.add('active');
   }
   function closeRunSummary() {
     const el = $('run-summary');
-    if (el) el.classList.remove('show');
+    if (el) el.classList.remove('active');
   }
 
   function renderUnifiedSettings() {
@@ -4445,6 +4474,7 @@
     else if (menuReturn === 'solo-setup') { openPanel('solo-setup', 'title'); return; }
     else if (menuReturn === 'coop-join') { openPanel('coop-join', 'title'); return; }
     else if (state === 'play' || state === 'spectate') { show('hud'); }
+    else if (state === 'credits') { goTitle(); return; }
     else show('title');
     updateMatchIdWatermark();
   }
@@ -9468,6 +9498,7 @@
           break;
         case 'progress':
           closeRunSummary();
+          if (state === 'credits') goTitle();
           bestiaryTab = 'progress';
           openPanel('bestiary', inPause ? 'pause' : 'title');
           break;
@@ -9495,6 +9526,7 @@
         case 'back': closePanel(); break;
         case 'resume': resume(); break;
         case 'retry':
+          closeRunSummary();
           if (LO.activeRunMods && LO.activeRunMods.hardcore) break;
           if (Net && Net.isCoop() && Net.isHost()) {
             startCoopRunHost();
@@ -9503,7 +9535,7 @@
           }
           break;
         case 'replay': startGhostReplay(); break;
-        case 'quit': ui.fadeOut(0.6); setTimeout(goTitle, 650); break;
+        case 'quit': closeRunSummary(); ui.fadeOut(0.6); setTimeout(goTitle, 650); break;
       }
     });
     window.addEventListener('keydown', e => {
@@ -11470,7 +11502,7 @@
             beginUploadPhase(false);
           }
         } else if (msg.type === 'tower_override') {
-          if (Net.isHost() && V().extendedMission && mission.phase === 'evacuate' && !mission.secretOverride) {
+          if (Net.isHost() && V().extendedMission && mission.phase === 'uploading' && mission.dishInstalled && (mission.uploadDuration - mission.uploadProgress) <= 10.5 && !mission.secretOverride) {
             triggerSecretOverride(false);
           }
         } else if (msg.type === 'tower_zipline') {

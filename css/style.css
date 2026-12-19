@@ -152,6 +152,7 @@ body.pixelated #game-root canvas { image-rendering: pixelated; }
 
 /* ---------- panels ---------- */
 .panel-screen { background: rgba(0,0,0,0.55); z-index: 25; }
+#run-summary { z-index: 52; }
 .panel {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
   width: min(92vw, 640px); max-height: 86dvh; max-height: 86vh;
