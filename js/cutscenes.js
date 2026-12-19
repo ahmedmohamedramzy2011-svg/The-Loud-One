@@ -627,6 +627,42 @@
 
     const disposeList = [];
     const trackTex = t => { if (t) disposeList.push(() => t.dispose && t.dispose()); return t; };
+    const trackRes = r => { if (r) disposeList.push(() => r.dispose && r.dispose()); return r; };
+    const setSkyMap = tex => {
+      if (!W.skyMat || W.skyMat.map === tex) return;
+      const hadMap = !!W.skyMat.map;
+      W.skyMat.map = tex;
+      // Only trigger shader recompile when map presence changes (null <-> texture)
+      if (hadMap !== !!tex) W.skyMat.needsUpdate = true;
+    };
+
+    const origBlackout = W.powerBlackout || 'normal';
+    const killTownLights = () => {
+      if (W.setStreetlightBlackout) W.setStreetlightBlackout('dead');
+      if (W.streetLampPool) {
+        for (let i = 0; i < W.streetLampPool.length; i++) {
+          W.streetLampPool[i].intensity = 0;
+          W.streetLampPool[i]._lamp = null;
+        }
+      }
+      if (W.interiorPool) {
+        for (let i = 0; i < W.interiorPool.length; i++) {
+          const slot = W.interiorPool[i];
+          if (slot && slot.light) slot.light.intensity = 0;
+        }
+      }
+      if (W.generatorLight) W.generatorLight.intensity = 0;
+      if (W.flickers) {
+        for (let i = 0; i < W.flickers.length; i++) {
+          const f = W.flickers[i];
+          if (f.glow) f.glow.visible = false;
+          if (f.light) f.light.intensity = 0;
+        }
+      }
+    };
+
+    ctx.skipWorldCull = true;
+    ctx.skipWorldLamps = true;
 
     ctx.cleanup.push(() => {
       if (engine) { engine.stop(); engine = null; }
@@ -682,17 +718,20 @@
         scene.fog.color.copy(origFogColor);
         scene.fog.density = origFogDens;
       }
-      if (W.skyMat) { W.skyMat.map = origSkyMap; W.skyMat.needsUpdate = true; }
+      setSkyMap(origSkyMap);
       if (W.stars) W.stars.visible = origStarsVis;
       if (W.moon) W.moon.visible = origMoonVis;
       if (W.moonHalo) W.moonHalo.visible = origHaloVis;
+      if (W.setStreetlightBlackout) W.setStreetlightBlackout(origBlackout);
       for (let i = 0; i < disposeList.length; i++) { try { disposeList[i](); } catch (_) {} }
       W.root.remove(group);
     });
 
+    // Kill all streetlamp, interior bulb, and generator lights so zero lamp spots bleed onto the asphalt
+    killTownLights();
     // Hide gameplay parked car so there is never an overlapping duplicate sedan
     if (ctx.parkedCar) ctx.parkedCar.visible = false;
-    // Hide gameplay zipline so only the cutscene center-landing zipline is visible
+    // Hide gameplay zipline so only the cutscene zipline is visible
     if (ct && ct.zipRoot) ct.zipRoot.visible = false;
     // Hide ambient floating dust/rain particles right from the start of the cutscene
     if (W.dust && W.dust.pts) { savedVis.push({ obj: W.dust.pts, vis: W.dust.pts.visible }); W.dust.pts.visible = false; }
@@ -723,63 +762,155 @@
     })());
 
     // Crisp clear blue-hour lighting & fog disabled across Hollow Creek
-    if (W.skyMat) { W.skyMat.map = twilightTex; W.skyMat.needsUpdate = true; }
-    if (W.stars) W.stars.visible = true;
-    if (W.moon) W.moon.visible = true;
-    if (W.moonHalo) W.moonHalo.visible = true;
-    if (scene.fog) {
-      scene.fog.color.set(0x2e415e);
-      scene.fog.density = 0.00008;
-    }
-    if (W.hemi) { W.hemi.color.set(0xb2c9eb); W.hemi.groundColor.set(0x4a433d); W.hemi.intensity = 1.55; }
-    if (W.moonLight) { W.moonLight.color.set(0xe4f0ff); W.moonLight.intensity = 1.75; W.moonLight.position.set(95, 135, -85); }
+    const applyTwilight = () => {
+      setSkyMap(twilightTex);
+      if (W.stars) W.stars.visible = true;
+      if (W.moon) W.moon.visible = true;
+      if (W.moonHalo) W.moonHalo.visible = true;
+      if (scene.fog) {
+        scene.fog.color.set(0x2e415e);
+        scene.fog.density = 0.00008;
+      }
+      if (W.hemi) { W.hemi.color.set(0xb2c9eb); W.hemi.groundColor.set(0x4a433d); W.hemi.intensity = 1.55; }
+      if (W.moonLight) { W.moonLight.color.set(0xe4f0ff); W.moonLight.intensity = 1.75; W.moonLight.position.set(95, 135, -85); }
+    };
+    applyTwilight();
 
-    // Coordinates: Cell tower -> exact center of Hollow Creek (0, 0, 0) -> Main Street straight to car (-3, 0, -105)
+    // Coordinates: detect active cell tower ('wgate' 25%, 'east' 25%, 'ngate' 50%)
+    // and follow its exact open-street route to the player's car at (-3, 0, -105) with ZERO building clipping!
     const towerPos = (ct && ct.pos) ? ct.pos.clone() : new V3(126, 0, -26);
     const towerDeckY = (ct && typeof ct.deckY === 'number') ? ct.deckY : 14.0;
     const conPos = (ct && ct.consolePos) ? ct.consolePos.clone() : new V3(towerPos.x, towerDeckY + 1.0, towerPos.z + 1.25);
     const zip = ct && ct.zipline ? ct.zipline : null;
-    const zipStart = zip && zip.anchorStart ? zip.anchorStart.clone() : new V3(towerPos.x - 2.4, towerDeckY + 2.18, towerPos.z);
-    // Landing stanchion sits directly in the exact center intersection of Hollow Creek (Main St & 4th St)
-    const zipCenterEnd = new V3(0, 2.35, 0);
+    const siteId = (ct && ct.siteId) || (towerPos.x < -60 ? 'wgate' : towerPos.x > 60 ? 'east' : 'ngate');
     const carStop = W.playerCarPos ? W.playerCarPos.clone() : new V3(-3, 0, -(W.HALF || 110) + 5);
+    const zipStart = zip && zip.anchorStart ? zip.anchorStart.clone() : new V3(towerPos.x + (siteId === 'wgate' ? 2.4 : siteId === 'east' ? -2.4 : 0), towerDeckY + 2.18, towerPos.z);
 
-    // Cutscene zipline cable + center landing stanchion + trolley running straight to (0, 0, 0)
+    // Real reserved street landing pad for each tower (mirrors world.js TOWER_SITES zipEndX / zipEndZ)
+    const defaultLand = siteId === 'wgate'
+      ? new V3(-66.0, 2.35, -52.0)
+      : siteId === 'east'
+        ? new V3(104.0, 2.35, -78.0)
+        : new V3(2.2, 2.35, 54.0);
+    const zipLandEnd = zip && zip.anchorEnd ? zip.anchorEnd.clone() : defaultLand;
+
+    // Exact street-centerline waypoints (STREETS = [-104, -52, 0, 52, 104], each 12m wide)
+    const carEntry = new V3(carStop.x, 0, carStop.z + 1.8);
+    const rawSprintPts = siteId === 'wgate'
+      ? [
+          new V3(zipLandEnd.x, 0, zipLandEnd.z), // (-66, -52) on cross street between 1st & 2nd Ave
+          new V3(-52.0, 0, -52.0),               // turn north onto 2ND AVE
+          new V3(-52.0, 0, -104.0),              // top perimeter street (HWY ENTRANCE row)
+          new V3(0.0, 0, -104.0),                // MAIN ST intersection
+          carEntry,                              // straight into player's sedan
+        ]
+      : siteId === 'east'
+        ? [
+            new V3(zipLandEnd.x, 0, zipLandEnd.z), // (104, -78) directly on 5TH AVE
+            new V3(104.0, 0, -104.0),              // north up 5TH AVE to top perimeter street
+            new V3(0.0, 0, -104.0),                // west along top perimeter street to MAIN ST
+            carEntry,                              // straight into player's sedan
+          ]
+        : [
+            new V3(zipLandEnd.x, 0, zipLandEnd.z), // (2.2, 54) directly on MAIN ST
+            new V3(0.0, 0, 48.0),                  // align onto MAIN ST centerline
+            new V3(0.0, 0, -52.0),                 // straight down the middle of MAIN ST
+            carEntry,                              // straight into player's sedan
+          ];
+
+    // Smoothly fillet 90-degree intersection corners (radius 3.2m inside 12m-wide open streets)
+    const pathPts = [];
+    for (let i = 0; i < rawSprintPts.length; i++) {
+      const p = rawSprintPts[i];
+      if (i === 0 || i === rawSprintPts.length - 1) {
+        pathPts.push(p.clone());
+        continue;
+      }
+      const prev = rawSprintPts[i - 1];
+      const next = rawSprintPts[i + 1];
+      const d1x = p.x - prev.x, d1z = p.z - prev.z;
+      const d2x = next.x - p.x, d2z = next.z - p.z;
+      const l1 = Math.hypot(d1x, d1z), l2 = Math.hypot(d2x, d2z);
+      const r = Math.min(3.2, l1 * 0.3, l2 * 0.3);
+      if (r < 0.2 || l1 < 0.01 || l2 < 0.01) { pathPts.push(p.clone()); continue; }
+      const p0x = p.x - (d1x / l1) * r, p0z = p.z - (d1z / l1) * r;
+      const p2x = p.x + (d2x / l2) * r, p2z = p.z + (d2z / l2) * r;
+      const segs = 5;
+      for (let s = 0; s <= segs; s++) {
+        const u = s / segs, iu = 1 - u;
+        pathPts.push(new V3(
+          iu * iu * p0x + 2 * iu * u * p.x + u * u * p2x,
+          0,
+          iu * iu * p0z + 2 * iu * u * p.z + u * u * p2z
+        ));
+      }
+    }
+    const pathCum = [0];
+    for (let i = 1; i < pathPts.length; i++) {
+      pathCum.push(pathCum[i - 1] + Math.hypot(pathPts[i].x - pathPts[i - 1].x, pathPts[i].z - pathPts[i - 1].z));
+    }
+    const pathTotalLen = pathCum[pathCum.length - 1] || 1;
+    const sampleSprintPath = (u, out) => {
+      const target = clamp01(u) * pathTotalLen;
+      let i = 1;
+      while (i < pathCum.length - 1 && pathCum[i] < target) i++;
+      const a = pathPts[i - 1], b = pathPts[i];
+      const segLen = Math.max(1e-5, pathCum[i] - pathCum[i - 1]);
+      const k = clamp01((target - pathCum[i - 1]) / segLen);
+      out.set(lerp(a.x, b.x, k), 0, lerp(a.z, b.z, k));
+      return out;
+    };
+
+    // Pre-allocated math helpers so the render loop allocates ZERO garbage
+    const _rfTgt = new V3();
+    const _tmpMat = new THREE.Matrix4();
+    const _tmpPos = new V3();
+    const _tmpEuler = new THREE.Euler();
+    const _tmpQuat = new THREE.Quaternion();
+    const _tmpScale = new V3();
+    const _tmpColor = new THREE.Color();
+    const _sprintPos = new V3();
+    const _sprintFwd = new V3();
+    const _sprintBack = new V3();
+
+    // Cutscene zipline cable + landing stanchion + trolley using the active tower's clear street landing pad
     const cutZipGroup = new THREE.Group();
-    const steelMat = new THREE.MeshLambertMaterial({ color: 0x5c646c });
-    const cableMat = new THREE.MeshBasicMaterial({ color: 0xd8e4f0 });
-    const amberMat = new THREE.MeshBasicMaterial({ color: 0xffb840 });
-    const trolleyMat = new THREE.MeshLambertMaterial({ color: 0xd4a428 });
+    const steelMat = trackRes(new THREE.MeshLambertMaterial({ color: 0x5c646c }));
+    const cableMat = trackRes(new THREE.MeshBasicMaterial({ color: 0xd8e4f0 }));
+    const amberMat = trackRes(new THREE.MeshBasicMaterial({ color: 0xffb840 }));
+    const trolleyMat = trackRes(new THREE.MeshLambertMaterial({ color: 0xd4a428 }));
+    const stanBaseMat = trackRes(new THREE.MeshLambertMaterial({ color: 0x6b6f75 }));
+    const trBarMat = trackRes(new THREE.MeshLambertMaterial({ color: 0xc2c8cf }));
 
-    const zDx = zipCenterEnd.x - zipStart.x;
-    const zDy = zipCenterEnd.y - zipStart.y;
-    const zDz = zipCenterEnd.z - zipStart.z;
+    const zDx = zipLandEnd.x - zipStart.x;
+    const zDy = zipLandEnd.y - zipStart.y;
+    const zDz = zipLandEnd.z - zipStart.z;
     const zLen = Math.hypot(zDx, zDy, zDz) || 1;
     const zYaw = Math.atan2(-zDx, -zDz);
-    const cableGeo = new THREE.CylinderGeometry(0.032, 0.032, zLen, 6);
+    const cableGeo = trackRes(new THREE.CylinderGeometry(0.032, 0.032, zLen, 6));
     const cableMesh = new THREE.Mesh(cableGeo, cableMat);
     cableMesh.position.set(
-      (zipStart.x + zipCenterEnd.x) * 0.5,
-      (zipStart.y + zipCenterEnd.y) * 0.5,
-      (zipStart.z + zipCenterEnd.z) * 0.5
+      (zipStart.x + zipLandEnd.x) * 0.5,
+      (zipStart.y + zipLandEnd.y) * 0.5,
+      (zipStart.z + zipLandEnd.z) * 0.5
     );
     cableMesh.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3(zDx / zLen, zDy / zLen, zDz / zLen));
     cutZipGroup.add(cableMesh);
 
-    const stanBase = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.24, 0.9), new THREE.MeshLambertMaterial({ color: 0x6b6f75 }));
-    stanBase.position.set(0, 0.12, 0);
-    const stanPost = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.48, 0.24), steelMat);
-    stanPost.position.set(0, 1.24, 0);
-    const stanLamp = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.24), amberMat);
-    stanLamp.position.set(0, 2.54, 0);
+    const stanBase = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.9, 0.24, 0.9)), stanBaseMat);
+    stanBase.position.set(zipLandEnd.x, 0.12, zipLandEnd.z);
+    const stanPost = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.24, 2.48, 0.24)), steelMat);
+    stanPost.position.set(zipLandEnd.x, 1.24, zipLandEnd.z);
+    const stanLamp = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.24, 0.16, 0.24)), amberMat);
+    stanLamp.position.set(zipLandEnd.x, 2.54, zipLandEnd.z);
     cutZipGroup.add(stanBase, stanPost, stanLamp);
 
     // Moving pulley trolley + hanging crossbar (visible just above first-person eye line on zipline!)
     const cutTrolley = new THREE.Group();
-    const trBlock = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.38), trolleyMat);
-    const trStem = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.36, 6), steelMat);
+    const trBlock = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.24, 0.18, 0.38)), trolleyMat);
+    const trStem = new THREE.Mesh(trackRes(new THREE.CylinderGeometry(0.028, 0.028, 0.36, 6)), steelMat);
     trStem.position.y = -0.22;
-    const trBar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.72, 6), new THREE.MeshLambertMaterial({ color: 0xc2c8cf }));
+    const trBar = new THREE.Mesh(trackRes(new THREE.CylinderGeometry(0.028, 0.028, 0.72, 6)), trBarMat);
     trBar.rotation.z = Math.PI / 2;
     trBar.position.y = -0.40;
     cutTrolley.add(trBlock, trStem, trBar);
@@ -837,102 +968,142 @@
       return lerp(shStartZ, 0, Math.pow(u, 1.18));
     }
 
-    // Cell tower detonation VFX: white-hot core fireball + orange blast shell + cyan EM dome + ground shockwave + 28 debris chunks
-    const blastRingMat = new THREE.MeshBasicMaterial({
+    // Cell tower detonation VFX — FrontSide + low segment counts + InstancedMesh debris (eliminates fill-rate & draw-call spikes)
+    const blastRingMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0x8be2ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-    });
-    const blastRing = new THREE.Mesh(new THREE.RingGeometry(0.8, 4.2, 44), blastRingMat);
+    }));
+    const blastRing = new THREE.Mesh(trackRes(new THREE.RingGeometry(0.8, 4.2, 32)), blastRingMat);
     blastRing.rotation.x = -Math.PI / 2;
     blastRing.position.set(towerPos.x, 1.0, towerPos.z);
+    blastRing.castShadow = false; blastRing.receiveShadow = false;
+    blastRing.frustumCulled = false;
     blastRing.visible = false;
     group.add(blastRing);
 
-    const blastDomeMat = new THREE.MeshBasicMaterial({
-      color: 0x9ef0ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
+    const blastDomeMat = trackRes(new THREE.MeshBasicMaterial({
+      color: 0x9ef0ff, transparent: true, opacity: 0, side: THREE.FrontSide,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-    });
-    const blastDome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 14), blastDomeMat);
+    }));
+    const blastDome = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 18, 10)), blastDomeMat);
     blastDome.position.set(towerPos.x, Math.max(4, towerDeckY * 0.55), towerPos.z);
+    blastDome.castShadow = false; blastDome.receiveShadow = false;
+    blastDome.frustumCulled = false;
     blastDome.visible = false;
     group.add(blastDome);
 
-    const fireCoreMat = new THREE.MeshBasicMaterial({
+    const fireCoreMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-    });
-    const fireCore = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), fireCoreMat);
+    }));
+    const fireCore = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 14, 10)), fireCoreMat);
     fireCore.position.set(towerPos.x, towerDeckY * 0.65, towerPos.z);
+    fireCore.castShadow = false; fireCore.receiveShadow = false;
+    fireCore.frustumCulled = false;
     fireCore.visible = false;
     group.add(fireCore);
 
-    const fireShellMat = new THREE.MeshBasicMaterial({
+    const fireShellMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0xff7b24, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-    });
-    const fireShell = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), fireShellMat);
+    }));
+    const fireShell = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 16, 12)), fireShellMat);
     fireShell.position.set(towerPos.x, towerDeckY * 0.58, towerPos.z);
+    fireShell.castShadow = false; fireShell.receiveShadow = false;
+    fireShell.frustumCulled = false;
     fireShell.visible = false;
     group.add(fireShell);
 
+    // 28 tumbling debris chunks batched into 2 InstancedMeshes (1 solid metal/rust, 1 glowing ember) instead of 28 draw calls
     const debrisGroup = new THREE.Group();
     debrisGroup.visible = false;
-    const debrisGeo = new THREE.BoxGeometry(1, 1, 1);
-    const debrisMats = [
-      new THREE.MeshLambertMaterial({ color: 0x3b3d42 }),
-      new THREE.MeshLambertMaterial({ color: 0x9e3424 }),
-      new THREE.MeshLambertMaterial({ color: 0xff9d42, emissive: 0x8a3a08 }),
-    ];
-    const debrisList = [];
+    const debrisGeo = trackRes(new THREE.BoxGeometry(1, 1, 1));
+    const debrisSolidMat = trackRes(new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    const debrisEmberMat = trackRes(new THREE.MeshLambertMaterial({ color: 0xff9d42, emissive: 0x8a3a08 }));
+    const solidDebris = [];
+    const emberDebris = [];
     for (let i = 0; i < 28; i++) {
-      const m = new THREE.Mesh(debrisGeo, debrisMats[i % debrisMats.length]);
       const ang = (i / 28) * Math.PI * 2 + Math.sin(i * 5.7) * 0.35;
       const spd = 16 + (i % 6) * 6.5;
-      const sx = 0.7 + (i % 4) * 0.55;
-      const sy = 0.5 + (i % 3) * 0.85;
-      const sz = 0.7 + ((i + 1) % 4) * 0.45;
-      m.scale.set(sx, sy, sz);
-      m.position.set(towerPos.x, 3 + (i % 14) * 1.15, towerPos.z);
-      debrisGroup.add(m);
-      debrisList.push({
-        mesh: m,
+      const entry = {
+        x: towerPos.x, y: 3 + (i % 14) * 1.15, z: towerPos.z,
         vx: Math.cos(ang) * spd,
         vy: 14 + (i % 5) * 6.2,
         vz: Math.sin(ang) * spd,
+        ax: 0, ay: 0, az: 0,
         rx: (Math.random() - 0.5) * 10,
         ry: (Math.random() - 0.5) * 10,
         rz: (Math.random() - 0.5) * 10,
-      });
+        sx: 0.7 + (i % 4) * 0.55,
+        sy: 0.5 + (i % 3) * 0.85,
+        sz: 0.7 + ((i + 1) % 4) * 0.45,
+        hex: (i % 3 === 1) ? 0x9e3424 : 0x3b3d42,
+      };
+      if (i % 3 === 2) emberDebris.push(entry);
+      else solidDebris.push(entry);
     }
+    const debrisSolidInst = new THREE.InstancedMesh(debrisGeo, debrisSolidMat, Math.max(1, solidDebris.length));
+    const debrisEmberInst = new THREE.InstancedMesh(debrisGeo, debrisEmberMat, Math.max(1, emberDebris.length));
+    debrisSolidInst.frustumCulled = false;
+    debrisEmberInst.frustumCulled = false;
+    debrisSolidInst.castShadow = false; debrisSolidInst.receiveShadow = false;
+    debrisEmberInst.castShadow = false; debrisEmberInst.receiveShadow = false;
+    debrisSolidInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    debrisEmberInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const writeDebrisInst = (inst, arr, useColor) => {
+      for (let i = 0; i < arr.length; i++) {
+        const d = arr[i];
+        _tmpPos.set(d.x, d.y, d.z);
+        _tmpEuler.set(d.ax, d.ay, d.az);
+        _tmpQuat.setFromEuler(_tmpEuler);
+        _tmpScale.set(d.sx, d.sy, d.sz);
+        _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
+        inst.setMatrixAt(i, _tmpMat);
+        if (useColor) { _tmpColor.setHex(d.hex); inst.setColorAt(i, _tmpColor); }
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      if (useColor && inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    };
+    writeDebrisInst(debrisSolidInst, solidDebris, true);
+    writeDebrisInst(debrisEmberInst, emberDebris, false);
+    debrisGroup.add(debrisSolidInst, debrisEmberInst);
     group.add(debrisGroup);
 
-    // Clean scorched aftermath overlay (NO square confetti/ash points!)
+    // Clean scorched aftermath overlay — 1 static InstancedMesh for 42 rubble pieces (NO square confetti/ash points!)
     const wasteland = new THREE.Group();
     wasteland.visible = false;
     // Translucent dark soot layer right above asphalt/sidewalk level so streets still read as charred ruins
-    const scorchMat = new THREE.MeshBasicMaterial({ color: 0x1a1512, transparent: true, opacity: 0.42, depthWrite: false });
-    const scorchDisc = new THREE.Mesh(new THREE.CircleGeometry((W.HALF || 110) * 1.25, 40), scorchMat);
+    const scorchMat = trackRes(new THREE.MeshBasicMaterial({ color: 0x1a1512, transparent: true, opacity: 0.42, depthWrite: false }));
+    const scorchDisc = new THREE.Mesh(trackRes(new THREE.CircleGeometry((W.HALF || 110) * 1.25, 36)), scorchMat);
     scorchDisc.rotation.x = -Math.PI / 2;
     scorchDisc.position.set(0, 0.145, 0);
+    scorchDisc.castShadow = false; scorchDisc.receiveShadow = false;
     wasteland.add(scorchDisc);
     // Dark blast crater where the cell tower detonated
-    const craterMat = new THREE.MeshBasicMaterial({ color: 0x0d0b09, transparent: true, opacity: 0.94, depthWrite: false });
-    const craterDisc = new THREE.Mesh(new THREE.CircleGeometry(18, 28), craterMat);
+    const craterMat = trackRes(new THREE.MeshBasicMaterial({ color: 0x0d0b09, transparent: true, opacity: 0.94, depthWrite: false }));
+    const craterDisc = new THREE.Mesh(trackRes(new THREE.CircleGeometry(18, 24)), craterMat);
     craterDisc.rotation.x = -Math.PI / 2;
     craterDisc.position.set(towerPos.x, 0.16, towerPos.z);
+    craterDisc.castShadow = false; craterDisc.receiveShadow = false;
     wasteland.add(craterDisc);
-    const rubbleGeo = new THREE.BoxGeometry(1, 1, 1);
-    const rubbleMat = new THREE.MeshLambertMaterial({ color: 0x3b3530 });
-    for (let i = 0; i < 42; i++) {
-      const ang = (i / 42) * Math.PI * 2 + Math.sin(i * 7.3) * 0.3;
+    const rubbleMat = trackRes(new THREE.MeshLambertMaterial({ color: 0x3b3530 }));
+    const rubbleCount = 42;
+    const rubbleInst = new THREE.InstancedMesh(debrisGeo, rubbleMat, rubbleCount);
+    rubbleInst.castShadow = false; rubbleInst.receiveShadow = false;
+    for (let i = 0; i < rubbleCount; i++) {
+      const ang = (i / rubbleCount) * Math.PI * 2 + Math.sin(i * 7.3) * 0.3;
       const rad = 10 + ((i * 19.7) % ((W.HALF || 110) * 0.85));
-      const m = new THREE.Mesh(rubbleGeo, rubbleMat);
       const sx = 1.0 + (i % 5) * 0.6;
       const sy = 0.20 + (i % 3) * 0.16;
       const sz = 0.9 + ((i + 2) % 4) * 0.5;
-      m.scale.set(sx, sy, sz);
-      m.position.set(Math.cos(ang) * rad, 0.14 + sy * 0.4, Math.sin(ang) * rad);
-      m.rotation.set(Math.sin(i) * 0.12, ang, Math.cos(i) * 0.12);
-      wasteland.add(m);
+      _tmpPos.set(Math.cos(ang) * rad, 0.14 + sy * 0.4, Math.sin(ang) * rad);
+      _tmpEuler.set(Math.sin(i) * 0.12, ang, Math.cos(i) * 0.12);
+      _tmpQuat.setFromEuler(_tmpEuler);
+      _tmpScale.set(sx, sy, sz);
+      _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
+      rubbleInst.setMatrixAt(i, _tmpMat);
     }
+    rubbleInst.instanceMatrix.needsUpdate = true;
+    rubbleInst.computeBoundingSphere();
+    wasteland.add(rubbleInst);
     group.add(wasteland);
 
     // Police cruisers (arrival scene — NO helicopter, NO SWAT, NO tower, NO particles)
@@ -948,7 +1119,6 @@
     const levelTargets = [];
     const sceneHideTargets = [];
     const tmpBox = new THREE.Box3();
-    const tmpPos = new V3();
     {
       const lim = (W.HALF || 110) + 28;
       W.root.updateMatrixWorld(true);
@@ -960,8 +1130,8 @@
           if (!obj || !obj.visible || obj === group || obj === siren.root) return;
           if (obj.userData && obj.userData.alwaysShowOnTitle) return;
           if (obj.isSprite || obj.isPoints) {
-            obj.getWorldPosition(tmpPos);
-            if (Math.abs(tmpPos.x) <= lim && Math.abs(tmpPos.z) <= lim) {
+            obj.getWorldPosition(_tmpPos);
+            if (Math.abs(_tmpPos.x) <= lim && Math.abs(_tmpPos.z) <= lim) {
               levelTargets.push(obj);
             }
             return;
@@ -1009,20 +1179,21 @@
       townLeveled = true;
       for (let i = 0; i < levelTargets.length; i++) {
         const obj = levelTargets[i];
-        if (obj) {
-          savedVis.push({ obj, vis: obj.visible });
+        if (obj && obj.visible) {
+          savedVis.push({ obj, vis: true });
           obj.visible = false;
         }
       }
       for (let i = 0; i < sceneHideTargets.length; i++) {
         const obj = sceneHideTargets[i];
-        if (obj) {
-          savedVis.push({ obj, vis: obj.visible });
+        if (obj && obj.visible) {
+          savedVis.push({ obj, vis: true });
           obj.visible = false;
         }
       }
       if (W.dust && W.dust.pts) W.dust.pts.visible = false;
       if (W.rain && W.rain.lines) W.rain.lines.visible = false;
+      killTownLights();
       wasteland.visible = true;
     }
 
@@ -1056,7 +1227,7 @@
 
     // Switch lighting/sky to bright clean smoky dawn (ZERO weird particles, ZERO fog wall, ZERO tower)
     function applyAftermathDawn() {
-      if (W.skyMat) { W.skyMat.map = dawnTex; W.skyMat.needsUpdate = true; }
+      setSkyMap(dawnTex);
       if (W.stars) W.stars.visible = false;
       if (W.moon) W.moon.visible = false;
       if (W.moonHalo) W.moonHalo.visible = false;
@@ -1078,6 +1249,64 @@
       if (Math.abs(camera.fov - f) > 0.08) {
         camera.fov = f;
         camera.updateProjectionMatrix();
+      }
+    };
+
+    // Real GPU shader + VBO + texture pre-warming called while #loading-screen covers the canvas
+    ctx.warmup = (stage, renderer, sc, cam) => {
+      if (!renderer || !sc || !cam) return;
+      if (stage === 'blast') {
+        // Ensure full perimeter treeline is uploaded once upfront so camera speed never triggers pine uploads mid-blast
+        if (W.updatePineCulling) W.updatePineCulling(null, true);
+        blastRing.visible = true; blastRing.scale.set(22, 22, 1); blastRingMat.opacity = 0.05;
+        blastDome.visible = true; blastDome.scale.set(22, 16, 22); blastDomeMat.opacity = 0.05;
+        fireCore.visible = true; fireCore.scale.setScalar(12); fireCoreMat.opacity = 0.05;
+        fireShell.visible = true; fireShell.scale.setScalar(16); fireShellMat.opacity = 0.05;
+        debrisGroup.visible = true;
+        wasteland.visible = true;
+        setPlayerHeadlights(true);
+        policeCars.forEach(p => { p.mesh.visible = true; p.mesh.position.set(p.x, 0, p.stopZ); });
+        // Temporarily disable frustum culling on wasteland/police so every shader & VBO uploads regardless of angle
+        const savedCull = [];
+        const forceNoCull = root => root.traverse(o => {
+          if (o && (o.isMesh || o.isInstancedMesh)) { savedCull.push({ o, fc: o.frustumCulled }); o.frustumCulled = false; }
+        });
+        forceNoCull(group);
+        if (siren && siren.root) forceNoCull(siren.root);
+        applyTwilight();
+        cam.position.set(carStop.x, 12, carStop.z - 22);
+        cam.lookAt(lerp(0, towerPos.x, 0.3), 5, lerp(0, towerPos.z, 0.3));
+        cam.updateMatrixWorld();
+        if (rb) { rb.color.setHex(0x9cf4ff); rb.intensity = 22; rb.distance = 175; rb.position.set(towerPos.x, towerDeckY + 4, towerPos.z); }
+        if (rf) { rf.color.setHex(0xbef5ff); rf.intensity = 6.0; rf.distance = 150; rf.position.copy(cam.position); rf.target.position.set(0, 5.5, 0); rf.target.updateMatrixWorld(); }
+        renderer.compile(sc, cam);
+        renderer.render(sc, cam);
+        for (let i = 0; i < savedCull.length; i++) savedCull[i].o.frustumCulled = savedCull[i].fc;
+      } else if (stage === 'aftermath') {
+        // Upload dawn sky texture + warm police arrival lighting pass
+        applyAftermathDawn();
+        policeCars.forEach(p => { p.mesh.visible = true; p.mesh.position.set(p.x, 0, p.stopZ); });
+        wasteland.visible = true;
+        cam.position.set(-18, 8, -72);
+        cam.lookAt(0, 1.0, 0);
+        cam.updateMatrixWorld();
+        renderer.render(sc, cam);
+        // Restore pristine starting state (t = 0 on tower deck) before revealing cutscene
+        blastRing.visible = false; blastRing.scale.set(1, 1, 1); blastRingMat.opacity = 0;
+        blastDome.visible = false; blastDome.scale.set(1, 1, 1); blastDomeMat.opacity = 0;
+        fireCore.visible = false; fireCore.scale.set(1, 1, 1); fireCoreMat.opacity = 0;
+        fireShell.visible = false; fireShell.scale.set(1, 1, 1); fireShellMat.opacity = 0;
+        debrisGroup.visible = false;
+        wasteland.visible = false;
+        setPlayerHeadlights(false);
+        policeCars.forEach(p => { p.mesh.visible = false; p.mesh.position.set(p.x, 0, -210 - p.delay * 22); });
+        applyTwilight();
+        if (rb) { rb.color.setHex(0x88e6ff); rb.intensity = 12; rb.distance = 28; rb.position.set(conPos.x, towerDeckY + 2.4, conPos.z); }
+        if (rf) { rf.color.setHex(0xfff4e0); rf.intensity = 5.0; rf.distance = 32; rf.position.set(deckStandX, towerDeckY + 1.68, deckStandZ); rf.target.position.copy(conPos); rf.target.updateMatrixWorld(); }
+        cam.position.set(deckStandX, towerDeckY + 1.68, deckStandZ);
+        cam.lookAt(conPos);
+        cam.updateMatrixWorld();
+        renderer.render(sc, cam);
       }
     };
 
@@ -1154,39 +1383,50 @@
       if (W.dust && W.dust.pts && W.dust.pts.visible) W.dust.pts.visible = false;
       if (W.rain && W.rain.lines && W.rain.lines.visible) W.rain.lines.visible = false;
 
-      // Animate cell tower fireball, EM dome, shockwave ring & flying debris
+      // Animate cell tower fireball, EM dome, shockwave ring & instanced debris
       if (blastT >= 0 && !arrivalStarted) {
         blastT += dt;
-        const r = 1 + blastT * 96;
+        const r = 1 + Math.min(260, blastT * 92);
         blastRing.scale.set(r, r, 1);
         blastRingMat.opacity = Math.max(0, 0.92 * (1 - blastT / 3.4)) * (reducedFx ? 0.45 : 1.0);
-        const dr = 2 + blastT * 82;
+        const dr = 2 + Math.min(130, blastT * 58);
         blastDome.scale.set(dr, dr * 0.72, dr);
-        blastDomeMat.opacity = Math.max(0, 0.72 * (1 - blastT / 2.4)) * (reducedFx ? 0.35 : 1.0);
+        blastDomeMat.opacity = Math.max(0, 0.68 * (1 - blastT / 2.4)) * (reducedFx ? 0.35 : 1.0);
 
-        const fc = 2 + blastT * 42;
+        const fc = 2 + Math.min(54, blastT * 38);
         fireCore.scale.setScalar(fc);
         fireCoreMat.opacity = Math.max(0, 1.0 - blastT / 1.15) * (reducedFx ? 0.55 : 1.0);
-        const fs = 3 + blastT * 36;
+        const fs = 3 + Math.min(72, blastT * 32);
         fireShell.scale.set(fs, fs * 0.92, fs);
-        fireShellMat.opacity = Math.max(0, 0.92 * (1 - blastT / 2.8)) * (reducedFx ? 0.5 : 1.0);
+        fireShellMat.opacity = Math.max(0, 0.90 * (1 - blastT / 2.8)) * (reducedFx ? 0.5 : 1.0);
         fireShell.position.y = towerDeckY * 0.55 + blastT * 5.2;
 
-        for (let i = 0; i < debrisList.length; i++) {
-          const d = debrisList[i];
-          d.vy -= 22 * dt;
-          d.mesh.position.x += d.vx * dt;
-          d.mesh.position.y += d.vy * dt;
-          d.mesh.position.z += d.vz * dt;
-          if (d.mesh.position.y < 0.4) {
-            d.mesh.position.y = 0.4;
-            d.vy *= -0.32; d.vx *= 0.65; d.vz *= 0.65;
-            d.rx *= 0.5; d.ry *= 0.5; d.rz *= 0.5;
+        const stepDebris = (inst, arr) => {
+          for (let i = 0; i < arr.length; i++) {
+            const d = arr[i];
+            d.vy -= 22 * dt;
+            d.x += d.vx * dt;
+            d.y += d.vy * dt;
+            d.z += d.vz * dt;
+            if (d.y < 0.4) {
+              d.y = 0.4;
+              d.vy *= -0.32; d.vx *= 0.65; d.vz *= 0.65;
+              d.rx *= 0.5; d.ry *= 0.5; d.rz *= 0.5;
+            }
+            d.ax += d.rx * dt;
+            d.ay += d.ry * dt;
+            d.az += d.rz * dt;
+            _tmpPos.set(d.x, d.y, d.z);
+            _tmpEuler.set(d.ax, d.ay, d.az);
+            _tmpQuat.setFromEuler(_tmpEuler);
+            _tmpScale.set(d.sx, d.sy, d.sz);
+            _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
+            inst.setMatrixAt(i, _tmpMat);
           }
-          d.mesh.rotation.x += d.rx * dt;
-          d.mesh.rotation.y += d.ry * dt;
-          d.mesh.rotation.z += d.rz * dt;
-        }
+          inst.instanceMatrix.needsUpdate = true;
+        };
+        stepDebris(debrisSolidInst, solidDebris);
+        stepDebris(debrisEmberInst, emberDebris);
 
         if (scene.fog && blastT < 1.8) {
           const fl = Math.max(0, 1 - blastT / 1.8) * (reducedFx ? 0.3 : 0.78);
@@ -1263,14 +1503,20 @@
             rf.target.updateMatrixWorld();
           }
         } else if (t < 4.7) {
-          // 2) FIRST PERSON riding the zipline straight down to exact center (0, 0, 0) — trolley overhead!
+          // 2) FIRST PERSON riding the active tower's real reserved zipline straight onto open street — trolley overhead!
           setFov(origFov + 5);
           const u = clamp01((t - 1.8) / 2.9);
           const eu = ease(u);
-          cutTrolley.position.lerpVectors(zipStart, zipCenterEnd, eu);
+          cutTrolley.position.lerpVectors(zipStart, zipLandEnd, eu);
           camera.position.set(cutTrolley.position.x, cutTrolley.position.y - 0.62, cutTrolley.position.z);
-          // Look ahead down the taut zipline toward center intersection (and see Main Street opening up ahead)
-          look.set(lerp(0, -1.5, eu), lerp(2.0, 1.5, eu), lerp(0, -18, eu));
+          // Look ahead down the taut zipline toward the landing pad, then smoothly pan toward the first avenue turn
+          const panK = smooth(clamp01((u - 0.62) / 0.38));
+          const firstTurn = rawSprintPts[1] || carEntry;
+          look.set(
+            lerp(zipLandEnd.x, firstTurn.x, panK),
+            lerp(zipLandEnd.y - 0.25, 1.65, panK),
+            lerp(zipLandEnd.z, firstTurn.z, panK)
+          );
           if (rb) {
             rb.color.setHex(0xcbe8ff);
             rb.intensity = 8.0;
@@ -1286,27 +1532,35 @@
             rf.target.updateMatrixWorld();
           }
         } else if (t < 9.2) {
-          // 3) FIRST PERSON frantic sprint straight south down Main Street (0, 0, 0) -> (-3, 0, -105)
-          //    Includes a quick terrifying glance back over your shoulder at t=6.7..7.8 showing Siren Head charging after you!
+          // 3) FIRST PERSON sprint strictly along open Hollow Creek streets for THIS tower ('wgate' / 'east' / 'ngate')
           setFov(origFov + 9);
           const u = clamp01((t - 4.7) / 4.5);
-          const eu = lerp(u, u * u * (3 - 2 * u), 0.35);
-          const hx = lerp(0, carStop.x, eu);
-          const hz = lerp(0, carStop.z + 1.8, eu);
+          const eu = lerp(u, u * u * (3 - 2 * u), 0.28);
+          sampleSprintPath(eu, _sprintPos);
+          sampleSprintPath(Math.min(1, eu + 0.085), _sprintFwd);
+          sampleSprintPath(Math.max(0, eu - 0.14), _sprintBack);
+          const hx = _sprintPos.x;
+          const hz = _sprintPos.z;
           const stride = t * 16.5;
           const bob = Math.abs(Math.sin(stride)) * 0.14;
-          const sway = Math.sin(stride * 0.5) * 0.08;
+          const sway = Math.sin(stride * 0.5) * 0.06;
           camera.position.set(hx + sway, 1.68 + bob, hz);
 
-          // Glance back smoothly around t=6.7..7.9 to see Siren Head chasing down Main Street!
+          // Brief glance back (t=6.55..8.05s):
+          //   - ngate: straight back down MAIN ST at Siren Head charging after you
+          //   - wgate/east: back down the open avenue corridor toward the glowing overcharging tower (zero wall clipping!)
           let backK = 0;
           if (t >= 6.55 && t < 8.05) {
             if (t < 6.85) backK = smooth((t - 6.55) / 0.30);
             else if (t < 7.72) backK = 1;
             else backK = 1 - smooth((t - 7.72) / 0.33);
           }
-          const fwdLookX = carStop.x, fwdLookY = 1.25, fwdLookZ = carStop.z - 6;
-          const backLookX = siren.pos.x, backLookY = 7.2, backLookZ = siren.pos.z;
+          const fwdLookX = eu > 0.90 ? carStop.x : _sprintFwd.x;
+          const fwdLookY = 1.28;
+          const fwdLookZ = eu > 0.90 ? (carStop.z - 6) : _sprintFwd.z;
+          const backLookX = siteId === 'ngate' ? siren.pos.x : _sprintBack.x;
+          const backLookY = siteId === 'ngate' ? 7.2 : 4.2;
+          const backLookZ = siteId === 'ngate' ? siren.pos.z : _sprintBack.z;
           look.set(
             lerp(fwdLookX, backLookX, backK),
             lerp(fwdLookY, backLookY, backK),
@@ -1316,8 +1570,8 @@
             rb.color.setHex(backK > 0.35 ? 0xffd2c0 : 0xffead0);
             rb.intensity = backK > 0.35 ? 16 : 6.0;
             rb.distance = backK > 0.35 ? 85 : 22;
-            if (backK > 0.35) rb.position.set(siren.pos.x, 8.5, siren.pos.z - 6);
-            else rb.position.set(hx, 2.5, hz - 2.0);
+            if (backK > 0.35 && siteId === 'ngate') rb.position.set(siren.pos.x, 8.5, siren.pos.z - 6);
+            else rb.position.set(hx, 2.5, hz);
           }
           if (rf) {
             rf.color.setHex(0xfff1d6);
@@ -1354,7 +1608,9 @@
             rf.intensity = 7.0;
             rf.distance = turnBack > 0.4 ? 140 : 48;
             rf.position.set(carStop.x, 1.6, cz + (turnBack > 0.4 ? 2.4 : -2.3));
-            rf.target.position.copy(turnBack > 0.4 ? new V3(siren.pos.x, 6.5, siren.pos.z) : new V3(carStop.x, 0.1, cz - 30));
+            if (turnBack > 0.4) _rfTgt.set(siren.pos.x, 6.5, siren.pos.z);
+            else _rfTgt.set(carStop.x, 0.1, cz - 30);
+            rf.target.position.copy(_rfTgt);
             rf.target.updateMatrixWorld();
           }
         } else {

@@ -6195,7 +6195,13 @@
       }
 
       // Assign quality-scaled streetlamp pool to nearest active lit streetlamps
-      if (W.streetLampPool.length) {
+      if (birdCtx && birdCtx.skipLamps) {
+        for (let pi = 0; pi < W.streetLampPool.length; pi++) {
+          W.streetLampPool[pi].intensity = 0;
+          W.streetLampPool[pi]._lamp = null;
+        }
+        W._lampsDirty = true;
+      } else if (W.streetLampPool.length) {
         if (W.powerBlackout === 'dead') {
           if (W._lampsDirty) {
             for (let pi = 0; pi < W.streetLampPool.length; pi++) {
@@ -6438,7 +6444,9 @@
         }
       }
       if (W.generatorLight) {
-        if (evacActive && (!pPos || evacD2 < 46 * 46 || !nearG || evacD2 < nearGD2)) {
+        if (birdCtx && birdCtx.skipLamps) {
+          W.generatorLight.intensity = 0;
+        } else if (evacActive && (!pPos || evacD2 < 46 * 46 || !nearG || evacD2 < nearGD2)) {
           const ec = W.evacCar;
           W.generatorLight.position.set(ec.pos.x, 2.2, ec.pos.z);
           W.generatorLight.color.setHex(0xffffff);
@@ -6457,7 +6465,14 @@
       }
 
       // Interior room dying-bulb animation & 2-light pool assignment
-      if (W.interiorLamps && W.interiorLamps.length && W.interiorPool && W.interiorPool.length) {
+      if (birdCtx && birdCtx.skipLamps) {
+        if (W.interiorPool) {
+          for (let pi = 0; pi < W.interiorPool.length; pi++) {
+            const slot = W.interiorPool[pi];
+            if (slot && slot.light) slot.light.intensity = 0;
+          }
+        }
+      } else if (W.interiorLamps && W.interiorLamps.length && W.interiorPool && W.interiorPool.length) {
         const ACTIVE_R = 22, ACTIVE_R2 = ACTIVE_R * ACTIVE_R;
         const threats = birdCtx && birdCtx.threats;
         const stillAudio = !!(birdCtx && birdCtx.still);

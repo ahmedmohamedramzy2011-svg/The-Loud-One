@@ -6502,7 +6502,7 @@
       return;
     }
 
-    setLoadingProgress(84, 'COMPILING ENDING SHADERS...');
+    setLoadingProgress(64, isSecretEnding ? 'PRE-WARMING EXPLOSION & SHADERS...' : 'COMPILING ENDING SHADERS...');
     await nextPaintFrame();
     if (prepToken !== _endingPrepToken || state !== 'ending') {
       try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}
@@ -6510,8 +6510,24 @@
     }
 
     try {
-      if (renderer && scene && camera) renderer.compile(scene, camera);
+      if (nextCutCtx.warmup && renderer && scene && camera) {
+        nextCutCtx.warmup('blast', renderer, scene, camera);
+      } else if (renderer && scene && camera) {
+        renderer.compile(scene, camera);
+      }
     } catch (e) {}
+
+    if (nextCutCtx.warmup) {
+      setLoadingProgress(88, isSecretEnding ? 'PRE-WARMING AFTERMATH & DAWN SKY...' : 'FINALIZING CUTSCENE...');
+      await nextPaintFrame();
+      if (prepToken !== _endingPrepToken || state !== 'ending') {
+        try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}
+        return;
+      }
+      try {
+        if (renderer && scene && camera) nextCutCtx.warmup('aftermath', renderer, scene, camera);
+      } catch (e) {}
+    }
 
     setLoadingProgress(100, isSecretEnding ? 'SIGNAL TERMINATED — LAUNCHING...' : 'EVACUATION SEQUENCE READY...');
     await new Promise(resolve => setTimeout(resolve, 140));
@@ -9183,7 +9199,9 @@
       if (!cutscene || (state !== 'opening' && state !== 'ending')) return;
       A.setSubMode && A.setSubMode('mode-cutscene');
       if (world && world.updateWind) world.updateWind(dt, 0.5, camera.position, gameTime);
-      if (world) world.update(dt, gameTime += dt, { still: false, enabled: !!V().forestBirds, pos: camera.position });
+      const skipCull = !!(cutCtx && cutCtx.skipWorldCull);
+      const skipLamps = !!(cutCtx && cutCtx.skipWorldLamps);
+      if (world) world.update(dt, gameTime += dt, { still: false, enabled: !!V().forestBirds, pos: camera.position, skipPineCull: skipCull, skipFenceCull: skipCull, skipLamps });
     } else if (state === 'spectate') {
       gameTime += dt;
       LO.ambush.now = gameTime;
