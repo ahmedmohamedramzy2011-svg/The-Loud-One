@@ -4337,7 +4337,7 @@
         ['ITEMS USED', sum.itemsUsed || 0],
         ['STORM', sum.stormSurvived ? 'SURVIVED' : 'CALM'],
         ['MODIFIERS', modStr],
-        ['BUILD', 'v' + (sum.version || S.gameVersion || '2.9.2')],
+        ['BUILD', 'v' + (sum.version || S.gameVersion || '2.9.3')],
       ];
       grid.innerHTML = cells.map(([k, v]) =>
         `<div class="prog-stat-card"><div class="prog-stat-label">${escHtml(k)}</div><div class="prog-stat-val">${escHtml(String(v))}</div></div>`
@@ -4389,7 +4389,7 @@
         itemsUsed: player ? (player.runItemsUsed || 0) : 0,
         stormSurvived: !!_runStormSurvived,
         modifiers: LO.activeRunMods || {},
-        version: (V && V().id) || S.gameVersion || '2.9.2',
+        version: (V && V().id) || S.gameVersion || '2.9.3',
         unranked: !!hasAnyModifier(LO.activeRunMods),
         newRecords: [], newMedals: [], newUnlocks: [], newAchievements: [],
       };

@@ -65,11 +65,12 @@ window.LO = window.LO || {};
     unlockedGear: {},
     enabledGear: {},
     // playable version
-    gameVersion: '2.9.2',
-    autoLatest: '2.9.2',
+    gameVersion: '2.9.3',
+    autoLatest: '2.9.3',
   }, PRESETS.medium);
 
   const VERSIONS = [
+    { id: '2.9.3', label: 'v2.9.3', era: 'New Endings & General Quality of Life' },
     { id: '2.9.2', label: 'v2.9.2', era: 'Night Vision Goggles, Mobile Overhaul & Survival Polish' },
     { id: '2.9.1', label: 'v2.9.1', era: 'The Mimic & Trailhound Reworks' },
     { id: '2.9.0', label: 'v2.9.0', era: 'Expanded Objective Loop, Final Evacuation, Chromatic Shockwaves & Timeout Jumpscare' },
@@ -175,6 +176,7 @@ window.LO = window.LO || {};
       extendedMission: v >= 20900,
       v291: v >= 20901,
       v292: v >= 20902,
+      v293: v >= 20903,
     };
   }
 
@@ -427,7 +429,7 @@ window.LO = window.LO || {};
   if (!S.enabledGear || typeof S.enabledGear !== 'object') S.enabledGear = {};
   // Ensure strict NVG gating never leaks via unlockedGear
   delete S.unlockedGear.nvg;
-  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === '2.8.5' || S.gameVersion === '2.9.0' || S.gameVersion === '2.9.1' || S.gameVersion === loadedAuto)) {
+  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === '2.8.5' || S.gameVersion === '2.9.0' || S.gameVersion === '2.9.1' || S.gameVersion === '2.9.2' || S.gameVersion === loadedAuto)) {
     S.gameVersion = LATEST_VER;
     S.autoLatest = LATEST_VER;
   }

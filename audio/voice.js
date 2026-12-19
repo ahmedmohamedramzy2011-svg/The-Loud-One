@@ -35,6 +35,14 @@ LO.VOICE_DATA = {
   "Come on, come on! Start!": "/assets/aistudio/ElevenLabs_2026-12-18T17_34_37_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_e7a27975.mp3",
   "...It's gone. All of it. Nothing's left.": "/assets/aistudio/ElevenLabs_2026-12-18T17_35_32_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_de48d39d.mp3",
 
+  // Player (Jett) — Signal Stabilized True Ending
+  "A heavy brass key tagged B1... there must be a hidden basement somewhere in town.": "/assets/aistudio/ElevenLabs_2026-12-19T11_41_25_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_1c76646a.mp3",
+  "That unlocked it. What is down here?": "/assets/aistudio/ElevenLabs_2026-12-19T11_42_00_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_84412ece.mp3",
+  "A Signal Stabilizer... if I pair this with the satellite dish on the tower, I can wipe out the creatures without leveling the town.": "/assets/aistudio/ElevenLabs_2026-12-19T11_42_23_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_90b5055f.mp3",
+  "Stabilizer is locked in. Same frequency, zero collateral. Hold on, Hollow Creek!": "/assets/aistudio/ElevenLabs_2026-12-19T11_43_09_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_010b9b71.mp3",
+  "It actually worked... every single building is still standing. They're all gone.": "/assets/aistudio/ElevenLabs_2026-12-19T11_43_35_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_ec286aaf.mp3",
+  "I can finally hear the birds again. Hollow Creek is safe.": "/assets/aistudio/ElevenLabs_2026-12-19T11_43_59_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_35d726ef.mp3",
+
   // Dispatch / Radio (Jerry B.)
   "Hollow Creek caller, we received your photos. Stay where you are. All units, heavy response to Hollow Creek. This is not a drill. I repeat, this is not a drill.": "/assets/aistudio/ElevenLabs_2026-11-24T18_00_04_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_4588a481.mp3",
   "All units, proceed to Main and Fourth. Heavy equipment is cleared to engage.": "/assets/aistudio/ElevenLabs_2026-11-24T18_00_43_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_b1eeacea.mp3",
@@ -49,6 +57,10 @@ LO.VOICE_DATA = {
   "All units, arriving at Main and Fourth. Stand by for visual...": "/assets/aistudio/ElevenLabs_2026-12-18T17_38_21_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_8df1284c.mp3",
   "Huh? What the hell? There's nothing left. Everything has already been destroyed.": "/assets/aistudio/ElevenLabs_2026-12-18T17_39_01_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_172dcc62.mp3",
   "Command, cancel heavy equipment. Hollow Creek is... it's gone.": "/assets/aistudio/ElevenLabs_2026-12-18T17_39_41_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_7ec58932.mp3",
+
+  // Dispatch / Police (Jerry B.) — Signal Stabilized True Ending
+  "All county units reporting green across Hollow Creek. Roads are open and residents are coming home.": "/assets/aistudio/ElevenLabs_2026-12-19T11_44_26_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_c498e4af.mp3",
+  "You saved the whole town, kid. Welcome back to daylight.": "/assets/aistudio/ElevenLabs_2026-12-19T11_44_50_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_c4487b3c.mp3",
 
   // Mimic Decoys (Jett)
   "...over here...": "/assets/aistudio/ElevenLabs_2026-12-12T11_22_04_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_cb5a0b04.mp3",
