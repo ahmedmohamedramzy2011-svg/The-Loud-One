@@ -1102,7 +1102,7 @@
       rubbleInst.setMatrixAt(i, _tmpMat);
     }
     rubbleInst.instanceMatrix.needsUpdate = true;
-    rubbleInst.computeBoundingSphere();
+    rubbleInst.frustumCulled = false;
     wasteland.add(rubbleInst);
     group.add(wasteland);
 

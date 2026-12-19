@@ -5741,7 +5741,10 @@
       _loadingContinueCleanup = null;
     }
     const contEl = $('loading-continue');
-    if (contEl) contEl.hidden = true;
+    if (contEl) {
+      contEl.hidden = true;
+      contEl.style.display = 'none';
+    }
   }
 
   function proceedAfterLoading(skipIntro) {
@@ -6494,9 +6497,18 @@
 
     camera.fov = 60; camera.updateProjectionMatrix();
     const nextCutCtx = makeCutCtx(() => { endCutscene(); rollCredits(); });
-    const builtCutscene = (isSecretEnding && LO.Cutscenes.secretEnding)
-      ? LO.Cutscenes.secretEnding(nextCutCtx)
-      : LO.Cutscenes.ending(nextCutCtx);
+    let builtCutscene = null;
+    try {
+      builtCutscene = (isSecretEnding && LO.Cutscenes.secretEnding)
+        ? LO.Cutscenes.secretEnding(nextCutCtx)
+        : LO.Cutscenes.ending(nextCutCtx);
+    } catch (err) {
+      console.error('Ending cutscene build failed:', err);
+      try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}
+      show('loading-screen', false);
+      rollCredits();
+      return;
+    }
     if (prepToken !== _endingPrepToken || state !== 'ending') {
       try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}
       return;
