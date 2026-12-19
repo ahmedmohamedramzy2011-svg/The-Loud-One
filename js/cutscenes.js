@@ -1676,5 +1676,976 @@
     return tl;
   }
 
-  LO.Cutscenes = { opening, ending, secretEnding, Timeline };
+  // ==========================================================
+  //  TRUE ENDING — Signal Stabilized (Controlled Blasts & Town Saved)
+  // ==========================================================
+  function signalStabilizedEnding(ctx) {
+    const { world: W, camera, siren, scene, ui } = ctx;
+    const A = LO.audio;
+    const group = new THREE.Group();
+    W.root.add(group);
+    const savedVis = [];
+    const savedHornParents = [];
+    const detachedHorns = [];
+    let engine = null, policeSiren = null;
+
+    const rf = W.remoteFlashLight || null;
+    const rb = W.remoteBurstLight || null;
+    const savedRf = rf ? {
+      color: rf.color.clone(), intensity: rf.intensity, distance: rf.distance,
+      angle: rf.angle, penumbra: rf.penumbra, pos: rf.position.clone(),
+      tgt: rf.target ? rf.target.position.clone() : null,
+    } : null;
+    const savedRb = rb ? {
+      color: rb.color.clone(), intensity: rb.intensity, distance: rb.distance, pos: rb.position.clone(),
+    } : null;
+    const savedHemi = W.hemi ? {
+      color: W.hemi.color.clone(), ground: W.hemi.groundColor.clone(), intensity: W.hemi.intensity,
+    } : null;
+    const savedMoon = W.moonLight ? {
+      color: W.moonLight.color.clone(), intensity: W.moonLight.intensity, pos: W.moonLight.position.clone(),
+    } : null;
+    const origFogColor = scene.fog ? scene.fog.color.clone() : null;
+    const origFogDens = scene.fog ? scene.fog.density : 0.015;
+    const origFov = camera.fov;
+    const origSkyMap = W.skyMat ? W.skyMat.map : null;
+    const origStarsVis = W.stars ? W.stars.visible : true;
+    const origMoonVis = W.moon ? W.moon.visible : true;
+    const origHaloVis = W.moonHalo ? W.moonHalo.visible : true;
+    const origParkedVis = ctx.parkedCar ? ctx.parkedCar.visible : true;
+    const ct = W.cellTower || null;
+    const origZipRootVis = (ct && ct.zipRoot) ? ct.zipRoot.visible : true;
+    const origBlackout = W.powerBlackout || 'normal';
+
+    const disposeList = [];
+    const trackTex = t => { if (t) disposeList.push(() => t.dispose && t.dispose()); return t; };
+    const trackRes = r => { if (r) disposeList.push(() => r.dispose && r.dispose()); return r; };
+    const setSkyMap = tex => {
+      if (!W.skyMat || W.skyMat.map === tex) return;
+      const hadMap = !!W.skyMat.map;
+      W.skyMat.map = tex;
+      if (hadMap !== !!tex) W.skyMat.needsUpdate = true;
+    };
+
+    const killTownLights = () => {
+      if (W.setStreetlightBlackout) W.setStreetlightBlackout('dead');
+      if (W.streetLampPool) {
+        for (let i = 0; i < W.streetLampPool.length; i++) {
+          W.streetLampPool[i].intensity = 0;
+          W.streetLampPool[i]._lamp = null;
+        }
+      }
+      if (W.interiorPool) {
+        for (let i = 0; i < W.interiorPool.length; i++) {
+          const slot = W.interiorPool[i];
+          if (slot && slot.light) slot.light.intensity = 0;
+        }
+      }
+      if (W.generatorLight) W.generatorLight.intensity = 0;
+      if (W.flickers) {
+        for (let i = 0; i < W.flickers.length; i++) {
+          const f = W.flickers[i];
+          if (f.glow) f.glow.visible = false;
+          if (f.light) f.light.intensity = 0;
+        }
+      }
+    };
+
+    ctx.skipWorldCull = true;
+    ctx.skipWorldLamps = true;
+
+    ctx.cleanup.push(() => {
+      if (engine) { engine.stop(); engine = null; }
+      if (policeSiren) { policeSiren.stop(); policeSiren = null; }
+      if (camera.fov !== origFov) {
+        camera.fov = origFov;
+        camera.updateProjectionMatrix();
+      }
+      if (rf && savedRf) {
+        rf.color.copy(savedRf.color);
+        rf.intensity = savedRf.intensity;
+        rf.distance = savedRf.distance;
+        rf.angle = savedRf.angle;
+        rf.penumbra = savedRf.penumbra;
+        rf.position.copy(savedRf.pos);
+        if (savedRf.tgt && rf.target) {
+          rf.target.position.copy(savedRf.tgt);
+          rf.target.updateMatrixWorld();
+        }
+      }
+      if (rb && savedRb) {
+        rb.color.copy(savedRb.color);
+        rb.intensity = savedRb.intensity;
+        rb.distance = savedRb.distance;
+        rb.position.copy(savedRb.pos);
+      }
+      if (W.hemi && savedHemi) {
+        W.hemi.color.copy(savedHemi.color);
+        W.hemi.groundColor.copy(savedHemi.ground);
+        W.hemi.intensity = savedHemi.intensity;
+      }
+      if (W.moonLight && savedMoon) {
+        W.moonLight.color.copy(savedMoon.color);
+        W.moonLight.intensity = savedMoon.intensity;
+        W.moonLight.position.copy(savedMoon.pos);
+      }
+      for (let i = 0; i < savedHornParents.length; i++) {
+        const h = savedHornParents[i];
+        if (h.horn && h.parent) {
+          h.parent.add(h.horn);
+          h.horn.position.copy(h.pos);
+          h.horn.rotation.copy(h.rot);
+        }
+      }
+      for (let i = 0; i < savedVis.length; i++) {
+        savedVis[i].obj.visible = savedVis[i].vis;
+      }
+      if (ct && ct.zipRoot) ct.zipRoot.visible = origZipRootVis;
+      if (ctx.parkedCar) ctx.parkedCar.visible = origParkedVis;
+      if (siren && siren.root) { siren.root.visible = true; siren.root.scale.set(1, 1, 1); siren.root.rotation.set(0, 0, 0); }
+      if (origFogColor && scene.fog) {
+        scene.fog.color.copy(origFogColor);
+        scene.fog.density = origFogDens;
+      }
+      setSkyMap(origSkyMap);
+      if (W.stars) W.stars.visible = origStarsVis;
+      if (W.moon) W.moon.visible = origMoonVis;
+      if (W.moonHalo) W.moonHalo.visible = origHaloVis;
+      if (W.setStreetlightBlackout) W.setStreetlightBlackout(origBlackout);
+      for (let i = 0; i < disposeList.length; i++) { try { disposeList[i](); } catch (_) {} }
+      W.root.remove(group);
+    });
+
+    killTownLights();
+    if (ctx.parkedCar) ctx.parkedCar.visible = false;
+    if (ct && ct.zipRoot) ct.zipRoot.visible = false;
+    if (W.dust && W.dust.pts) { savedVis.push({ obj: W.dust.pts, vis: W.dust.pts.visible }); W.dust.pts.visible = false; }
+    if (W.rain && W.rain.lines) { savedVis.push({ obj: W.rain.lines, vis: W.rain.lines.visible }); W.rain.lines.visible = false; }
+    if (W.setEvacCarActive) W.setEvacCarActive(false);
+
+    // Hide live gameplay entity instances (except Siren Head) so we stage clean cutscene targets while keeping hazards untouched
+    ['moths', 'sneaky', 'fastone', 'entitiesV285'].forEach(key => {
+      const e = ctx[key];
+      if (e && e.root) {
+        savedVis.push({ obj: e.root, vis: e.root.visible });
+        e.root.visible = false;
+      }
+    });
+
+    // Clear twilight sky + glorious golden-blue morning sunrise sky
+    const twilightTex = trackTex((() => {
+      const c = document.createElement('canvas'); c.width = 2; c.height = 256;
+      const g = c.getContext('2d');
+      const gr = g.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, '#182b47'); gr.addColorStop(0.52, '#284a70'); gr.addColorStop(0.84, '#467494'); gr.addColorStop(1, '#7098ad');
+      g.fillStyle = gr; g.fillRect(0, 0, 2, 256);
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    })());
+    const sunriseTex = trackTex((() => {
+      const c = document.createElement('canvas'); c.width = 2; c.height = 256;
+      const g = c.getContext('2d');
+      const gr = g.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, '#2f7cd4');
+      gr.addColorStop(0.42, '#69b0eb');
+      gr.addColorStop(0.74, '#b8ddf2');
+      gr.addColorStop(0.90, '#ffe3a8');
+      gr.addColorStop(1, '#ffc478');
+      g.fillStyle = gr; g.fillRect(0, 0, 2, 256);
+      const tex = new THREE.CanvasTexture(c);
+      tex.encoding = THREE.sRGBEncoding;
+      return tex;
+    })());
+
+    const applyTwilight = () => {
+      setSkyMap(twilightTex);
+      if (W.stars) W.stars.visible = true;
+      if (W.moon) W.moon.visible = true;
+      if (W.moonHalo) W.moonHalo.visible = true;
+      if (scene.fog) {
+        scene.fog.color.set(0x2d4460);
+        scene.fog.density = 0.00008;
+      }
+      if (W.hemi) { W.hemi.color.set(0xb8dcf5); W.hemi.groundColor.set(0x4b443e); W.hemi.intensity = 1.55; }
+      if (W.moonLight) { W.moonLight.color.set(0xe4f5ff); W.moonLight.intensity = 1.85; W.moonLight.position.set(95, 135, -85); }
+    };
+    const applyGoldenMorning = () => {
+      setSkyMap(sunriseTex);
+      if (W.stars) W.stars.visible = false;
+      if (W.moon) W.moon.visible = false;
+      if (W.moonHalo) W.moonHalo.visible = false;
+      if (scene.fog) {
+        scene.fog.color.set(0xdde8f2);
+        scene.fog.density = 0.00095;
+      }
+      if (W.hemi) { W.hemi.color.set(0xfff4de); W.hemi.groundColor.set(0x7c8a6b); W.hemi.intensity = 1.85; }
+      if (W.moonLight) { W.moonLight.color.set(0xffe9be); W.moonLight.intensity = 2.05; W.moonLight.position.set(140, 115, -135); }
+    };
+    applyTwilight();
+
+    // Active tower coordinates & open-street filleted escape route (exact match to secretEnding — ZERO clipping!)
+    const towerPos = (ct && ct.pos) ? ct.pos.clone() : new V3(126, 0, -26);
+    const towerDeckY = (ct && typeof ct.deckY === 'number') ? ct.deckY : 14.0;
+    const towerApex = new V3(towerPos.x, towerDeckY + 5.6, towerPos.z);
+    const conPos = (ct && ct.consolePos) ? ct.consolePos.clone() : new V3(towerPos.x, towerDeckY + 1.0, towerPos.z + 1.25);
+    const zip = ct && ct.zipline ? ct.zipline : null;
+    const siteId = (ct && ct.siteId) || (towerPos.x < -60 ? 'wgate' : towerPos.x > 60 ? 'east' : 'ngate');
+    const carStop = W.playerCarPos ? W.playerCarPos.clone() : new V3(-3, 0, -(W.HALF || 110) + 5);
+    const zipStart = zip && zip.anchorStart ? zip.anchorStart.clone() : new V3(towerPos.x + (siteId === 'wgate' ? 2.4 : siteId === 'east' ? -2.4 : 0), towerDeckY + 2.18, towerPos.z);
+    const defaultLand = siteId === 'wgate'
+      ? new V3(-66.0, 2.35, -52.0)
+      : siteId === 'east'
+        ? new V3(104.0, 2.35, -78.0)
+        : new V3(2.2, 2.35, 54.0);
+    const zipLandEnd = zip && zip.anchorEnd ? zip.anchorEnd.clone() : defaultLand;
+    const carEntry = new V3(carStop.x, 0, carStop.z + 1.8);
+    const rawSprintPts = siteId === 'wgate'
+      ? [
+          new V3(zipLandEnd.x, 0, zipLandEnd.z),
+          new V3(-52.0, 0, -52.0),
+          new V3(-52.0, 0, -104.0),
+          new V3(0.0, 0, -104.0),
+          carEntry,
+        ]
+      : siteId === 'east'
+        ? [
+            new V3(zipLandEnd.x, 0, zipLandEnd.z),
+            new V3(104.0, 0, -104.0),
+            new V3(0.0, 0, -104.0),
+            carEntry,
+          ]
+        : [
+            new V3(zipLandEnd.x, 0, zipLandEnd.z),
+            new V3(0.0, 0, 48.0),
+            new V3(0.0, 0, -52.0),
+            carEntry,
+          ];
+    const pathPts = [];
+    for (let i = 0; i < rawSprintPts.length; i++) {
+      const p = rawSprintPts[i];
+      if (i === 0 || i === rawSprintPts.length - 1) { pathPts.push(p.clone()); continue; }
+      const prev = rawSprintPts[i - 1], next = rawSprintPts[i + 1];
+      const d1x = p.x - prev.x, d1z = p.z - prev.z;
+      const d2x = next.x - p.x, d2z = next.z - p.z;
+      const l1 = Math.hypot(d1x, d1z), l2 = Math.hypot(d2x, d2z);
+      const r = Math.min(3.2, l1 * 0.3, l2 * 0.3);
+      if (r < 0.2 || l1 < 0.01 || l2 < 0.01) { pathPts.push(p.clone()); continue; }
+      const p0x = p.x - (d1x / l1) * r, p0z = p.z - (d1z / l1) * r;
+      const p2x = p.x + (d2x / l2) * r, p2z = p.z + (d2z / l2) * r;
+      for (let s = 0; s <= 5; s++) {
+        const u = s / 5, iu = 1 - u;
+        pathPts.push(new V3(iu * iu * p0x + 2 * iu * u * p.x + u * u * p2x, 0, iu * iu * p0z + 2 * iu * u * p.z + u * u * p2z));
+      }
+    }
+    const pathCum = [0];
+    for (let i = 1; i < pathPts.length; i++) {
+      pathCum.push(pathCum[i - 1] + Math.hypot(pathPts[i].x - pathPts[i - 1].x, pathPts[i].z - pathPts[i - 1].z));
+    }
+    const pathTotalLen = pathCum[pathCum.length - 1] || 1;
+    const sampleSprintPath = (u, out) => {
+      const target = clamp01(u) * pathTotalLen;
+      let i = 1;
+      while (i < pathCum.length - 1 && pathCum[i] < target) i++;
+      const a = pathPts[i - 1], b = pathPts[i];
+      const segLen = Math.max(1e-5, pathCum[i] - pathCum[i - 1]);
+      const k = clamp01((target - pathCum[i - 1]) / segLen);
+      out.set(lerp(a.x, b.x, k), 0, lerp(a.z, b.z, k));
+      return out;
+    };
+
+    const _rfTgt = new V3();
+    const _tmpMat = new THREE.Matrix4();
+    const _tmpPos = new V3();
+    const _tmpEuler = new THREE.Euler();
+    const _tmpQuat = new THREE.Quaternion();
+    const _tmpScale = new V3();
+    const _sprintPos = new V3();
+    const _sprintFwd = new V3();
+    const _sprintBack = new V3();
+    const _upAxis = new V3(0, 1, 0);
+    const _beamDir = new V3();
+
+    // Mounted Signal Stabilizer core glowing on top of the cell tower console + beacon crown
+    const stabMount = new THREE.Group();
+    const smTi = trackRes(new THREE.MeshLambertMaterial({ color: 0xc2ccd4 }));
+    const smGold = trackRes(new THREE.MeshLambertMaterial({ color: 0xe6b84c, emissive: 0x5c3c08 }));
+    const smCoreMat = trackRes(new THREE.MeshBasicMaterial({ color: 0x8efcff }));
+    const smRingMat = trackRes(new THREE.MeshBasicMaterial({ color: 0xffdd78 }));
+    const smCore = new THREE.Mesh(trackRes(new THREE.OctahedronGeometry(0.32, 1)), smCoreMat);
+    smCore.position.y = 0.65;
+    const smRingA = new THREE.Mesh(trackRes(new THREE.TorusGeometry(0.55, 0.04, 6, 20)), smGold);
+    smRingA.position.y = 0.65;
+    const smRingB = new THREE.Mesh(trackRes(new THREE.TorusGeometry(0.72, 0.03, 6, 22)), smRingMat);
+    smRingB.position.y = 0.65;
+    const smBase = new THREE.Mesh(trackRes(new THREE.CylinderGeometry(0.45, 0.55, 0.22, 10)), smTi);
+    smBase.position.y = 0.11;
+    stabMount.add(smBase, smCore, smRingA, smRingB);
+    stabMount.position.set(conPos.x, towerDeckY + 0.98, conPos.z);
+    group.add(stabMount);
+
+    // Serene emerald-gold peace beacon crowning the tower during the bright morning aftermath
+    const peaceBeaconMat = trackRes(new THREE.MeshBasicMaterial({ color: 0x6dffcf, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const peaceBeacon = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1.1, 14, 10)), peaceBeaconMat);
+    peaceBeacon.position.copy(towerApex);
+    peaceBeacon.visible = false;
+    group.add(peaceBeacon);
+
+    // Cutscene zipline cable + landing stanchion + trolley
+    const cutZipGroup = new THREE.Group();
+    const steelMat = trackRes(new THREE.MeshLambertMaterial({ color: 0x5c646c }));
+    const cableMat = trackRes(new THREE.MeshBasicMaterial({ color: 0xd8f4ff }));
+    const cyanMat = trackRes(new THREE.MeshBasicMaterial({ color: 0x55f0ff }));
+    const trolleyMat = trackRes(new THREE.MeshLambertMaterial({ color: 0xd4a428 }));
+    const zDx = zipLandEnd.x - zipStart.x, zDy = zipLandEnd.y - zipStart.y, zDz = zipLandEnd.z - zipStart.z;
+    const zLen = Math.hypot(zDx, zDy, zDz) || 1;
+    const zYaw = Math.atan2(-zDx, -zDz);
+    const cableMesh = new THREE.Mesh(trackRes(new THREE.CylinderGeometry(0.032, 0.032, zLen, 6)), cableMat);
+    cableMesh.position.set((zipStart.x + zipLandEnd.x) * 0.5, (zipStart.y + zipLandEnd.y) * 0.5, (zipStart.z + zipLandEnd.z) * 0.5);
+    cableMesh.quaternion.setFromUnitVectors(_upAxis, new V3(zDx / zLen, zDy / zLen, zDz / zLen));
+    cutZipGroup.add(cableMesh);
+    const stanBase = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.9, 0.24, 0.9)), steelMat); stanBase.position.set(zipLandEnd.x, 0.12, zipLandEnd.z);
+    const stanPost = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.24, 2.48, 0.24)), steelMat); stanPost.position.set(zipLandEnd.x, 1.24, zipLandEnd.z);
+    const stanLamp = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.24, 0.16, 0.24)), cyanMat); stanLamp.position.set(zipLandEnd.x, 2.54, zipLandEnd.z);
+    cutZipGroup.add(stanBase, stanPost, stanLamp);
+    const cutTrolley = new THREE.Group();
+    const trBlock = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.24, 0.18, 0.38)), trolleyMat);
+    const trStem = new THREE.Mesh(trackRes(new THREE.CylinderGeometry(0.028, 0.028, 0.36, 6)), steelMat); trStem.position.y = -0.22;
+    const trBar = new THREE.Mesh(trackRes(new THREE.CylinderGeometry(0.028, 0.028, 0.72, 6)), steelMat); trBar.rotation.z = Math.PI / 2; trBar.position.y = -0.40;
+    cutTrolley.add(trBlock, trStem, trBar);
+    cutTrolley.rotation.y = zYaw;
+    cutTrolley.position.copy(zipStart);
+    cutZipGroup.add(cutTrolley);
+    group.add(cutZipGroup);
+
+    // Player's own dark blue sedan parked straight down Main Street at carStop
+    const carPaint = (W.M && W.M.playerCarPaint) || (W.M ? (W.M.playerCarPaint = W.mat({ color: 0x264463, roughness: 0.36, metalness: 0.42 })) : null);
+    const playerCar = W.car(carStop.x, carStop.z, Math.PI, { headlightsOn: false, noCollide: true, paint: carPaint, parent: group });
+    const beamMat = (W.M && W.M.cutBeam) || (W.M ? (W.M.cutBeam = new THREE.MeshBasicMaterial({
+      color: 0xfff0d0, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    })) : null);
+    const beamGeo = W._cutBeamGeo || (W._cutBeamGeo = (() => {
+      const g = new THREE.ConeGeometry(4.2, 26, 16, 1, true);
+      g.rotateX(-Math.PI * 0.5);
+      g.translate(0, 0, 13);
+      return g;
+    })());
+    const beamCones = [];
+    if (beamMat) {
+      [-0.65, 0.65].forEach(x => {
+        const cone = new THREE.Mesh(beamGeo, beamMat);
+        cone.position.set(x, 0.72, 2.25); cone.rotation.x = 0.05; cone.visible = false;
+        playerCar.add(cone);
+        beamCones.push(cone);
+      });
+    }
+    const setPlayerHeadlights = on => { for (let i = 0; i < beamCones.length; i++) beamCones[i].visible = !!on; };
+
+    // Siren Head begins at north end of Main Street and charges toward center (0, 0, 0) at t = 12.8s
+    const shStartZ = Math.min((W.HALF || 110) - 2, 108);
+    siren.scripted = true;
+    siren.root.visible = true;
+    siren.root.scale.set(1, 1, 1);
+    siren.pos.set(0, 0, shStartZ);
+    siren.yaw = Math.PI;
+    siren.root.rotation.order = 'YXZ';
+    siren.root.rotation.x = 0;
+    siren.glowOverride = 1.0;
+    siren.forceLean = 0.34;
+    siren.armRaise = -0.35;
+    siren.speedNow = 8.0;
+    siren.state = 'hunt';
+    const sirenTargetZ = t => t <= 0 ? shStartZ : t >= 12.8 ? 0 : lerp(shStartZ, 0, Math.pow(clamp01(t / 12.8), 1.18));
+
+    // Stage all other monster threats visibly along Main Street / intersections so the controlled beams strike EVERY threat!
+    const darkMat = trackRes(new THREE.MeshLambertMaterial({ color: 0x1a1722 }));
+    const eyeGlowMat = trackRes(new THREE.MeshBasicMaterial({ color: 0xff4238 }));
+    const mothWingMat = trackRes(new THREE.MeshLambertMaterial({ color: 0xc2b296, side: THREE.DoubleSide }));
+    const mimicMat = trackRes(new THREE.MeshLambertMaterial({ color: 0x3b3842 }));
+    const makeThreat = (kind, x, y, z, hitTime) => {
+      const tg = new THREE.Group();
+      if (kind === 'moth') {
+        const b = new THREE.Mesh(trackRes(new THREE.CylinderGeometry(0.18, 0.14, 1.0, 6)), darkMat);
+        b.rotation.x = Math.PI * 0.5;
+        const wL = new THREE.Mesh(trackRes(new THREE.PlaneGeometry(1.8, 0.9)), mothWingMat); wL.position.set(-0.95, 0, 0); wL.rotation.x = -Math.PI * 0.4;
+        const wR = new THREE.Mesh(trackRes(new THREE.PlaneGeometry(1.8, 0.9)), mothWingMat); wR.position.set(0.95, 0, 0); wR.rotation.x = -Math.PI * 0.4;
+        const eL = new THREE.Mesh(trackRes(new THREE.SphereGeometry(0.08, 6, 5)), eyeGlowMat); eL.position.set(-0.1, 0.08, 0.48);
+        const eR = new THREE.Mesh(trackRes(new THREE.SphereGeometry(0.08, 6, 5)), eyeGlowMat); eR.position.set(0.1, 0.08, 0.48);
+        tg.add(b, wL, wR, eL, eR);
+        tg.userData.wL = wL; tg.userData.wR = wR;
+      } else if (kind === 'mimic') {
+        // Tall uncanny humanoid Mimic silhouette
+        const torso = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.75, 1.55, 0.42)), mimicMat); torso.position.y = 1.75;
+        const head = new THREE.Mesh(trackRes(new THREE.SphereGeometry(0.32, 8, 8)), trackRes(new THREE.MeshLambertMaterial({ color: 0xc2b8a8 }))); head.position.y = 2.85;
+        const l1 = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.24, 1.0, 0.24)), darkMat); l1.position.set(-0.22, 0.5, 0);
+        const l2 = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.24, 1.0, 0.24)), darkMat); l2.position.set(0.22, 0.5, 0);
+        const a1 = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.16, 1.7, 0.16)), darkMat); a1.position.set(-0.56, 1.45, 0.15); a1.rotation.x = -0.3;
+        const a2 = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.16, 1.7, 0.16)), darkMat); a2.position.set(0.56, 1.45, 0.15); a2.rotation.x = -0.3;
+        tg.add(torso, head, l1, l2, a1, a2);
+        tg.scale.setScalar(1.35);
+      } else if (kind === 'hound') {
+        // Trailhound quadruped predator
+        const body = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.7, 0.55, 1.85)), darkMat); body.position.y = 0.95;
+        const head = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.52, 0.42, 0.72)), darkMat); head.position.set(0, 1.15, 1.08);
+        const e1 = new THREE.Mesh(trackRes(new THREE.SphereGeometry(0.06, 6, 5)), eyeGlowMat); e1.position.set(-0.15, 1.25, 1.44);
+        const e2 = new THREE.Mesh(trackRes(new THREE.SphereGeometry(0.06, 6, 5)), eyeGlowMat); e2.position.set(0.15, 1.25, 1.44);
+        [[-0.25, -0.65], [0.25, -0.65], [-0.25, 0.65], [0.25, 0.65]].forEach(([lx, lz]) => {
+          const lg = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.16, 0.85, 0.16)), darkMat); lg.position.set(lx, 0.42, lz); tg.add(lg);
+        });
+        tg.add(body, head, e1, e2);
+        tg.scale.setScalar(1.3);
+      } else {
+        // Whisperer (Sneaky) / Fast One crouched stalker
+        const b = new THREE.Mesh(trackRes(new THREE.CylinderGeometry(0.32, 0.44, 2.2, 8)), darkMat); b.position.y = 1.1;
+        const h = new THREE.Mesh(trackRes(new THREE.SphereGeometry(0.30, 8, 8)), darkMat); h.position.y = 2.42;
+        const e1 = new THREE.Mesh(trackRes(new THREE.SphereGeometry(0.06, 6, 5)), eyeGlowMat); e1.position.set(-0.11, 2.46, 0.27);
+        const e2 = new THREE.Mesh(trackRes(new THREE.SphereGeometry(0.06, 6, 5)), eyeGlowMat); e2.position.set(0.11, 2.46, 0.27);
+        tg.add(b, h, e1, e2);
+        tg.scale.setScalar(kind === 'fastone' ? 1.2 : 1.15);
+      }
+      tg.position.set(x, y, z);
+      group.add(tg);
+      return { kind, mesh: tg, basePos: new V3(x, y, z), hitTime, struck: false, fade: 0 };
+    };
+
+    const threats = [
+      makeThreat('moth', -3.8, 7.2, -16, 13.7),
+      makeThreat('moth', 4.6, 8.6, -24, 14.0),
+      makeThreat('moth', -5.2, 9.4, -38, 14.3),
+      makeThreat('moth', 3.4, 7.8, -50, 14.6),
+      makeThreat('mimic', -4.2, 0, -28, 14.9),
+      makeThreat('stalker', 4.0, 0, -34, 15.2),
+      makeThreat('fastone', -3.6, 0, -48, 15.5),
+      makeThreat('hound', 3.8, 0, -18, 15.8),
+    ];
+
+    // Controlled golden-cyan harmonic dome & expanding ground ring (buildings stay 100% INTACT!)
+    const domeMat = trackRes(new THREE.MeshBasicMaterial({
+      color: 0x6cf5ff, transparent: true, opacity: 0, side: THREE.FrontSide,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+    }));
+    const domeMesh = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 20, 12)), domeMat);
+    domeMesh.position.set(towerPos.x, towerDeckY * 0.55, towerPos.z);
+    domeMesh.frustumCulled = false; domeMesh.visible = false;
+    group.add(domeMesh);
+
+    const ringMat = trackRes(new THREE.MeshBasicMaterial({
+      color: 0xffe07d, transparent: true, opacity: 0, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+    }));
+    const ringMesh = new THREE.Mesh(trackRes(new THREE.RingGeometry(0.85, 3.2, 32)), ringMat);
+    ringMesh.rotation.x = -Math.PI * 0.5;
+    ringMesh.position.set(towerPos.x, 0.9, towerPos.z);
+    ringMesh.frustumCulled = false; ringMesh.visible = false;
+    group.add(ringMesh);
+
+    // Pooled surgical precision beam meshes arcing from tower apex to each target
+    const beamUnitGeo = trackRes(new THREE.CylinderGeometry(0.32, 0.52, 1, 8, 1, true));
+    const coreUnitGeo = trackRes(new THREE.CylinderGeometry(0.14, 0.22, 1, 6, 1, true));
+    const beams = [];
+    const spawnBeam = (targetPos, colorHex, thick, life) => {
+      const outerMat = trackRes(new THREE.MeshBasicMaterial({
+        color: colorHex, transparent: true, opacity: 0.85,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+      }));
+      const innerMat = trackRes(new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, opacity: 0.95,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+      }));
+      const bg = new THREE.Group();
+      const outer = new THREE.Mesh(beamUnitGeo, outerMat);
+      const inner = new THREE.Mesh(coreUnitGeo, innerMat);
+      outer.scale.set(thick, 1, thick);
+      inner.scale.set(thick, 1, thick);
+      bg.add(outer, inner);
+      _beamDir.subVectors(targetPos, towerApex);
+      const len = Math.max(0.5, _beamDir.length());
+      bg.position.set((towerApex.x + targetPos.x) * 0.5, (towerApex.y + targetPos.y) * 0.5, (towerApex.z + targetPos.z) * 0.5);
+      outer.scale.y = len; inner.scale.y = len;
+      _beamDir.divideScalar(len);
+      bg.quaternion.setFromUnitVectors(_upAxis, _beamDir);
+      bg.frustumCulled = false;
+      group.add(bg);
+      beams.push({ group: bg, outerMat, innerMat, t: 0, life: life || 0.72 });
+    };
+
+    // InstancedMesh golden-cyan spark burst (NO computeBoundingSphere()!)
+    const SPARK_COUNT = 64;
+    const sparkGeo = trackRes(new THREE.OctahedronGeometry(0.35, 0));
+    const sparkMat = trackRes(new THREE.MeshBasicMaterial({ color: 0xbcf8ff, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.92, depthWrite: false, fog: false }));
+    const sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, SPARK_COUNT);
+    sparkInst.frustumCulled = false;
+    sparkInst.visible = false;
+    sparkInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const sparks = [];
+    for (let i = 0; i < SPARK_COUNT; i++) {
+      sparks.push({ x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, s: 0, life: 0 });
+      _tmpPos.set(0, -999, 0); _tmpScale.setScalar(0.001); _tmpQuat.identity();
+      _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
+      sparkInst.setMatrixAt(i, _tmpMat);
+    }
+    sparkInst.instanceMatrix.needsUpdate = true;
+    group.add(sparkInst);
+    let sparkCursor = 0;
+    const burstSparks = (pos, count) => {
+      sparkInst.visible = true;
+      for (let i = 0; i < count; i++) {
+        const sp = sparks[sparkCursor];
+        sparkCursor = (sparkCursor + 1) % SPARK_COUNT;
+        const a = Math.random() * Math.PI * 2;
+        const spd = 4 + Math.random() * 14;
+        sp.x = pos.x; sp.y = pos.y + 1.0; sp.z = pos.z;
+        sp.vx = Math.cos(a) * spd; sp.vy = 4 + Math.random() * 14; sp.vz = Math.sin(a) * spd;
+        sp.s = 0.7 + Math.random() * 1.1; sp.life = 1.0 + Math.random() * 0.9;
+      }
+    };
+
+    // ========================================================
+    //  REPOPULATED SUNLIT TOWN PROPS (Act 6: t >= 23.0s)
+    // ========================================================
+    const happyTown = new THREE.Group();
+    happyTown.visible = false;
+    // Colorful civilian cars cruising cheerfully both ways along Main Street & cross streets!
+    const civColors = [0xd6453a, 0x3b7ec2, 0xf2f0ea, 0xe8b93a, 0x4b9468, 0x7b8896, 0xe07655];
+    const civCars = [];
+    const civDefs = [
+      { axis: 'z', lane: 3.1, start: -95, dir: 1, spd: 13.5, col: civColors[0] },
+      { axis: 'z', lane: -3.1, start: 85, dir: -1, spd: 12.0, col: civColors[1] },
+      { axis: 'z', lane: 3.1, start: -32, dir: 1, spd: 11.5, col: civColors[2] },
+      { axis: 'z', lane: -3.1, start: 18, dir: -1, spd: 14.0, col: civColors[3] },
+      { axis: 'x', lane: -52 + 3.0, start: -92, dir: 1, spd: 12.5, col: civColors[4] },
+      { axis: 'x', lane: -52 - 3.0, start: 92, dir: -1, spd: 13.0, col: civColors[5] },
+      { axis: 'x', lane: 0 + 3.0, start: -70, dir: 1, spd: 11.8, col: civColors[6] },
+    ];
+    civDefs.forEach(d => {
+      const pMat = trackRes(new THREE.MeshLambertMaterial({ color: d.col }));
+      const cm = W.car(d.axis === 'z' ? d.lane : d.start, d.axis === 'z' ? d.start : d.lane,
+        d.axis === 'z' ? (d.dir > 0 ? 0 : Math.PI) : (d.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5),
+        { headlightsOn: false, noCollide: true, paint: pMat, parent: happyTown });
+      civCars.push(Object.assign({ mesh: cm }, d));
+    });
+
+    // Two friendly returning sheriff cruisers patrolling peacefully
+    const patrolCars = [];
+    [[-3.1, -68], [3.1, -82]].forEach(([x, stopZ]) => {
+      const pc = W.car(x, stopZ - 35, 0, { police: true, lightsOn: true, noCollide: true, parent: happyTown });
+      patrolCars.push({ mesh: pc, x, stopZ });
+    });
+
+    // 16 cheerful townspeople strolling along Main Street sidewalks (composite head + torso + legs!)
+    const people = [];
+    const coatCols = [0xc94f3d, 0x2f6cb0, 0xd8a832, 0x4b9464, 0x8b5ca8, 0xd97d3b, 0xe8e4d8, 0x3b8c9e];
+    const skinMat = trackRes(new THREE.MeshLambertMaterial({ color: 0xebd0b3 }));
+    const pantMat = trackRes(new THREE.MeshLambertMaterial({ color: 0x363b45 }));
+    for (let i = 0; i < 16; i++) {
+      const pg = new THREE.Group();
+      const coatMat = trackRes(new THREE.MeshLambertMaterial({ color: coatCols[i % coatCols.length] }));
+      const legL = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.18, 0.72, 0.18)), pantMat); legL.position.set(-0.11, 0.36, 0);
+      const legR = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.18, 0.72, 0.18)), pantMat); legR.position.set(0.11, 0.36, 0);
+      const torso = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.46, 0.68, 0.28)), coatMat); torso.position.y = 1.06;
+      const head = new THREE.Mesh(trackRes(new THREE.SphereGeometry(0.20, 8, 8)), skinMat); head.position.y = 1.62;
+      pg.add(legL, legR, torso, head);
+      const side = i % 2 === 0 ? -7.2 : 7.2;
+      const z0 = -80 + (i * 10.5);
+      const dir = i % 4 < 2 ? 1 : -1;
+      pg.position.set(side + (Math.random() - 0.5) * 1.1, 0.14, z0);
+      pg.rotation.y = dir > 0 ? 0 : Math.PI;
+      happyTown.add(pg);
+      people.push({ g: pg, legL, legR, side: pg.position.x, z: z0, dir, spd: 1.55 + (i % 3) * 0.35, phase: i * 1.2 });
+    }
+
+    // 10 soaring sunlit birds gliding gracefully above the rooftops
+    const birds = [];
+    const birdMat = trackRes(new THREE.MeshBasicMaterial({ color: 0x3b4450, side: THREE.DoubleSide }));
+    for (let i = 0; i < 10; i++) {
+      const bg = new THREE.Group();
+      const wL = new THREE.Mesh(trackRes(new THREE.PlaneGeometry(0.95, 0.28)), birdMat); wL.position.x = -0.46; wL.rotation.x = -Math.PI * 0.5;
+      const wR = new THREE.Mesh(trackRes(new THREE.PlaneGeometry(0.95, 0.28)), birdMat); wR.position.x = 0.46; wR.rotation.x = -Math.PI * 0.5;
+      bg.add(wL, wR);
+      const rad = 18 + (i % 5) * 14;
+      const ang = (i / 10) * Math.PI * 2;
+      bg.position.set(Math.cos(ang) * rad, 22 + (i % 4) * 5, Math.sin(ang) * rad);
+      happyTown.add(bg);
+      birds.push({ g: bg, wL, wR, rad, ang, y: bg.position.y, spd: 0.25 + (i % 3) * 0.08, flap: i * 0.7 });
+    }
+
+    group.add(happyTown);
+
+    // Physically detach Siren Head's twin siren horns on controlled strike
+    let hornsDetached = false;
+    function blowOffSirenHorns() {
+      if (hornsDetached || !siren || !siren.horns || !siren.horns.length) return;
+      hornsDetached = true;
+      const wp = new V3(), wq = new THREE.Quaternion();
+      siren.horns.forEach((h, idx) => {
+        if (!h || !h.parent) return;
+        savedHornParents.push({ horn: h, parent: h.parent, pos: h.position.clone(), rot: h.rotation.clone() });
+        h.getWorldPosition(wp); h.getWorldQuaternion(wq);
+        group.add(h); h.position.copy(wp); h.quaternion.copy(wq);
+        const side = idx === 0 ? -1 : 1;
+        detachedHorns.push({
+          obj: h,
+          vx: side * (12 + Math.random() * 6), vy: 15 + Math.random() * 5, vz: -8 + side * 4,
+          rx: (Math.random() - 0.5) * 12, ry: side * 10, rz: (Math.random() - 0.5) * 12,
+        });
+      });
+      siren.glowOverride = 0;
+    }
+
+    let pulseT = -1;
+    let morningStarted = false;
+    const reducedFx = !!(LO.settings && LO.settings.reducedFlashShake);
+    const look = new V3();
+    const deckStandX = conPos.x + (towerPos.x - conPos.x) * 1.65;
+    const deckStandZ = conPos.z + (towerPos.z - conPos.z) * 1.65;
+    const setFov = f => { if (Math.abs(camera.fov - f) > 0.08) { camera.fov = f; camera.updateProjectionMatrix(); } };
+
+    // GPU Shader + VBO pre-warming behind #loading-screen
+    ctx.warmup = (stage, renderer, sc, cam) => {
+      if (!renderer || !sc || !cam) return;
+      if (stage === 'blast') {
+        if (W.updatePineCulling) W.updatePineCulling(null, true);
+        domeMesh.visible = true; domeMesh.scale.set(18, 12, 18); domeMat.opacity = 0.05;
+        ringMesh.visible = true; ringMesh.scale.set(18, 18, 1); ringMat.opacity = 0.05;
+        sparkInst.visible = true;
+        setPlayerHeadlights(true);
+        applyTwilight();
+        cam.position.set(carStop.x, 14, carStop.z - 22);
+        cam.lookAt(0, 5, -18);
+        cam.updateMatrixWorld();
+        renderer.compile(sc, cam);
+        renderer.render(sc, cam);
+      } else if (stage === 'aftermath') {
+        applyGoldenMorning();
+        happyTown.visible = true;
+        peaceBeacon.visible = true;
+        cam.position.set(-22, 14, -76);
+        cam.lookAt(0, 2, 0);
+        cam.updateMatrixWorld();
+        renderer.render(sc, cam);
+        // Restore clean start state
+        domeMesh.visible = false; domeMat.opacity = 0;
+        ringMesh.visible = false; ringMat.opacity = 0;
+        sparkInst.visible = false;
+        happyTown.visible = false;
+        peaceBeacon.visible = false;
+        setPlayerHeadlights(false);
+        applyTwilight();
+        cam.position.set(deckStandX, towerDeckY + 1.68, deckStandZ);
+        cam.lookAt(conPos);
+        cam.updateMatrixWorld();
+        renderer.render(sc, cam);
+      }
+    };
+
+    const tl = new Timeline(44, [
+      { at: 0.05, fn: () => {
+        ui.fadeIn(0.6);
+        ui.caption('SIGNAL STABILIZER LOCKED', 'Harmonic Frequency — Zero Collateral');
+        A.playStabilizerPulse && A.playStabilizerPulse();
+        ctx.shake(0.32);
+      } },
+      { at: 0.35, fn: () => A.say('player', 'Stabilizer is locked in. Same frequency, zero collateral. Hold on, Hollow Creek!') },
+      { at: 2.0, fn: () => ui.caption('') },
+      { at: 4.8, fn: () => A.say('player', 'Come on, come on! Start!') },
+      { at: 9.1, fn: () => {
+        setPlayerHeadlights(true);
+        engine = A.engine ? A.engine() : null;
+        if (engine) engine.set(0.58, 1.2);
+      } },
+      { at: 12.8, fn: () => {
+        pulseT = 0;
+        domeMesh.visible = true;
+        ringMesh.visible = true;
+        A.playStabilizerPulse && A.playStabilizerPulse();
+        A.playStabilizerBeam && A.playStabilizerBeam(0.85);
+        A.siren && A.siren(siren.voice, 'die', 1.6);
+        ctx.shake(reducedFx ? 0.5 : 1.15);
+        // Primary surgical beam straight onto Siren Head at center (0, 0, 0)!
+        spawnBeam(new V3(0, 8.2, 0), 0x62f5ff, 2.4, 1.45);
+        burstSparks(new V3(0, 8.2, 0), 22);
+        blowOffSirenHorns();
+      } },
+      { at: 16.9, fn: () => A.say('player', 'It actually worked... every single building is still standing. They\'re all gone.') },
+      { at: 21.0, fn: () => ui.fadeOut(1.6) },
+      { at: 23.0, fn: () => {
+        morningStarted = true;
+        setFov(origFov);
+        playerCar.visible = false;
+        setPlayerHeadlights(false);
+        if (engine) { engine.stop(); engine = null; }
+        domeMesh.visible = false;
+        ringMesh.visible = false;
+        sparkInst.visible = false;
+        siren.root.visible = false;
+        threats.forEach(th => { th.mesh.visible = false; });
+        beams.forEach(b => { b.group.visible = false; });
+        detachedHorns.forEach(dh => { dh.obj.visible = false; });
+        cutZipGroup.visible = false;
+        peaceBeacon.visible = true;
+        happyTown.visible = true;
+        if (rb) rb.intensity = 0;
+        if (rf) rf.intensity = 0;
+        applyGoldenMorning();
+        // Play our joyful uplifting sunrise ending song!
+        A.playMusic('happy', 1.8);
+        policeSiren = null;
+        ui.fadeIn(2.0);
+        ui.caption('7:15 AM — HOLLOW CREEK SAVED', 'Two weeks later — Signal Stabilized');
+      } },
+      { at: 26.2, fn: () => A.say('radio', 'All county units reporting green across Hollow Creek. Roads are open and residents are coming home.') },
+      { at: 30.2, fn: () => ui.caption('') },
+      { at: 32.0, fn: () => A.say('player', 'I can finally hear the birds again. Hollow Creek is safe.') },
+      { at: 37.0, fn: () => A.say('radio', 'You saved the whole town, kid. Welcome back to daylight.') },
+      { at: 41.2, fn: () => ui.fadeOut(2.2) },
+    ], (t, dt) => {
+      if (W.dust && W.dust.pts && W.dust.pts.visible) W.dust.pts.visible = false;
+      if (W.rain && W.rain.lines && W.rain.lines.visible) W.rain.lines.visible = false;
+
+      // Spin the glowing Signal Stabilizer rings on the tower console
+      smCore.rotation.y = t * 4.5;
+      smRingA.rotation.x = t * 3.8; smRingA.rotation.y = t * 2.4;
+      smRingB.rotation.z = -t * 3.1; smRingB.rotation.x = Math.PI * 0.25 + t * 2.0;
+
+      // Animate fluttering moths & idle threat stances before their surgical strikes
+      for (let i = 0; i < threats.length; i++) {
+        const th = threats[i];
+        if (!th.mesh.visible) continue;
+        if (th.kind === 'moth' && !th.struck) {
+          th.mesh.position.y = th.basePos.y + Math.sin(t * 4.2 + i) * 0.65;
+          const fl = Math.sin(t * 22 + i * 2) * 0.55;
+          if (th.mesh.userData.wL) th.mesh.userData.wL.rotation.z = fl;
+          if (th.mesh.userData.wR) th.mesh.userData.wR.rotation.z = -fl;
+        }
+        if (pulseT >= 0 && !th.struck && t >= th.hitTime) {
+          th.struck = true;
+          spawnBeam(th.mesh.position, i < 4 ? 0xffe07d : 0x5df2ff, 1.35, 0.72);
+          burstSparks(th.mesh.position, 10);
+          A.playStabilizerBeam && A.playStabilizerBeam(1.0 + i * 0.08);
+          ctx.shake(reducedFx ? 0.14 : 0.3);
+        }
+        if (th.struck) {
+          th.fade = Math.min(1, th.fade + dt * 1.9);
+          const sc = Math.max(0.01, 1 - th.fade);
+          th.mesh.scale.set(sc * (1 + th.fade * 0.4), sc * (1 + th.fade * 1.2), sc * (1 + th.fade * 0.4));
+          th.mesh.position.y += dt * 4.5;
+          if (th.fade >= 1) th.mesh.visible = false;
+        }
+      }
+
+      // Fade active surgical beams cleanly
+      for (let i = beams.length - 1; i >= 0; i--) {
+        const b = beams[i];
+        b.t += dt;
+        const a = Math.max(0, 1 - b.t / b.life);
+        b.outerMat.opacity = a * 0.85;
+        b.innerMat.opacity = a * 0.98;
+        if (b.t >= b.life) b.group.visible = false;
+      }
+
+      // Animate golden-cyan harmonic dome & expanding ground ring + sparks
+      if (pulseT >= 0 && !morningStarted) {
+        pulseT += dt;
+        const dr = 2 + Math.min(140, pulseT * 62);
+        domeMesh.scale.set(dr, dr * 0.65, dr);
+        domeMat.opacity = Math.max(0, 0.48 * (1 - pulseT / 2.8)) * (reducedFx ? 0.35 : 1.0);
+        const rr = 1 + Math.min(250, pulseT * 88);
+        ringMesh.scale.set(rr, rr, 1);
+        ringMat.opacity = Math.max(0, 0.82 * (1 - pulseT / 3.4)) * (reducedFx ? 0.45 : 1.0);
+
+        // Siren Head collapses & dissolves into harmless cyan-gold light motes
+        const fallK = clamp01(pulseT / 2.3);
+        siren.root.rotation.x = Math.pow(fallK, 2.0) * (Math.PI * 0.48);
+        siren.armRaise = lerp(-0.35, -2.0, fallK);
+        const dissolve = clamp01((pulseT - 1.5) / 2.2);
+        if (dissolve > 0) {
+          const s = Math.max(0.01, 1 - dissolve);
+          siren.root.scale.set(s, s, s);
+          if (dissolve >= 1) siren.root.visible = false;
+        }
+        siren.speedNow = 0;
+
+        // Update spark particles
+        let anySpark = false;
+        for (let i = 0; i < SPARK_COUNT; i++) {
+          const sp = sparks[i];
+          if (sp.life <= 0) continue;
+          anySpark = true;
+          sp.life -= dt;
+          sp.vy -= 14 * dt;
+          sp.x += sp.vx * dt; sp.y += sp.vy * dt; sp.z += sp.vz * dt;
+          const sz = Math.max(0.001, sp.s * Math.max(0, sp.life));
+          _tmpPos.set(sp.x, Math.max(0.2, sp.y), sp.z);
+          _tmpEuler.set(sp.life * 6, sp.life * 4, 0);
+          _tmpQuat.setFromEuler(_tmpEuler);
+          _tmpScale.setScalar(sz);
+          _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
+          sparkInst.setMatrixAt(i, _tmpMat);
+        }
+        if (anySpark) sparkInst.instanceMatrix.needsUpdate = true;
+
+        if (scene.fog && pulseT < 1.6) {
+          const fl = Math.max(0, 1 - pulseT / 1.6) * (reducedFx ? 0.25 : 0.6);
+          scene.fog.color.setRGB(lerp(0.18, 0.72, fl), lerp(0.27, 0.96, fl), lerp(0.38, 1.0, fl));
+        }
+      }
+
+      if (hornsDetached && !morningStarted) {
+        for (let i = 0; i < detachedHorns.length; i++) {
+          const d = detachedHorns[i];
+          d.vy -= 18 * dt;
+          d.obj.position.x += d.vx * dt; d.obj.position.y += d.vy * dt; d.obj.position.z += d.vz * dt;
+          if (d.obj.position.y < 0.71) { d.obj.position.y = 0.71; d.vy *= -0.25; d.vx *= 0.6; d.vz *= 0.6; }
+          d.obj.rotation.x += d.rx * dt; d.obj.rotation.y += d.ry * dt; d.obj.rotation.z += d.rz * dt;
+        }
+      }
+
+      if (!morningStarted) {
+        if (pulseT < 0) {
+          const prevZ = siren.pos.z;
+          const nextZ = sirenTargetZ(t);
+          siren.pos.set(0, 0, nextZ);
+          siren.yaw = Math.PI;
+          siren.speedNow = dt > 1e-4 ? Math.max(5.5, Math.min(18, Math.abs(prevZ - nextZ) / dt)) : 8.5;
+          siren.forceLean = 0.34;
+          siren.armRaise = -0.35;
+          siren.state = 'hunt';
+        }
+        siren.update(dt, null, t);
+
+        const driveK = t < 9.2 ? 0 : Math.pow((t - 9.2), 1.42) * 14.2;
+        const cz = carStop.z - driveK;
+        playerCar.position.set(carStop.x, 0, cz);
+        playerCar.rotation.y = Math.PI;
+        if (engine) engine.set(t < 9.2 ? 0.4 : 0.78, t < 9.2 ? 0.75 : 1.5);
+
+        if (t < 1.8) {
+          setFov(origFov);
+          const turn = smooth(clamp01((t - 1.1) / 0.7));
+          camera.position.set(deckStandX, towerDeckY + 1.68, deckStandZ);
+          look.set(lerp(conPos.x, zipStart.x, turn), lerp(towerDeckY + 1.45, zipStart.y - 0.8, turn), lerp(conPos.z, zipStart.z, turn));
+          if (rb) { rb.color.setHex(0x6df6ff); rb.intensity = 14 + Math.sin(t * 20) * 3; rb.distance = 32; rb.position.set(conPos.x, towerDeckY + 2.4, conPos.z); }
+          if (rf) { rf.color.setHex(0xfff6e0); rf.intensity = 5.2; rf.distance = 34; rf.position.copy(camera.position); rf.target.position.copy(look); rf.target.updateMatrixWorld(); }
+        } else if (t < 4.7) {
+          setFov(origFov + 5);
+          const u = clamp01((t - 1.8) / 2.9);
+          cutTrolley.position.lerpVectors(zipStart, zipLandEnd, ease(u));
+          camera.position.set(cutTrolley.position.x, cutTrolley.position.y - 0.62, cutTrolley.position.z);
+          const panK = smooth(clamp01((u - 0.62) / 0.38));
+          const firstTurn = rawSprintPts[1] || carEntry;
+          look.set(lerp(zipLandEnd.x, firstTurn.x, panK), lerp(zipLandEnd.y - 0.25, 1.65, panK), lerp(zipLandEnd.z, firstTurn.z, panK));
+          if (rb) { rb.color.setHex(0x9ef4ff); rb.intensity = 8; rb.distance = 24; rb.position.set(cutTrolley.position.x, cutTrolley.position.y + 0.8, cutTrolley.position.z); }
+          if (rf) { rf.color.setHex(0xfff4df); rf.intensity = 5.5; rf.distance = 44; rf.position.copy(camera.position); rf.target.position.copy(look); rf.target.updateMatrixWorld(); }
+        } else if (t < 9.2) {
+          setFov(origFov + 9);
+          const u = clamp01((t - 4.7) / 4.5);
+          const eu = lerp(u, u * u * (3 - 2 * u), 0.28);
+          sampleSprintPath(eu, _sprintPos);
+          sampleSprintPath(Math.min(1, eu + 0.085), _sprintFwd);
+          sampleSprintPath(Math.max(0, eu - 0.14), _sprintBack);
+          const hx = _sprintPos.x, hz = _sprintPos.z;
+          const stride = t * 16.5;
+          camera.position.set(hx + Math.sin(stride * 0.5) * 0.06, 1.68 + Math.abs(Math.sin(stride)) * 0.14, hz);
+          let backK = 0;
+          if (t >= 6.55 && t < 8.05) {
+            if (t < 6.85) backK = smooth((t - 6.55) / 0.30);
+            else if (t < 7.72) backK = 1;
+            else backK = 1 - smooth((t - 7.72) / 0.33);
+          }
+          look.set(
+            lerp(eu > 0.90 ? carStop.x : _sprintFwd.x, siteId === 'ngate' ? siren.pos.x : _sprintBack.x, backK),
+            lerp(1.28, siteId === 'ngate' ? 7.2 : 4.2, backK),
+            lerp(eu > 0.90 ? (carStop.z - 6) : _sprintFwd.z, siteId === 'ngate' ? siren.pos.z : _sprintBack.z, backK)
+          );
+          if (rf) { rf.color.setHex(0xfff1d6); rf.intensity = 6.5; rf.distance = 60; rf.position.copy(camera.position); rf.target.position.copy(look); rf.target.updateMatrixWorld(); }
+        } else if (t < 12.8) {
+          setFov(origFov + 4);
+          const turnBack = smooth(clamp01((t - 10.0) / 0.7));
+          camera.position.set(carStop.x, lerp(1.32, 1.62, turnBack), cz + lerp(-0.2, 1.8, turnBack));
+          look.set(
+            lerp(carStop.x, lerp(siren.pos.x, towerPos.x, 0.28), turnBack),
+            lerp(0.95, 7.2, turnBack),
+            lerp(cz - 30, lerp(siren.pos.z, towerPos.z, 0.28), turnBack)
+          );
+          if (rb) { rb.color.setHex(0x66f5ff); rb.intensity = 18 + Math.sin(t * 24) * 5; rb.distance = 120; rb.position.copy(towerApex); }
+          if (rf) { rf.color.setHex(turnBack > 0.4 ? 0xd2faff : 0xfff0d0); rf.intensity = 7.0; rf.distance = 140; rf.position.set(carStop.x, 1.8, cz + (turnBack > 0.4 ? 2.4 : -2.3)); _rfTgt.set(0, 6.2, -20); rf.target.position.copy(_rfTgt); rf.target.updateMatrixWorld(); }
+        } else {
+          // Unobstructed rising vista from departing sedan watching the controlled beams strike every creature!
+          setFov(origFov + 4);
+          const u = clamp01((t - 12.8) / 8.2);
+          camera.position.set(carStop.x + Math.sin(u * Math.PI) * 8, lerp(2.8, 22.0, ease(u)), cz + 2.4);
+          look.set(lerp(0, towerPos.x, 0.18), lerp(5.8, 4.2, u), lerp(-22, -16, u));
+          if (rb && pulseT >= 0) {
+            const flash = Math.max(0, 1 - pulseT / 4.2);
+            rb.color.setHex(0x7cf8ff); rb.intensity = 34 * flash * (reducedFx ? 0.45 : 1.0); rb.distance = 185;
+            rb.position.copy(towerApex);
+          }
+          if (rf) { rf.color.setHex(0xd6fcff); rf.intensity = 8.5; rf.distance = 185; rf.angle = 0.9; rf.position.set(camera.position.x, camera.position.y + 4, camera.position.z); rf.target.position.set(0, 5.5, -24); rf.target.updateMatrixWorld(); }
+        }
+      } else {
+        // Act 6: Bright Golden Morning — Hollow Creek Saved & Bustling!
+        const mt = t - 23.0;
+        const bp = 0.8 + 0.25 * Math.sin(t * 2.8);
+        peaceBeacon.scale.setScalar(bp);
+
+        // Animate cheerful civilian cars driving along Main Street & cross streets
+        for (let i = 0; i < civCars.length; i++) {
+          const c = civCars[i];
+          if (c.axis === 'z') {
+            c.mesh.position.z += c.dir * c.spd * dt;
+            if (c.dir > 0 && c.mesh.position.z > 98) c.mesh.position.z = -98;
+            if (c.dir < 0 && c.mesh.position.z < -98) c.mesh.position.z = 98;
+          } else {
+            c.mesh.position.x += c.dir * c.spd * dt;
+            if (c.dir > 0 && c.mesh.position.x > 98) c.mesh.position.x = -98;
+            if (c.dir < 0 && c.mesh.position.x < -98) c.mesh.position.x = 98;
+          }
+        }
+        // Friendly sheriff cruisers rolling peacefully
+        const flashOn = Math.floor(t * 3.2) % 2 === 0;
+        patrolCars.forEach((p, i) => {
+          p.mesh.position.z += (p.stopZ - p.mesh.position.z) * Math.min(1, dt * 0.65);
+          const r = p.mesh.userData.red, b = p.mesh.userData.blue;
+          if (r && b) { r.material.color.set((flashOn ^ i) ? 0xff4040 : 0x350808); b.material.color.set((flashOn ^ i) ? 0x081535 : 0x3890ff); }
+        });
+        // Strolling townspeople on the sidewalks
+        for (let i = 0; i < people.length; i++) {
+          const p = people[i];
+          p.z += p.dir * p.spd * dt;
+          if (p.dir > 0 && p.z > 88) p.z = -88;
+          if (p.dir < 0 && p.z < -88) p.z = 88;
+          p.g.position.z = p.z;
+          const sw = Math.sin(t * 5.2 + p.phase) * 0.42;
+          p.legL.rotation.x = sw; p.legR.rotation.x = -sw;
+        }
+        // Soaring sunlit birds gliding peacefully
+        for (let i = 0; i < birds.length; i++) {
+          const b = birds[i];
+          b.ang += b.spd * dt;
+          b.g.position.set(Math.cos(b.ang) * b.rad, b.y + Math.sin(t * 1.4 + i) * 1.1, Math.sin(b.ang) * b.rad);
+          b.g.rotation.y = -b.ang;
+          const fl = Math.sin(t * 7.0 + b.flap) * 0.45;
+          b.wL.rotation.z = fl; b.wR.rotation.z = -fl;
+        }
+
+        // Majestic morning camera sweeping down sunlit Main Street & rising over living Hollow Creek
+        if (mt < 8.5) {
+          const k = clamp01(mt / 8.5);
+          camera.position.set(lerp(-14, 12, smooth(k)), lerp(8.5, 6.2, k), lerp(-76, -24, k));
+          look.set(0, 3.2, 10);
+        } else {
+          const k = clamp01((mt - 8.5) / 12.5);
+          const ek = ease(k);
+          camera.position.set(lerp(12, 42, ek), lerp(6.2, 34, ek), lerp(-24, -68, ek));
+          look.set(0, lerp(3.2, 2.0, ek), lerp(10, -4, ek));
+        }
+      }
+      ctx.applyShake(look);
+      camera.lookAt(look);
+      camera.updateMatrixWorld();
+    }, () => { ctx.onDone && ctx.onDone(); });
+    return tl;
+  }
+
+  LO.Cutscenes = { opening, ending, secretEnding, signalStabilizedEnding, Timeline };
 })();

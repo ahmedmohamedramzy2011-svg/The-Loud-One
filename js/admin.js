@@ -1276,6 +1276,29 @@
         admin.closePanel(true);
         H.triggerSecretOverrideNow();
         return;
+      case 'ev-ending-true':
+        if (!ensurePlayContext() || !H.triggerSignalStabilizedNow) return;
+        admin.closePanel(true);
+        H.triggerSignalStabilizedNow();
+        return;
+      case 'tp-basement-key': {
+        if (!ensurePlayContext() || !world || !world.basementKey) return;
+        const bk = world.basementKey;
+        player.inBasement = false;
+        player.pos.set(bk.pos.x, 3.68, bk.pos.z - 1.2);
+        player.vel.set(0, 0, 0);
+        setStatus('Teleported to Sheriff 2F Basement Key.');
+        break;
+      }
+      case 'tp-basement-door': {
+        if (!ensurePlayContext() || !world || !world.secretBasement) return;
+        const sb = world.secretBasement;
+        player.inBasement = false;
+        player.pos.copy(sb.doorStandPos);
+        player.vel.set(0, 0, 0);
+        setStatus(`Teleported to Secret Basement Door (${sb.buildingLabel}).`);
+        break;
+      }
       case 'ev-reset':
         if (!ensurePlayContext()) return;
         H.resetEvidence();
@@ -2040,6 +2063,9 @@
         btn('Collect 5 / 5 (Unlock / Queue)', 'ev-all', null, 'primary'),
         btn('Trigger Standard Ending', 'ev-ending', null, 'primary'),
         btn('Trigger SECRET Ending (Terminated)', 'ev-ending-secret', null, 'danger'),
+        btn('Trigger TRUE Ending (Stabilized)', 'ev-ending-true', null, 'primary'),
+        btn('TP: Basement Key (2F)', 'tp-basement-key'),
+        btn('TP: Secret Basement Door', 'tp-basement-door'),
         btn('Reset Evidence', 'ev-reset'),
         btn('Unlock Hint Now', 'ev-hint')
       );
@@ -2505,6 +2531,7 @@
         mkDirBtn('Skip Cutscene', '', () => runCmd('skip_cutscene', 'all', null, 'Skipped opening cutscene for squad.'), !inCoop),
         mkDirBtn('Force Standard Ending', 'primary', () => runCmd('force_ending', 'all', null, 'Triggered standard ending sequence for squad.'), !inCoop || !(Net && Net.inGame)),
         mkDirBtn('Force SECRET Ending', 'danger', () => runCmd('force_ending', 'all', { endingType: 'secret_override' }, 'Triggered SECRET ENDING (Signal Terminated) for squad!'), !inCoop || !(Net && Net.inGame)),
+        mkDirBtn('Force TRUE Ending', 'primary', () => runCmd('force_ending', 'all', { endingType: 'signal_stabilized' }, 'Triggered TRUE ENDING (Signal Stabilized) for squad!'), !inCoop || !(Net && Net.inGame)),
         mkDirBtn('Force Team Wipe', 'danger', () => runCmd('force_wipe', 'all', null, 'Triggered squad wipe!'), !inCoop || !(Net && Net.inGame)),
         mkDirBtn(`Unban All (${bannedCnt})`, '', () => runCmd('unban_all', 'all', null, 'Cleared room ban list.'), !inCoop || bannedCnt === 0)
       );

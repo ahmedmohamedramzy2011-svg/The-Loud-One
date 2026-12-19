@@ -242,6 +242,13 @@
     ziplineGrace: false,
     ziplineWarnShown: false,
     secretOverride: false,
+    basementKeyTaken: false,
+    basementKeyHolderId: null,
+    basementUnlocked: false,
+    stabilizerTaken: false,
+    stabilizerInstalled: false,
+    stabilizerHolderId: null,
+    signalStabilized: false,
   };
   let _runStormSurvived = false;
   let _ambientCueCd = 22;
@@ -359,6 +366,85 @@
     const roofTxt = (world && world.satelliteDish && world.satelliteDish.roofLabel) ? ` (${world.satelliteDish.roofLabel})` : '';
     showHint(`Satellite Dish dropped — recovered on rooftop${roofTxt}!`, 4800);
     if (Net && Net.isHost && Net.isHost()) broadcastMissionSync({ dishDropped: true });
+  }
+  function applyBasementKeyTaken(taken, holderId) {
+    mission.basementKeyTaken = !!taken;
+    mission.basementKeyHolderId = mission.basementKeyTaken ? (holderId || mission.basementKeyHolderId || null) : null;
+    if (world && world.basementKey) {
+      world.basementKey.taken = !!mission.basementKeyTaken;
+      if (world.basementKey.mesh) world.basementKey.mesh.visible = !world.basementKey.taken;
+    }
+    if (player) {
+      const myId = (Net && Net.isCoop && Net.isCoop()) ? Net.localId : 'host';
+      player.hasBasementKey = !!(mission.basementKeyTaken && (!mission.basementKeyHolderId || mission.basementKeyHolderId === myId));
+    }
+  }
+  function applyBasementUnlocked(unlocked) {
+    mission.basementUnlocked = !!unlocked;
+    if (world && world.secretBasement && world.secretBasement.setUnlocked) {
+      world.secretBasement.setUnlocked(mission.basementUnlocked);
+    }
+  }
+  function applyStabilizerTaken(taken, holderId) {
+    mission.stabilizerTaken = !!taken;
+    mission.stabilizerHolderId = mission.stabilizerTaken ? (holderId || mission.stabilizerHolderId || null) : null;
+    if (world && world.signalStabilizer) {
+      world.signalStabilizer.taken = !!(mission.stabilizerTaken || mission.stabilizerInstalled);
+      if (world.signalStabilizer.mesh) world.signalStabilizer.mesh.visible = !world.signalStabilizer.taken;
+    }
+    if (player) {
+      const myId = (Net && Net.isCoop && Net.isCoop()) ? Net.localId : 'host';
+      player.hasStabilizer = !!(mission.stabilizerTaken && !mission.stabilizerInstalled && (!mission.stabilizerHolderId || mission.stabilizerHolderId === myId));
+    }
+  }
+  function applyStabilizerInstalled(installed) {
+    mission.stabilizerInstalled = !!installed;
+    if (mission.stabilizerInstalled) {
+      mission.stabilizerTaken = true;
+      if (player) player.hasStabilizer = false;
+      if (world && world.signalStabilizer) {
+        world.signalStabilizer.taken = true;
+        if (world.signalStabilizer.mesh) world.signalStabilizer.mesh.visible = false;
+      }
+    }
+  }
+  let _savedBmtHemi = null;
+  let _bmtTransitioning = false;
+  function transitionBasement(entering) {
+    if (_bmtTransitioning || !player || !world || !world.secretBasement) return;
+    _bmtTransitioning = true;
+    const sb = world.secretBasement;
+    ui.fadeOut(0.28);
+    setTimeout(() => {
+      if (entering) {
+        player.inBasement = true;
+        player.pos.copy(sb.entryPos);
+        player.yaw = sb.entryYaw;
+        player.pitch = 0;
+        player.vel.set(0, 0, 0);
+        player.onGround = true;
+        player.fallPeakY = sb.entryPos.y;
+        if (world.hemi && _savedBmtHemi === null) {
+          _savedBmtHemi = world.hemi.intensity;
+          world.hemi.intensity = Math.max(world.hemi.intensity, 1.35);
+        }
+        showHint('SECRET LAB — Sub-Level B1. Recover the Signal Stabilizer.', 4200);
+      } else {
+        player.inBasement = false;
+        player.pos.copy(sb.doorStandPos);
+        player.yaw = sb.doorYaw;
+        player.pitch = 0;
+        player.vel.set(0, 0, 0);
+        player.onGround = true;
+        player.fallPeakY = sb.doorStandPos.y;
+        if (world.hemi && _savedBmtHemi !== null) {
+          world.hemi.intensity = _savedBmtHemi;
+          _savedBmtHemi = null;
+        }
+      }
+      ui.fadeIn(0.32);
+      setTimeout(() => { _bmtTransitioning = false; }, 180);
+    }, 280);
   }
   function isUploadStalledForDish() {
     return !!(mission.phase === 'uploading' && !mission.dishInstalled &&
@@ -481,6 +567,17 @@
     mission.ziplineGrace = false;
     mission.ziplineWarnShown = false;
     mission.secretOverride = false;
+    mission.basementKeyTaken = false;
+    mission.basementKeyHolderId = null;
+    mission.basementUnlocked = false;
+    mission.stabilizerTaken = false;
+    mission.stabilizerInstalled = false;
+    mission.stabilizerHolderId = null;
+    mission.signalStabilized = false;
+    if (world && world.hemi && _savedBmtHemi !== null) {
+      world.hemi.intensity = _savedBmtHemi;
+      _savedBmtHemi = null;
+    }
     _runStormSurvived = false;
     _ambientCueCd = 22;
     _warnedLowBat = false;
@@ -488,12 +585,21 @@
     _dishStallSayAt = -999;
     releaseEntityLockout();
     stopMissionAudioAndOverlays();
-    if (player) player.hasDish = false;
+    if (player) {
+      player.hasDish = false;
+      player.hasBasementKey = false;
+      player.hasStabilizer = false;
+      player.inBasement = false;
+    }
     if (world) {
       applyFuelMask(0);
       applyGensMask(0);
       applyDishTaken(false, null);
       applyDishInstalled(false);
+      applyBasementKeyTaken(false, null);
+      applyBasementUnlocked(false);
+      applyStabilizerTaken(false, null);
+      applyStabilizerInstalled(false);
       if (world.cellTower && world.cellTower.setTerminalState) world.cellTower.setTerminalState('locked');
       if (world.setEvacCarActive) world.setEvacCarActive(false);
       if (world.setStreetlightBlackout) world.setStreetlightBlackout('normal');
@@ -516,6 +622,13 @@
       evacFrozen: !!mission.evacFrozen,
       ziplineGrace: !!mission.ziplineGrace,
       secretOverride: !!mission.secretOverride,
+      basementKeyTaken: !!mission.basementKeyTaken,
+      basementKeyHolderId: mission.basementKeyHolderId || null,
+      basementUnlocked: !!mission.basementUnlocked,
+      stabilizerTaken: !!mission.stabilizerTaken,
+      stabilizerInstalled: !!mission.stabilizerInstalled,
+      stabilizerHolderId: mission.stabilizerHolderId || null,
+      signalStabilized: !!mission.signalStabilized,
     }, extra || {}));
   }
   function abortUploadPhase(fromNet) {
@@ -645,7 +758,7 @@
     if (!fromNet && Net && Net.isHost && Net.isHost()) broadcastMissionSync();
   }
   function triggerSecretOverride(fromNet) {
-    if (!V().extendedMission || mission.secretOverride) return;
+    if (!V().extendedMission || mission.secretOverride || mission.signalStabilized) return;
     if (!fromNet) {
       if (mission.phase !== 'uploading' || !mission.dishInstalled) return;
       const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
@@ -662,12 +775,36 @@
     }
     startEnding('secret_override');
   }
+  function triggerSignalStabilized(fromNet) {
+    if (!V().extendedMission || mission.signalStabilized) return;
+    if (!fromNet) {
+      if (mission.phase !== 'uploading' || !mission.dishInstalled) return;
+      if (!mission.stabilizerInstalled && !(player && player.hasStabilizer)) return;
+      const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
+      if (rem > 10.25) return;
+    }
+    mission.stabilizerInstalled = true;
+    mission.signalStabilized = true;
+    mission.secretOverride = false;
+    if (world && world.setEvacCarActive) world.setEvacCarActive(false);
+    if (A.setEvacAlarm) A.setEvacAlarm(false);
+    if (A.playStabilizerPulse) A.playStabilizerPulse();
+    if (!fromNet && Net && Net.isHost && Net.isHost()) {
+      broadcastMissionSync({ stabilizerInstalled: true, signalStabilized: true });
+      if (Net.broadcast) Net.broadcast({ type: 'ending_start', endingType: 'signal_stabilized' });
+    }
+    startEnding('signal_stabilized');
+  }
   function applyMissionSync(m) {
     if (!m || !V().extendedMission) return;
     if (m.fuelMask !== undefined) applyFuelMask(m.fuelMask);
     if (m.gensMask !== undefined) applyGensMask(m.gensMask);
     if (m.dishTaken !== undefined) applyDishTaken(m.dishTaken, m.dishHolderId || null);
     if (m.dishInstalled !== undefined) applyDishInstalled(m.dishInstalled);
+    if (m.basementKeyTaken !== undefined) applyBasementKeyTaken(m.basementKeyTaken, m.basementKeyHolderId || null);
+    if (m.basementUnlocked !== undefined) applyBasementUnlocked(m.basementUnlocked);
+    if (m.stabilizerTaken !== undefined) applyStabilizerTaken(m.stabilizerTaken, m.stabilizerHolderId || null);
+    if (m.stabilizerInstalled !== undefined) applyStabilizerInstalled(m.stabilizerInstalled);
     if (m.dishDropped && (!Net || !Net.isHost || !Net.isHost())) {
       const roofTxt = (world && world.satelliteDish && world.satelliteDish.roofLabel) ? ` (${world.satelliteDish.roofLabel})` : '';
       showHint(`Satellite Dish dropped — recovered on rooftop${roofTxt}!`, 4800);
@@ -681,7 +818,9 @@
     } else if (m.phase === 'evacuate' && mission.phase !== 'evacuate') {
       beginEvacuatePhase(true);
     }
-    if (m.secretOverride && !mission.secretOverride) {
+    if (m.signalStabilized && !mission.signalStabilized) {
+      triggerSignalStabilized(true);
+    } else if (m.secretOverride && !mission.secretOverride) {
       triggerSecretOverride(true);
     }
     if (m.phase && m.phase !== mission.phase) {
@@ -2910,6 +3049,51 @@
       else if (Net && Net.isHost()) broadcastMissionSync();
       updateMissionUI();
     };
+    player.onBasementKeyPickup = bk => {
+      if (!bk || bk.taken) return;
+      const myId = (player && player.id) || ((Net && Net.isCoop && Net.isCoop()) ? Net.localId : 'host');
+      applyBasementKeyTaken(true, myId);
+      A.pickup && A.pickup();
+      showHint('Basement Key (B1) collected! Find the locked Sub-Level B1 door hidden in town.', 5200);
+      A.say && A.say('player', 'A heavy brass key tagged B1... there must be a hidden basement somewhere in town.');
+      if (Net && Net.isClient()) Net.sendToHost({ type: 'bmt_key_pickup' });
+      else if (Net && Net.isHost()) broadcastMissionSync();
+    };
+    player.onBasementDoorUse = info => {
+      if (!info || !info.sb) return;
+      const sb = info.sb;
+      if (info.kind === 'exit') {
+        A.hideDoor && A.hideDoor();
+        transitionBasement(false);
+        return;
+      }
+      if (sb.locked) {
+        if (player && player.hasBasementKey) {
+          applyBasementUnlocked(true);
+          A.playDoorUnlock && A.playDoorUnlock();
+          showHint('Sub-Level B1 unlocked! Press E to enter the Secret Basement.', 4200);
+          A.say && A.say('player', 'That unlocked it. What is down here?');
+          if (Net && Net.isClient()) Net.sendToHost({ type: 'bmt_unlock' });
+          else if (Net && Net.isHost()) broadcastMissionSync();
+        } else {
+          A.click && A.click(false);
+          showHint('Locked — find the Basement Key on the 2nd floor of Sheriff\'s Station.', 4200);
+        }
+        return;
+      }
+      A.hideDoor && A.hideDoor();
+      transitionBasement(true);
+    };
+    player.onStabilizerPickup = st => {
+      if (!st || st.taken) return;
+      const myId = (player && player.id) || ((Net && Net.isCoop && Net.isCoop()) ? Net.localId : 'host');
+      applyStabilizerTaken(true, myId);
+      A.pickup && A.pickup();
+      showHint('SIGNAL STABILIZER ACQUIRED! Override the Cell Tower with the dish installed for the TRUE ENDING!', 6500);
+      A.say && A.say('player', 'A Signal Stabilizer... if I pair this with the satellite dish on the tower, I can wipe out the creatures without leveling the town.');
+      if (Net && Net.isClient()) Net.sendToHost({ type: 'stabilizer_pickup' });
+      else if (Net && Net.isHost()) broadcastMissionSync();
+    };
     player.onGeneratorRestore = gen => {
       if (!V().extendedMission || !gen || gen.active) return;
       if ((player.fuelCans || 0) <= 0) {
@@ -2947,7 +3131,11 @@
         }
         const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
         if (mission.dishInstalled && rem <= 10.05) {
+          if (mission.signalStabilized) return 'STABILIZING HARMONIC PULSE...';
           if (mission.secretOverride) return 'TRANSMITTER OVERLOADING...';
+          if (mission.stabilizerInstalled || (player && player.hasStabilizer)) {
+            return `<kbd>E</kbd>STABILIZE &amp; OVERRIDE TOWER — ${Math.max(0, Math.ceil(rem))}s (TRUE ENDING)`;
+          }
           return `<kbd>E</kbd>OVERRIDE CELL TOWER — ${Math.max(0, Math.ceil(rem))}s (SECRET ENDING)`;
         }
         const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
@@ -2955,6 +3143,9 @@
       }
       if (player && player.hasDish && !mission.dishInstalled) {
         return '<kbd>E</kbd>Install Satellite Dish';
+      }
+      if (player && player.hasStabilizer && !mission.stabilizerInstalled) {
+        return '<kbd>E</kbd>Install Signal Stabilizer';
       }
       const gc = gensCount();
       if (gc < 3 || evidenceCount < EVIDENCE_NEEDED) {
@@ -3003,11 +3194,17 @@
               A.say && A.say('player', 'The cell tower... it isn\'t uploading anymore? I need a dish to boost the signal.');
             }
           }
-        } else if (mission.dishInstalled && !mission.secretOverride) {
+        } else if (mission.dishInstalled && !mission.secretOverride && !mission.signalStabilized) {
           const rem = Math.max(0, mission.uploadDuration - mission.uploadProgress);
           if (rem <= 10.05) {
-            if (Net && Net.isClient()) Net.sendToHost({ type: 'tower_override' });
-            else triggerSecretOverride(false);
+            if (mission.stabilizerInstalled || (player && player.hasStabilizer)) {
+              applyStabilizerInstalled(true);
+              if (Net && Net.isClient()) Net.sendToHost({ type: 'tower_stabilize' });
+              else triggerSignalStabilized(false);
+            } else {
+              if (Net && Net.isClient()) Net.sendToHost({ type: 'tower_override' });
+              else triggerSecretOverride(false);
+            }
           }
         }
         return;
@@ -3017,6 +3214,16 @@
         applyDishInstalled(true);
         A.pickup && A.pickup();
         if (Net && Net.isClient()) Net.sendToHost({ type: 'dish_install' });
+        else if (Net && Net.isHost()) broadcastMissionSync();
+        syncTowerState();
+        updateMissionUI();
+        return;
+      }
+      if (player && player.hasStabilizer && !mission.stabilizerInstalled) {
+        applyStabilizerInstalled(true);
+        A.pickup && A.pickup();
+        showHint('Signal Stabilizer locked to relay! Override during the final 10s of upload for the TRUE ENDING!', 5400);
+        if (Net && Net.isClient()) Net.sendToHost({ type: 'stabilizer_install' });
         else if (Net && Net.isHost()) broadcastMissionSync();
         syncTowerState();
         updateMissionUI();
@@ -4024,6 +4231,7 @@
         ['TOTAL RUNS', total],
         ['ESCAPES', escapes],
         ['SECRET ENDINGS', st.secretEscapes || 0],
+        ['TRUE ENDINGS', st.trueEscapes || 0],
         ['DEATHS', st.deaths || 0],
         ['WIN RATE', winRate],
         ['BEST TIME', bestTime],
@@ -4101,6 +4309,7 @@
     const sum = summary || (S.stats && S.stats.lastRunSummary);
     if (!sum) return false;
     const escaped = sum.outcome === 'escaped';
+    const isTrueEnd = escaped && sum.endingType === 'signal_stabilized';
     const isSecret = escaped && sum.endingType === 'secret_override';
     const isUnranked = !!(sum.unranked || hasAnyModifier(sum.modifiers));
     const kicker = $('sum-kicker');
@@ -4108,12 +4317,12 @@
     if (kicker) {
       kicker.textContent = isUnranked
         ? 'UNRANKED — MODIFIERS ACTIVE'
-        : (isSecret ? 'SECRET ENDING — BROADCAST OVERRIDDEN' : (escaped ? 'EVACUATION CONFIRMED' : 'INVESTIGATION TERMINATED'));
+        : (isTrueEnd ? 'TRUE ENDING — HOLLOW CREEK SAVED' : (isSecret ? 'SECRET ENDING — BROADCAST OVERRIDDEN' : (escaped ? 'EVACUATION CONFIRMED' : 'INVESTIGATION TERMINATED')));
       kicker.classList.toggle('unranked', isUnranked);
       kicker.classList.toggle('win', !isUnranked && escaped);
       kicker.classList.toggle('loss', !isUnranked && !escaped);
     }
-    if (title) title.textContent = isSecret ? 'SIGNAL TERMINATED' : (escaped ? 'ESCAPED HOLLOW CREEK' : (sum.cause ? `KIA — ${String(sum.cause).toUpperCase()}` : 'YOU DIED'));
+    if (title) title.textContent = isTrueEnd ? 'SIGNAL STABILIZED' : (isSecret ? 'SIGNAL TERMINATED' : (escaped ? 'ESCAPED HOLLOW CREEK' : (sum.cause ? `KIA — ${String(sum.cause).toUpperCase()}` : 'YOU DIED')));
     const unrNote = $('sum-unranked-note');
     if (unrNote) unrNote.hidden = !isUnranked;
     const grid = $('sum-stats-grid');
@@ -4121,7 +4330,7 @@
       const modStr = formatModifierLabel(Object.assign({ preset: 'custom' }, sum.modifiers || {}, { difficulty: sum.difficulty }));
       const cells = [
         ['MODE', isUnranked ? 'UNRANKED (MODS)' : 'RANKED · STANDARD'],
-        ['ENDING', escaped ? (isSecret ? 'SECRET OVERRIDE' : 'STANDARD ESCAPE') : '—'],
+        ['ENDING', escaped ? (isTrueEnd ? 'SIGNAL STABILIZED' : (isSecret ? 'SECRET OVERRIDE' : 'STANDARD ESCAPE')) : '—'],
         ['DIFFICULTY', String(sum.difficulty || 'normal').toUpperCase()],
         ['RUN TIME', formatRunTime(sum.durationSec)],
         ['DAMAGE TAKEN', `${sum.damageTaken || 0} HP`],
@@ -4173,7 +4382,7 @@
     if (!ok) {
       const fallback = {
         outcome: state === 'credits' ? 'escaped' : (state === 'dead' ? 'died' : 'escaped'),
-        endingType: (mission && mission.secretOverride) ? 'secret_override' : 'standard',
+        endingType: (mission && mission.signalStabilized) ? 'signal_stabilized' : ((mission && mission.secretOverride) ? 'secret_override' : 'standard'),
         difficulty: (LO.activeRunMods && LO.activeRunMods.difficulty) || 'normal',
         durationSec: _runStartMs > 0 ? Math.max(0, Math.round((Date.now() - _runStartMs) / 1000)) : Math.round(gameTime || 0),
         damageTaken: player ? (player.runDamageTaken || 0) : 0,
@@ -6030,7 +6239,9 @@
 
   function makeCutCtx(onDone) {
     return {
-      world, camera, siren, scene, ui, parkedCar, cleanup: [], onDone,
+      world, camera, siren, scene, ui, parkedCar,
+      moths, sneaky, fastone, entitiesV285,
+      cleanup: [], onDone,
       shake(a) { shakeAmt = Math.max(shakeAmt, a); },
       applyShake(v) { if (shakeAmt > 0) { v.x += (Math.random() - 0.5) * shakeAmt; v.y += (Math.random() - 0.5) * shakeAmt; } },
     };
@@ -6377,14 +6588,22 @@
     const nvgOv = $('nvg-overlay');
     if (nvgOv) nvgOv.classList.remove('active');
     document.body.classList.remove('nvg-on');
-    const isSecretEnding = endingTypeOverride === 'secret_override' || !!mission.secretOverride;
-    if (isSecretEnding) mission.secretOverride = true;
+    const isTrueEnding = endingTypeOverride === 'signal_stabilized' || !!mission.signalStabilized;
+    const isSecretEnding = !isTrueEnding && (endingTypeOverride === 'secret_override' || !!mission.secretOverride);
+    if (isTrueEnding) { mission.signalStabilized = true; mission.secretOverride = false; }
+    else if (isSecretEnding) mission.secretOverride = true;
     const cLead = $('credits-lead');
     const cL2 = $('credits-line2');
     const cL3 = $('credits-line3');
-    if (cLead) cLead.textContent = isSecretEnding ? 'At 5:58 AM, the overcharged cell tower detonated across Hollow Creek.' : 'Siren Head was taken into custody at 6:12 AM.';
-    if (cL2) cL2.textContent = isSecretEnding ? 'The EM blast blew Siren Head\'s sirens clean off and leveled every building to nothing.' : 'Hollow Creek remains closed to the public.';
-    if (cL3) cL3.textContent = isSecretEnding ? 'Police arrived at 6:12 AM to an empty crater. SECRET ENDING — SIGNAL TERMINATED.' : 'The sirens have not been heard since.';
+    if (cLead) cLead.textContent = isTrueEnding
+      ? 'At 5:58 AM, the stabilized cell tower fired controlled harmonic pulses across Hollow Creek.'
+      : (isSecretEnding ? 'At 5:58 AM, the overcharged cell tower detonated across Hollow Creek.' : 'Siren Head was taken into custody at 6:12 AM.');
+    if (cL2) cL2.textContent = isTrueEnding
+      ? 'Siren Head, the Moths, the Mimic, and every creature fell — without destroying a single building.'
+      : (isSecretEnding ? 'The EM blast blew Siren Head\'s sirens clean off and leveled every building to nothing.' : 'Hollow Creek remains closed to the public.');
+    if (cL3) cL3.textContent = isTrueEnding
+      ? 'Two weeks later, the lights are back on and families are home. TRUE ENDING — SIGNAL STABILIZED.'
+      : (isSecretEnding ? 'Police arrived at 6:12 AM to an empty crater. SECRET ENDING — SIGNAL TERMINATED.' : 'The sirens have not been heard since.');
 
     let pendingUnlockHint = '';
     if (LO.Settings && LO.Settings.recordRunResult && !_runStatsRecorded) {
@@ -6392,7 +6611,7 @@
       const runSec = _runStartMs > 0 ? Math.round((Date.now() - _runStartMs) / 1000) : Math.round(gameTime || 0);
       const res = LO.Settings.recordRunResult({
         outcome: 'escaped',
-        endingType: isSecretEnding ? 'secret_override' : 'standard',
+        endingType: isTrueEnding ? 'signal_stabilized' : (isSecretEnding ? 'secret_override' : 'standard'),
         stormSurvived: !!_runStormSurvived,
         difficulty: (LO.activeRunMods && LO.activeRunMods.difficulty) || 'normal',
         modifiers: LO.activeRunMods || {},
@@ -6470,9 +6689,11 @@
     cleanupLoadingContinue();
     const tipEl = $('loading-tip');
     if (tipEl) {
-      tipEl.textContent = isSecretEnding
-        ? 'Tip: The overcharged transmitter will obliterate every structure in Hollow Creek — get clear fast!'
-        : pickLoadingTip();
+      tipEl.textContent = isTrueEnding
+        ? 'Tip: The Signal Stabilizer channels the pulse cleanly — every building stands, every creature falls.'
+        : (isSecretEnding
+          ? 'Tip: The overcharged transmitter will obliterate every structure in Hollow Creek — get clear fast!'
+          : pickLoadingTip());
     }
     const bgImg = $('loading-bg');
     if (bgImg) {
@@ -6481,7 +6702,7 @@
     }
     const fill = $('loading-fill');
     if (fill) { fill.style.transition = 'none'; fill.style.width = '14%'; }
-    setLoadingProgress(14, isSecretEnding ? 'OVERCHARGING CELL TOWER RELAY...' : 'TRANSMITTING EVIDENCE TO COUNTY...');
+    setLoadingProgress(14, isTrueEnding ? 'LOCKING HARMONIC STABILIZER...' : (isSecretEnding ? 'OVERCHARGING CELL TOWER RELAY...' : 'TRANSMITTING EVIDENCE TO COUNTY...'));
     show('loading-screen');
     ui.fadeIn(0.2);
     if (fill) {
@@ -6491,7 +6712,7 @@
     await nextPaintFrame();
     if (prepToken !== _endingPrepToken || state !== 'ending') return;
 
-    setLoadingProgress(48, isSecretEnding ? 'STAGING BLAST & AFTERMATH ASSETS...' : 'DISPATCHING RESPONSE CONVOY...');
+    setLoadingProgress(48, isTrueEnding ? 'STAGING CONTROLLED PULSE & DAWN TOWN...' : (isSecretEnding ? 'STAGING BLAST & AFTERMATH ASSETS...' : 'DISPATCHING RESPONSE CONVOY...'));
     await nextPaintFrame();
     if (prepToken !== _endingPrepToken || state !== 'ending') return;
 
@@ -6499,9 +6720,11 @@
     const nextCutCtx = makeCutCtx(() => { endCutscene(); rollCredits(); });
     let builtCutscene = null;
     try {
-      builtCutscene = (isSecretEnding && LO.Cutscenes.secretEnding)
-        ? LO.Cutscenes.secretEnding(nextCutCtx)
-        : LO.Cutscenes.ending(nextCutCtx);
+      builtCutscene = (isTrueEnding && LO.Cutscenes.signalStabilizedEnding)
+        ? LO.Cutscenes.signalStabilizedEnding(nextCutCtx)
+        : ((isSecretEnding && LO.Cutscenes.secretEnding)
+          ? LO.Cutscenes.secretEnding(nextCutCtx)
+          : LO.Cutscenes.ending(nextCutCtx));
     } catch (err) {
       console.error('Ending cutscene build failed:', err);
       try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}
@@ -6541,7 +6764,7 @@
       } catch (e) {}
     }
 
-    setLoadingProgress(100, isSecretEnding ? 'SIGNAL TERMINATED — LAUNCHING...' : 'EVACUATION SEQUENCE READY...');
+    setLoadingProgress(100, isTrueEnding ? 'SIGNAL STABILIZED — LAUNCHING...' : (isSecretEnding ? 'SIGNAL TERMINATED — LAUNCHING...' : 'EVACUATION SEQUENCE READY...'));
     await new Promise(resolve => setTimeout(resolve, 140));
     if (prepToken !== _endingPrepToken || state !== 'ending') {
       try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}
@@ -6570,7 +6793,7 @@
     const roll = $('credits-roll');
     roll.classList.remove('rolling'); void roll.offsetWidth; roll.classList.add('rolling');
     ui.fadeIn(1);
-    A.playMusic('ending', 2);
+    A.playMusic((mission && mission.signalStabilized) ? 'happy' : 'ending', 2);
   }
 
   // ---------- death ----------
@@ -9030,13 +9253,15 @@
           LO.ambush.active = null;
           LO.ambush.gapUntil = gameTime + 999;
         }
+        const inBmt = !!(player && player.inBasement);
         if (isClient) {
           siren.applyNetState(lastWorldSnap ? lastWorldSnap.siren : null, simDt, player.pos);
-          if (state === 'play' && !entLock) moths.applyNetSync(lastWorldSnap ? lastWorldSnap.moths : null, player, hasRemoteBeam, camera, gameTime);
+          if (state === 'play' && !entLock && !inBmt) moths.applyNetSync(lastWorldSnap ? lastWorldSnap.moths : null, player, hasRemoteBeam, camera, gameTime);
         } else {
           if (adm && adm.chaosMode && siren) siren.anger = 100;
-          siren.update(simDt, isCoop ? _coopPlayers : player, gameTime);
-          if (state === 'play' && !entLock && !(adm && adm.freezeAllEntities)) moths.update(simDt, isCoop ? _coopPlayers : player, camera, gameTime);
+          const activeTarget = isCoop ? _coopPlayers.filter(p => !p.inBasement) : (inBmt ? null : player);
+          siren.update(simDt, activeTarget, gameTime);
+          if (state === 'play' && !entLock && !(adm && adm.freezeAllEntities) && (isCoop ? activeTarget.length > 0 : !inBmt)) moths.update(simDt, activeTarget, camera, gameTime);
         }
 
         if (isCoop) {
@@ -9056,7 +9281,7 @@
           }
         }
 
-        if (state === 'play' && !entLock) {
+        if (state === 'play' && !entLock && !inBmt) {
           const sneakyRes = sneaky.update(simDt, player, camera, siren);
           if (sneakyRes === 'kill') {
             dieBy('sneaky');
@@ -9075,11 +9300,11 @@
             }
           }
         }
-        if (state === 'play' && !entLock && fastone.update(simDt, player, camera, siren, gameTime) === 'kill') dieBy('fastone');
-        if (state === 'play' && hazards) {
+        if (state === 'play' && !entLock && !inBmt && fastone.update(simDt, player, camera, siren, gameTime) === 'kill') dieBy('fastone');
+        if (state === 'play' && hazards && !inBmt) {
           try { hazards.update(simDt, player, siren, gameTime); } catch (e) { reportLoopErr('hazards', e); }
         }
-        if (state === 'play' && !entLock && entitiesV285 && entitiesV285.update) {
+        if (state === 'play' && !entLock && !inBmt && entitiesV285 && entitiesV285.update) {
           try { entitiesV285.update(simDt, player, camera, siren, gameTime, getEntitiesCoopCtx()); } catch (e) { reportLoopErr('entitiesV285', e); }
         }
         if (nvgCrateObj && nvgCrateObj.group && nvgCrateObj.group.visible && nvgCrateObj.flareGlow) {
@@ -10699,10 +10924,12 @@
           }
         } else if (cmd === 'force_ending') {
           if (Net.inGame) {
-            const endingType = (extra && extra.endingType === 'secret_override') ? 'secret_override' : undefined;
+            const endingType = (extra && extra.endingType === 'signal_stabilized')
+              ? 'signal_stabilized'
+              : ((extra && extra.endingType === 'secret_override') ? 'secret_override' : undefined);
             Net.broadcast({ type: 'ending_start', endingType });
             startEnding(endingType);
-            recordAudit('WORLD', 'FORCE ENDING', `Triggered ${endingType === 'secret_override' ? 'secret Signal Terminated' : 'standard'} ending sequence`, 'Room');
+            recordAudit('WORLD', 'FORCE ENDING', `Triggered ${endingType === 'signal_stabilized' ? 'TRUE Signal Stabilized' : (endingType === 'secret_override' ? 'secret Signal Terminated' : 'standard')} ending sequence`, 'Room');
           }
         } else if (cmd === 'force_wipe') {
           if (Net.inGame) {
@@ -11531,8 +11758,24 @@
           if (Net.isHost() && V().extendedMission && mission.phase === 'gather' && evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) {
             beginUploadPhase(false);
           }
+        } else if (msg.type === 'bmt_key_pickup') {
+          if (!Net.isHost() || !world || !world.basementKey) return;
+          if (!mission.basementKeyTaken) { applyBasementKeyTaken(true, senderId); broadcastMissionSync(); }
+        } else if (msg.type === 'bmt_unlock') {
+          if (!Net.isHost() || !world || !world.secretBasement) return;
+          if (!mission.basementUnlocked) { applyBasementUnlocked(true); broadcastMissionSync(); }
+        } else if (msg.type === 'stabilizer_pickup') {
+          if (!Net.isHost() || !world || !world.signalStabilizer) return;
+          if (!mission.stabilizerTaken && !mission.stabilizerInstalled) { applyStabilizerTaken(true, senderId); broadcastMissionSync(); }
+        } else if (msg.type === 'stabilizer_install') {
+          if (!Net.isHost() || !world || !world.cellTower) return;
+          if (!mission.stabilizerInstalled) { applyStabilizerInstalled(true); broadcastMissionSync(); }
+        } else if (msg.type === 'tower_stabilize') {
+          if (Net.isHost() && V().extendedMission && mission.phase === 'uploading' && mission.dishInstalled && (mission.uploadDuration - mission.uploadProgress) <= 10.5 && !mission.signalStabilized) {
+            triggerSignalStabilized(false);
+          }
         } else if (msg.type === 'tower_override') {
-          if (Net.isHost() && V().extendedMission && mission.phase === 'uploading' && mission.dishInstalled && (mission.uploadDuration - mission.uploadProgress) <= 10.5 && !mission.secretOverride) {
+          if (Net.isHost() && V().extendedMission && mission.phase === 'uploading' && mission.dishInstalled && (mission.uploadDuration - mission.uploadProgress) <= 10.5 && !mission.secretOverride && !mission.signalStabilized) {
             triggerSecretOverride(false);
           }
         } else if (msg.type === 'tower_zipline') {
@@ -12132,6 +12375,20 @@ function boot() {
           if (Net.broadcast) Net.broadcast({ type: 'ending_start', endingType: 'secret_override' });
         }
         startEnding('secret_override');
+        return true;
+      },
+      triggerSignalStabilizedNow() {
+        mission.signalStabilized = true;
+        mission.secretOverride = false;
+        mission.stabilizerInstalled = true;
+        if (world && world.setEvacCarActive) world.setEvacCarActive(false);
+        if (A.setEvacAlarm) A.setEvacAlarm(false);
+        if (A.playStabilizerPulse) A.playStabilizerPulse();
+        if (Net && Net.isHost && Net.isHost()) {
+          broadcastMissionSync({ stabilizerInstalled: true, signalStabilized: true });
+          if (Net.broadcast) Net.broadcast({ type: 'ending_start', endingType: 'signal_stabilized' });
+        }
+        startEnding('signal_stabilized');
         return true;
       },
       getStormState: () => ({

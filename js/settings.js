@@ -376,6 +376,7 @@ window.LO = window.LO || {};
   const ACHIEVEMENT_CATALOG = [
     { id: 'first_escape', name: 'First Escape', tag: 'RUN', desc: 'Escape Hollow Creek in Standard mode.' },
     { id: 'signal_breaker', name: 'Signal Breaker', tag: 'SECRET', desc: 'Override the Cell Tower radio before escaping (Secret Ending).' },
+    { id: 'signal_stabilized', name: 'Savior of Hollow Creek', tag: 'TRUE END', desc: 'Install the Signal Stabilizer and save Hollow Creek (True Ending).' },
     { id: 'storm_survivor', name: 'Eye of the Storm', tag: 'WEATHER', desc: 'Escape after surviving a heavy rainstorm.' },
     { id: 'untouched', name: 'Ghost of Hollow Creek', tag: 'STEALTH', desc: 'Escape taking 0 damage in Standard mode.' },
     { id: 'hard_survivor', name: 'Iron Will', tag: 'TIER', desc: 'Escape on Hard difficulty or higher.' },
@@ -393,6 +394,7 @@ window.LO = window.LO || {};
       hard: !!r.hard,
       nightmare: !!r.nightmare,
       secret: !!r.secret,
+      trueEnd: !!r.trueEnd,
     };
   }
   function sanitizeStats(raw) {
@@ -409,6 +411,7 @@ window.LO = window.LO || {};
       escapes: Math.max(0, Math.floor(Number(r.escapes) || 0)),
       deaths: Math.max(0, Math.floor(Number(r.deaths) || 0)),
       secretEscapes: Math.max(0, Math.floor(Number(r.secretEscapes) || 0)),
+      trueEscapes: Math.max(0, Math.floor(Number(r.trueEscapes) || 0)),
       bestEscapeSec: numOrNull(r.bestEscapeSec),
       highestDifficulty: DIFFICULTIES[r.highestDifficulty] ? r.highestDifficulty : '',
       totalItemsUsed: Math.max(0, Math.floor(Number(r.totalItemsUsed) || 0)),
@@ -857,7 +860,9 @@ window.LO = window.LO || {};
     const damageTaken = Math.max(0, Math.round(Number(s.damageTaken) || 0));
     const itemsUsed = Math.max(0, Math.floor(Number(s.itemsUsed) || 0));
     const batteryDepleted = !!s.batteryDepleted;
-    const endingType = s.endingType === 'secret_override' ? 'secret_override' : 'standard';
+    const endingType = s.endingType === 'signal_stabilized'
+      ? 'signal_stabilized'
+      : (s.endingType === 'secret_override' ? 'secret_override' : 'standard');
     const stormSurvived = !!s.stormSurvived;
     const verId = String(s.version || S.gameVersion || LATEST_VER);
 
@@ -875,6 +880,7 @@ window.LO = window.LO || {};
       if (outcome === 'escaped') {
         st.escapes++;
         if (endingType === 'secret_override') st.secretEscapes = (st.secretEscapes || 0) + 1;
+        if (endingType === 'signal_stabilized') st.trueEscapes = (st.trueEscapes || 0) + 1;
         if (!st.difficultyMedals[diffId]) {
           st.difficultyMedals[diffId] = true;
           newMedals.push(`${DIFFICULTIES[diffId].label} MEDAL`);
@@ -882,6 +888,10 @@ window.LO = window.LO || {};
         if (endingType === 'secret_override' && !st.difficultyMedals.secret) {
           st.difficultyMedals.secret = true;
           newMedals.push('SIGNAL OVERRIDE CROWN');
+        }
+        if (endingType === 'signal_stabilized' && !st.difficultyMedals.trueEnd) {
+          st.difficultyMedals.trueEnd = true;
+          newMedals.push('SIGNAL STABILIZER SEAL');
         }
         if (st.bestEscapeSec === null || (durationSec > 0 && durationSec < st.bestEscapeSec)) {
           st.bestEscapeSec = durationSec;
@@ -921,6 +931,7 @@ window.LO = window.LO || {};
         };
         earnAch('first_escape');
         if (endingType === 'secret_override') earnAch('signal_breaker');
+        if (endingType === 'signal_stabilized') earnAch('signal_stabilized');
         if (stormSurvived) earnAch('storm_survivor');
         if (damageTaken === 0) earnAch('untouched');
         if (diffRank >= 3) earnAch('hard_survivor');

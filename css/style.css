@@ -1114,15 +1114,34 @@ body.has-touch #subtitles.mode-cutscene { bottom: calc(11vh + 22px); }
 .death-inner p { color: var(--ink-dim); margin: 10px 0 30px; }
 .death-inner .menu { align-items: center; }
 
-#credits { background: #000; z-index: 44; overflow: hidden; }
-.credits-roll { position: absolute; left: 0; right: 0; top: 100%; text-align: center; padding: 0 20px; }
-.credits-roll.rolling { animation: roll 34s linear forwards; }
-@keyframes roll { from { transform: translateY(0); } to { transform: translateY(calc(-100% - 50vh)); } }
-.credits-roll h1 { font-family: var(--font-title); font-weight: 400; font-size: clamp(48px, 9vw, 110px); letter-spacing: 6px; margin: 0 0 40px; text-shadow: 0 0 30px rgba(209,26,26,0.5); }
-.credits-roll p { font-size: 17px; color: #bbb; margin: 10px 0; }
-.credits-roll .c-big { font-size: 24px; color: var(--ink); }
-.credits-roll .c-head { font-family: var(--font-title); letter-spacing: 4px; color: var(--red); font-size: 20px; }
-.credits-roll .menu { align-items: center; pointer-events: auto; }
+#credits { background: #000; z-index: 44; overflow-x: hidden; overflow-y: hidden; }
+.credits-roll {
+  position: relative;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 24px 20px 32px;
+  box-sizing: border-box;
+  max-width: 960px;
+  margin: 0 auto;
+  transform: translateY(90vh);
+}
+.credits-roll.rolling { animation: roll 32s linear forwards; }
+@keyframes roll { from { transform: translateY(90vh); } to { transform: translateY(0); } }
+.credits-roll h1 { font-family: var(--font-title); font-weight: 400; font-size: clamp(42px, 7.2vw, 96px); letter-spacing: 6px; line-height: 1; margin: 0 0 20px; text-shadow: 0 0 30px rgba(209,26,26,0.5); }
+.credits-roll p { font-size: clamp(13px, 1.45vw, 16px); color: #bbb; margin: 5px 0; line-height: 1.35; }
+.credits-roll .c-big { font-size: clamp(18px, 2vw, 23px); color: var(--ink); }
+.credits-roll .c-head { font-family: var(--font-title); letter-spacing: 4px; color: var(--red); font-size: clamp(17px, 1.8vw, 20px); margin-bottom: 6px; }
+.credits-roll br { line-height: 1; }
+.credits-roll .menu { align-items: center; pointer-events: auto; margin-top: 8px; gap: 6px; }
+.credits-roll .menu button { font-size: clamp(20px, 2.4vw, 28px); padding: 4px 10px; }
+@media (max-height: 680px) {
+  #credits { overflow-y: auto; }
+  .credits-roll { justify-content: flex-start; padding-top: 20px; }
+}
 
 #fps { position: fixed; top: 4px; left: 50%; transform: translateX(-50%); font-size: 11px; color: #8f8; z-index: 60; display: none; text-shadow: 0 0 3px #000; }
 

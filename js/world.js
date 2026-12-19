@@ -4740,6 +4740,395 @@
               glow: dishGlow,
             };
           }
+
+          // 3c. Sheriff's Station 2F Basement Key + Random Locked Secret Basement Lab + Signal Stabilizer (True Ending)
+          {
+            // (A) Basement Key placed on the Sheriff's Station 2nd floor front Dispatch Desk
+            const sheriffEnt = W.enterables.find(e => e.sheriff && e.F);
+            if (sheriffEnt && sheriffEnt.F) {
+              const sF = sheriffEnt.F;
+              const sHd = sheriffEnt.hd || 7.5;
+              const sT = sheriffEnt.t || 0.35;
+              // Front Dispatch desk is placed at (-2.6, sHd - sT, dir=0,-1, len=1.8, fy=3.68); desktop top = 3.68 + 0.78 = 4.46
+              const kp = sF.point(-2.05, sHd - sT - 0.42);
+              const ky = 4.46;
+              const keyRoot = new THREE.Group();
+              keyRoot.userData.keepDynamic = true;
+              keyRoot.userData.noBatch = true;
+              const brassMat = mat({ color: 0xe6b84c, roughness: 0.28, metalness: 0.85, emissive: 0x3b2a08 });
+              const tagMat = mat({ color: 0xb82424, roughness: 0.65, metalness: 0.08 });
+              const ringMat = mat({ color: 0xb5bcc4, roughness: 0.32, metalness: 0.82 });
+              // Keyring
+              const kRing = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.009, 6, 14), ringMat);
+              kRing.rotation.x = Math.PI / 2;
+              kRing.position.set(-0.08, 0.015, 0);
+              keyRoot.add(kRing);
+              // Brass bow (handle)
+              const kBow = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.016, 8, 16), brassMat);
+              kBow.rotation.x = Math.PI / 2;
+              kBow.position.set(0.02, 0.018, 0);
+              keyRoot.add(kBow);
+              // Brass shaft + teeth
+              const kShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.24, 8), brassMat);
+              kShaft.rotation.z = Math.PI / 2;
+              kShaft.position.set(0.18, 0.018, 0);
+              keyRoot.add(kShaft);
+              const kTooth1 = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.018, 0.068), brassMat);
+              kTooth1.position.set(0.24, 0.018, 0.032);
+              const kTooth2 = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.018, 0.052), brassMat);
+              kTooth2.position.set(0.285, 0.018, 0.025);
+              keyRoot.add(kTooth1, kTooth2);
+              // Small red B1 evidence tag
+              const tagC = document.createElement('canvas'); tagC.width = 128; tagC.height = 64;
+              const tg = tagC.getContext('2d');
+              tg.fillStyle = '#a81e1e'; tg.fillRect(0, 0, 128, 64);
+              tg.strokeStyle = '#f2d98d'; tg.lineWidth = 4; tg.strokeRect(4, 4, 120, 56);
+              tg.fillStyle = '#fff5dc'; tg.font = 'bold 34px monospace'; tg.textAlign = 'center'; tg.textBaseline = 'middle';
+              tg.fillText('B1 KEY', 64, 34);
+              const kTag = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.014, 0.075), [tagMat, tagMat, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(tagC) }), tagMat, tagMat, tagMat]);
+              kTag.position.set(-0.14, 0.016, 0.075);
+              kTag.rotation.y = 0.48;
+              keyRoot.add(kTag);
+              // Subtle golden glint sprite so players spot it clearly on 2F
+              const keyGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: glowTex('rgba(255, 212, 92, 0.72)'),
+                depthWrite: false,
+                transparent: true,
+              }));
+              keyGlow.scale.set(0.95, 0.95, 1);
+              keyGlow.position.set(0.06, 0.24, 0);
+              keyRoot.add(keyGlow);
+
+              keyRoot.scale.setScalar(1.35);
+              keyRoot.position.set(kp.x, ky + 0.005, kp.z);
+              keyRoot.rotation.y = sF.yawFront() + 0.35;
+              W.root.add(keyRoot);
+              W.basementKey = {
+                pos: new THREE.Vector3(kp.x, ky, kp.z),
+                baseY: ky,
+                taken: false,
+                mesh: keyRoot,
+                glow: keyGlow,
+                building: sheriffEnt.building,
+              };
+            }
+
+            // (B) Secret Basement Door hidden inside one random non-sheriff accessible building
+            const bmtEnts = W.enterables.filter(e => !e.sheriff && e.building && !e.building.smashed && e.F);
+            if (bmtEnts.length) {
+              const bEnt = bmtEnts[(rand() * bmtEnts.length) | 0];
+              const bF = bEnt.F;
+              const bHl = bEnt.hl || 7.5;
+              const bHd = bEnt.hd || 7.0;
+              const bT = bEnt.t || 0.35;
+              // Pick a clear interior wall spot avoiding lockers/desks/doorways
+              const candidates = [
+                { a: -2.6, b: -bHd + bT + 0.06, da: 0, db: 1 },
+                { a: 2.6, b: -bHd + bT + 0.06, da: 0, db: 1 },
+                { a: 0.0, b: -bHd + bT + 0.06, da: 0, db: 1 },
+                { a: -bHl + bT + 0.06, b: 1.8, da: 1, db: 0 },
+                { a: -bHl + bT + 0.06, b: -1.8, da: 1, db: 0 },
+                { a: bHl - bT - 0.06, b: 1.8, da: -1, db: 0 },
+                { a: -bHl + bT + 0.06, b: 3.4, da: 1, db: 0 },
+                { a: bHl - bT - 0.06, b: 3.4, da: -1, db: 0 },
+              ];
+              let pickSpot = candidates[0], bestHits = 999;
+              for (let ci = 0; ci < candidates.length; ci++) {
+                const cand = candidates[ci];
+                const cp = bF.point(cand.a + cand.da * 0.75, cand.b + cand.db * 0.75);
+                let hits = 0;
+                for (let k = 0; k < W.colliders.length; k++) {
+                  const c = W.colliders[k];
+                  if (c.disabled || c.minY >= 2.2 || c.maxY <= 0.25) continue;
+                  if (cp.x + 0.65 > c.minX && cp.x - 0.65 < c.maxX && cp.z + 0.65 > c.minZ && cp.z - 0.65 < c.maxZ) hits++;
+                }
+                if (hits < bestHits) { bestHits = hits; pickSpot = cand; if (hits === 0) break; }
+              }
+              const dp = bF.point(pickSpot.a, pickSpot.b);
+              const standP = bF.point(pickSpot.a + pickSpot.da * 1.45, pickSpot.b + pickSpot.db * 1.45);
+              const dN = bF.point(pickSpot.a + pickSpot.da, pickSpot.b + pickSpot.db);
+              const doorYaw = Math.atan2(dN.x - dp.x, dN.z - dp.z);
+
+              const makeDoorSign = (txt, sub, accent) => {
+                const sc = document.createElement('canvas'); sc.width = 512; sc.height = 128;
+                const sg = sc.getContext('2d');
+                sg.fillStyle = '#181c20'; sg.fillRect(0, 0, 512, 128);
+                sg.strokeStyle = accent; sg.lineWidth = 8; sg.strokeRect(6, 6, 500, 116);
+                sg.fillStyle = accent; sg.font = 'bold 46px monospace'; sg.textAlign = 'center';
+                sg.fillText(txt, 256, 60);
+                sg.fillStyle = '#d4d8dc'; sg.font = 'bold 26px monospace';
+                sg.fillText(sub, 256, 102);
+                const t = new THREE.CanvasTexture(sc);
+                return t;
+              };
+
+              const buildBulkhead = (label, sub, accentHex, addPadlock) => {
+                const dg = new THREE.Group();
+                dg.userData.keepDynamic = true;
+                dg.userData.noBatch = true;
+                const frameMat = mat({ color: 0x2a3038, roughness: 0.55, metalness: 0.68 });
+                const leafMat = mat({ color: 0x3b424c, roughness: 0.48, metalness: 0.62 });
+                const stripMat = mat({ color: 0xd4a428, roughness: 0.72, metalness: 0.15 });
+                const recessMat = new THREE.MeshBasicMaterial({ color: 0x050c12 });
+                // Outer steel frame
+                const fL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.38, 0.22), frameMat); fL.position.set(-0.82, 1.19, 0.08);
+                const fR = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.38, 0.22), frameMat); fR.position.set(0.82, 1.19, 0.08);
+                const fT = new THREE.Mesh(new THREE.BoxGeometry(1.80, 0.20, 0.24), frameMat); fT.position.set(0, 2.34, 0.08);
+                const thresh = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.06, 0.34), stripMat); thresh.position.set(0, 0.03, 0.14);
+                dg.add(fL, fR, fT, thresh);
+                // Dark descending stairwell interior seen when door swings open
+                const recess = new THREE.Mesh(new THREE.PlaneGeometry(1.50, 2.24), recessMat);
+                recess.position.set(0, 1.14, 0.01);
+                dg.add(recess);
+                for (let st = 0; st < 4; st++) {
+                  const step = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.05, 0.10), frameMat);
+                  step.position.set(0, 0.90 - st * 0.26, 0.04 + st * 0.01);
+                  dg.add(step);
+                }
+                const portalGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+                  map: glowTex('rgba(76, 224, 255, 0.55)'),
+                  depthWrite: false,
+                  transparent: true,
+                }));
+                portalGlow.scale.set(1.6, 2.1, 1);
+                portalGlow.position.set(0, 1.05, 0.06);
+                portalGlow.visible = !addPadlock;
+                dg.add(portalGlow);
+                // Sign plate above door
+                const signTex = makeDoorSign(label, sub, addPadlock ? '#e0a42b' : '#40e0ff');
+                const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.68, 0.42), new THREE.MeshBasicMaterial({ map: signTex }));
+                sign.position.set(0, 2.66, 0.12);
+                dg.add(sign);
+                // Hinged steel door leaf
+                const pivot = new THREE.Group();
+                pivot.position.set(-0.74, 0, 0.12);
+                const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.22, 0.08), leafMat);
+                leaf.position.set(0.74, 1.14, 0);
+                pivot.add(leaf);
+                // Steel reinforcement ribs & handle wheel
+                [0.42, 1.14, 1.86].forEach(ry => {
+                  const rib = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.09, 0.04), frameMat);
+                  rib.position.set(0.74, ry, 0.05);
+                  pivot.add(rib);
+                });
+                const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.022, 6, 14), stripMat);
+                wheel.position.set(1.22, 1.14, 0.09);
+                pivot.add(wheel);
+                // Padlock (upstairs only, hidden on unlock)
+                let padlock = null;
+                if (addPadlock) {
+                  padlock = new THREE.Group();
+                  const pBody = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.18, 0.07), mat({ color: 0xd9a832, roughness: 0.3, metalness: 0.85 }));
+                  const pShackle = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.015, 6, 10, Math.PI), mat({ color: 0xc2c8cf, roughness: 0.3, metalness: 0.88 }));
+                  pShackle.position.y = 0.09;
+                  padlock.add(pBody, pShackle);
+                  padlock.position.set(1.22, 0.90, 0.12);
+                  pivot.add(padlock);
+                }
+                dg.add(pivot);
+                // LED status lamp
+                const ledMat = new THREE.MeshBasicMaterial({ color: addPadlock ? 0xff3224 : 0x2cffc8 });
+                const led = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 0.08), ledMat);
+                led.position.set(0.88, 1.48, 0.19);
+                dg.add(led);
+                return { group: dg, pivot, padlock, ledMat, portalGlow, accentHex };
+              };
+
+              const upDoor = buildBulkhead('SUB-LEVEL B1', 'RESTRICTED ACCESS', '#e0a42b', true);
+              upDoor.group.position.set(dp.x, 0.14, dp.z);
+              upDoor.group.rotation.y = doorYaw;
+              W.root.add(upDoor.group);
+
+              // (C) Subterranean Secret Signal Lab Bunker at y = -18.0 (completely isolated below ground)
+              const bx = Math.round(bEnt.cx);
+              const by = -18.0;
+              const bz = Math.round(bEnt.cz);
+              const bw = 10.4, bd = 8.4, bh = 3.8;
+              const bunker = new THREE.Group();
+              bunker.userData.keepDynamic = true;
+              bunker.userData.noBatch = true;
+              const concFloorMat = mat({ color: 0x3a3e44, roughness: 0.88, metalness: 0.08 });
+              const concWallMat = mat({ color: 0x454b52, roughness: 0.92, metalness: 0.05 });
+              const ceilMat = mat({ color: 0x2c3036, roughness: 0.92, metalness: 0.1 });
+              const steelMat = mat({ color: 0x323942, roughness: 0.45, metalness: 0.72 });
+              const trimCyanMat = new THREE.MeshBasicMaterial({ color: 0x4ae8ff });
+              const warmLampMat = new THREE.MeshBasicMaterial({ color: 0xffe4ad });
+
+              // Floor, Ceiling, 4 Walls
+              const flr = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.25, bd), concFloorMat);
+              flr.position.set(bx, by - 0.125, bz);
+              const clg = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.4, 0.3, bd + 0.4), ceilMat);
+              clg.position.set(bx, by + bh + 0.15, bz);
+              const wN = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.4, bh, 0.3), concWallMat); wN.position.set(bx, by + bh * 0.5, bz - bd * 0.5 - 0.15);
+              const wS = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.4, bh, 0.3), concWallMat); wS.position.set(bx, by + bh * 0.5, bz + bd * 0.5 + 0.15);
+              const wW = new THREE.Mesh(new THREE.BoxGeometry(0.3, bh, bd + 0.4), concWallMat); wW.position.set(bx - bw * 0.5 - 0.15, by + bh * 0.5, bz);
+              const wE = new THREE.Mesh(new THREE.BoxGeometry(0.3, bh, bd + 0.4), concWallMat); wE.position.set(bx + bw * 0.5 + 0.15, by + bh * 0.5, bz);
+              bunker.add(flr, clg, wN, wS, wW, wE);
+
+              // Overhead steel beams + emissive caged work lamps (visible without GPU PointLights!)
+              [-2.8, 0, 2.8].forEach(ox => {
+                const beam = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, bd), steelMat);
+                beam.position.set(bx + ox, by + bh - 0.14, bz);
+                bunker.add(beam);
+              });
+              [[-2.4, -1.6], [2.4, -1.6], [0, 1.4]].forEach(([lx, lz]) => {
+                const fix = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 0.28), warmLampMat);
+                fix.position.set(bx + lx, by + bh - 0.06, bz + lz);
+                bunker.add(fix);
+                const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+                  map: glowTex('rgba(255, 224, 152, 0.45)'),
+                  depthWrite: false, transparent: true,
+                }));
+                halo.scale.set(2.4, 1.5, 1);
+                halo.position.set(bx + lx, by + bh - 0.35, bz + lz);
+                bunker.add(halo);
+              });
+
+              // Return-upstairs steel door on South wall (+Z)
+              const exitDoor = buildBulkhead('SURFACE EXIT', 'RETURN UPSTAIRS', '#40e0ff', false);
+              exitDoor.group.position.set(bx, by, bz + bd * 0.5 - 0.05);
+              exitDoor.group.rotation.y = Math.PI;
+              bunker.add(exitDoor.group);
+
+              // Radio Calibration Rack & Oscilloscope on North wall (-Z)
+              const rack = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.45, 0.72), steelMat);
+              rack.position.set(bx - 1.8, by + 1.225, bz - bd * 0.5 + 0.52);
+              bunker.add(rack);
+              const oscCanvas = document.createElement('canvas'); oscCanvas.width = 256; oscCanvas.height = 128;
+              const og = oscCanvas.getContext('2d');
+              og.fillStyle = '#071a20'; og.fillRect(0, 0, 256, 128);
+              og.strokeStyle = '#18444e'; og.lineWidth = 1;
+              for (let x = 0; x < 256; x += 32) { og.beginPath(); og.moveTo(x, 0); og.lineTo(x, 128); og.stroke(); }
+              for (let y = 0; y < 128; y += 32) { og.beginPath(); og.moveTo(0, y); og.lineTo(256, y); og.stroke(); }
+              og.strokeStyle = '#48f5d8'; og.lineWidth = 4; og.beginPath();
+              for (let x = 0; x <= 256; x += 4) {
+                const y = 64 + Math.sin(x * 0.09) * 32 * Math.cos(x * 0.015);
+                if (x === 0) og.moveTo(x, y); else og.lineTo(x, y);
+              }
+              og.stroke();
+              og.fillStyle = '#ffd670'; og.font = 'bold 16px monospace'; og.fillText('HARMONIC LOCK: READY', 14, 22);
+              const oscScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.58), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(oscCanvas) }));
+              oscScreen.position.set(bx - 1.8, by + 1.72, bz - bd * 0.5 + 0.89);
+              bunker.add(oscScreen);
+              // Side steel shelves & workbench
+              const bench = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.92, 0.88), mat({ color: 0x5c422a, roughness: 0.88 }));
+              bench.position.set(bx + 2.2, by + 0.46, bz - bd * 0.5 + 0.65);
+              bunker.add(bench);
+              const shelfW = new THREE.Mesh(new THREE.BoxGeometry(0.75, 2.2, 2.8), steelMat);
+              shelfW.position.set(bx - bw * 0.5 + 0.55, by + 1.1, bz - 0.5);
+              const crateE = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.75, 0.95), mat({ color: 0x4b5c3b, roughness: 0.9 }));
+              crateE.position.set(bx + bw * 0.5 - 0.9, by + 0.375, bz + 0.4);
+              const crateE2 = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.62, 0.75), mat({ color: 0x61503a, roughness: 0.92 }));
+              crateE2.position.set(bx + bw * 0.5 - 0.95, by + 1.06, bz + 0.45);
+              bunker.add(shelfW, crateE, crateE2);
+              // Floor power conduit strips linking rack to central pedestal
+              const cond = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 3.6), trimCyanMat);
+              cond.position.set(bx, by + 0.025, bz - 1.9);
+              bunker.add(cond);
+              // Heavy central pedestal
+              const pedBase = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.94, 0.24, 8), steelMat);
+              pedBase.position.set(bx, by + 0.12, bz - 0.35);
+              const pedCol = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.88, 8), steelMat);
+              pedCol.position.set(bx, by + 0.58, bz - 0.35);
+              const pedTop = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.50, 0.10, 8), mat({ color: 0x20262c, roughness: 0.35, metalness: 0.78 }));
+              pedTop.position.set(bx, by + 1.06, bz - 0.35);
+              bunker.add(pedBase, pedCol, pedTop);
+
+              // Multi-part Signal Stabilizer pickup on the pedestal
+              const stabGroup = new THREE.Group();
+              stabGroup.userData.keepDynamic = true;
+              stabGroup.userData.noBatch = true;
+              const tiMat = mat({ color: 0xc2ccd4, roughness: 0.28, metalness: 0.84 });
+              const copperMat = mat({ color: 0xd48c3e, roughness: 0.32, metalness: 0.82 });
+              const glassMat = new THREE.MeshBasicMaterial({ color: 0x8ef2ff, transparent: true, opacity: 0.34, depthWrite: false });
+              const coreMat = new THREE.MeshBasicMaterial({ color: 0x9cfcff });
+              const sBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.12, 12), tiMat); sBase.position.y = 0.06;
+              const sCap = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.12, 12), tiMat); sCap.position.y = 0.78;
+              const sCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 1), coreMat); sCore.position.y = 0.42;
+              const sGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.62, 14), glassMat); sGlass.position.y = 0.42;
+              const sHandle = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.025, 6, 14, Math.PI), tiMat); sHandle.position.y = 0.84;
+              stabGroup.add(sBase, sCap, sCore, sGlass, sHandle);
+              for (let fi = 0; fi < 3; fi++) {
+                const ang = (fi * Math.PI * 2) / 3;
+                const coil = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.62, 0.09), copperMat);
+                coil.position.set(Math.cos(ang) * 0.255, 0.42, Math.sin(ang) * 0.255);
+                coil.rotation.y = -ang;
+                stabGroup.add(coil);
+              }
+              const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.018, 6, 20), copperMat);
+              ringA.position.y = 0.42;
+              const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.014, 6, 22), trimCyanMat);
+              ringB.position.y = 0.42;
+              stabGroup.add(ringA, ringB);
+              const stabGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: glowTex('rgba(88, 240, 255, 0.78)'),
+                depthWrite: false, transparent: true,
+              }));
+              stabGlow.scale.set(1.8, 1.8, 1);
+              stabGlow.position.y = 0.46;
+              stabGroup.add(stabGlow);
+              stabGroup.position.set(bx, by + 1.12, bz - 0.35);
+              bunker.add(stabGroup);
+
+              W.root.add(bunker);
+
+              // Register underground walk surface & perimeter/prop colliders
+              W.walkSurfaces.push({ type: 'flat', minX: bx - bw * 0.5, maxX: bx + bw * 0.5, minZ: bz - bd * 0.5, maxZ: bz + bd * 0.5, y: by });
+              W.colliders.push(
+                { minX: bx - bw * 0.5 - 0.4, maxX: bx + bw * 0.5 + 0.4, minZ: bz - bd * 0.5 - 0.4, maxZ: bz - bd * 0.5 + 0.15, minY: by - 0.2, maxY: by + bh },
+                { minX: bx - bw * 0.5 - 0.4, maxX: bx + bw * 0.5 + 0.4, minZ: bz + bd * 0.5 - 0.15, maxZ: bz + bd * 0.5 + 0.4, minY: by - 0.2, maxY: by + bh },
+                { minX: bx - bw * 0.5 - 0.4, maxX: bx - bw * 0.5 + 0.15, minZ: bz - bd * 0.5, maxZ: bz + bd * 0.5, minY: by - 0.2, maxY: by + bh },
+                { minX: bx + bw * 0.5 - 0.15, maxX: bx + bw * 0.5 + 0.4, minZ: bz - bd * 0.5, maxZ: bz + bd * 0.5, minY: by - 0.2, maxY: by + bh },
+                { minX: bx - 0.85, maxX: bx + 0.85, minZ: bz - 1.2, maxZ: bz + 0.5, minY: by - 0.1, maxY: by + 2.2 },
+                { minX: bx - 3.2, maxX: bx - 0.4, minZ: bz - bd * 0.5, maxZ: bz - bd * 0.5 + 0.95, minY: by - 0.1, maxY: by + 2.5 },
+                { minX: bx + 0.7, maxX: bx + 3.7, minZ: bz - bd * 0.5, maxZ: bz - bd * 0.5 + 1.15, minY: by - 0.1, maxY: by + 1.2 },
+                { minX: bx - bw * 0.5, maxX: bx - bw * 0.5 + 1.0, minZ: bz - 2.0, maxZ: bz + 1.0, minY: by - 0.1, maxY: by + 2.2 }
+              );
+
+              W.signalStabilizer = {
+                pos: new THREE.Vector3(bx, by + 1.12, bz - 0.35),
+                baseY: by,
+                taken: false,
+                mesh: stabGroup,
+                core: sCore,
+                ringA,
+                ringB,
+                glow: stabGlow,
+              };
+
+              W.secretBasement = {
+                ent: bEnt,
+                building: bEnt.building,
+                buildingLabel: bEnt.poiShort || bEnt.poiLabel || 'BUILDING',
+                bunkerGroup: bunker,
+                doorPos: new THREE.Vector3(dp.x, 0.14, dp.z),
+                doorStandPos: new THREE.Vector3(standP.x, 0.14, standP.z),
+                doorYaw,
+                doorPivot: upDoor.pivot,
+                padlock: upDoor.padlock,
+                ledMat: upDoor.ledMat,
+                portalGlow: upDoor.portalGlow,
+                locked: true,
+                openT: 0,
+                floorY: by,
+                minX: bx - bw * 0.5, maxX: bx + bw * 0.5,
+                minZ: bz - bd * 0.5, maxZ: bz + bd * 0.5,
+                entryPos: new THREE.Vector3(bx, by, bz + bd * 0.5 - 1.35),
+                entryYaw: 0,
+                exitDoorPos: new THREE.Vector3(bx, by, bz + bd * 0.5 - 0.05),
+                setUnlocked(unlocked) {
+                  this.locked = !unlocked;
+                  if (this.padlock) this.padlock.visible = !unlocked;
+                  if (this.ledMat) this.ledMat.color.setHex(unlocked ? 0x2cffc8 : 0xff3224);
+                  if (this.portalGlow) this.portalGlow.visible = !!unlocked;
+                  if (!unlocked) {
+                    this.openT = 0;
+                    if (this.doorPivot) this.doorPivot.rotation.y = 0;
+                  }
+                },
+              };
+            }
+          }
         }
 
         // 4. White-Highlighted Evacuation Car at South Highway Gate (hidden until upload finishes)
@@ -5109,6 +5498,7 @@
       const inExt = (p.x > 130 && p.x < 146 && p.z > 23 && p.z < 31) || inTower;
       if ((Math.abs(p.x) > HALF + 2 || Math.abs(p.z) > HALF + 2) && !inExt) return false;
       const py = p.y || 0;
+      if (py < -6 && W.secretBasement) return true;
       for (let i = 0; i < W.interiors.length; i++) {
         const r = W.interiors[i];
         if (!r.disabled && p.x > r.minX && p.x < r.maxX && p.z > r.minZ && p.z < r.maxZ && (r.roofY === undefined || py < r.roofY - 0.15)) {
@@ -5118,6 +5508,7 @@
       return false;
     };
     W.floorHeightAt = function (x, z, curY) {
+      if ((curY || 0) < -6 && W.secretBasement) return W.secretBasement.floorY;
       const ct = W.cellTower && W.cellTower.pos;
       const inTower = !!(ct && x >= ct.x - 6 && x <= ct.x + 6 && z >= ct.z - 6 && z <= ct.z + 6);
       const inExt = (x > 130 && x < 146 && z > 23 && z < 31) || inTower;
@@ -5254,7 +5645,8 @@
         if (b.smashed) continue;
         const guardMap = !!(b.hasMap && W.wallMap && !W.wallMap.taken);
         const guardDish = !!(W.satelliteDish && !W.satelliteDish.taken && b === W.satelliteDish.building);
-        if (!forceAll && (b.hasEvidence || guardMap || guardDish || b.outskirt)) continue;
+        const guardBasement = !!(W.secretBasement && b === W.secretBasement.building);
+        if (!forceAll && (b.hasEvidence || guardMap || guardDish || guardBasement || b.outskirt)) continue;
         if (x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad) return b;
       }
       return null;
@@ -5335,7 +5727,8 @@
       const skipSync = !!(opts && opts.skipSync);
       const guardMap = !!(b && b.hasMap && W.wallMap && !W.wallMap.taken);
       const guardDish = !!(b && W.satelliteDish && !W.satelliteDish.taken && b === W.satelliteDish.building);
-      if (!b || b.smashed || (!forceAll && (b.hasEvidence || guardMap || guardDish))) return false;
+      const guardBasement = !!(b && W.secretBasement && b === W.secretBasement.building);
+      if (!b || b.smashed || (!forceAll && (b.hasEvidence || guardMap || guardDish || guardBasement))) return false;
       b.smashed = true;
       W._gridVersion++;
       b.group.visible = false;
@@ -6420,6 +6813,28 @@
         if (pulse) {
           const s = 0.78 + 0.24 * Math.sin(time * 3.0);
           sd.glow.scale.set(2.0 * s, 2.0 * s, 1);
+        }
+      }
+      if (W.basementKey && !W.basementKey.taken && W.basementKey.glow) {
+        const ks = 0.8 + 0.22 * Math.sin(time * 3.6);
+        W.basementKey.glow.scale.set(0.95 * ks, 0.95 * ks, 1);
+      }
+      if (W.secretBasement) {
+        const sb = W.secretBasement;
+        const targetOpen = sb.locked ? 0 : 1;
+        if (Math.abs(sb.openT - targetOpen) > 0.002) {
+          sb.openT += (targetOpen - sb.openT) * Math.min(1, dt * 4.5);
+          if (sb.doorPivot) sb.doorPivot.rotation.y = -sb.openT * 1.48;
+        }
+      }
+      if (W.signalStabilizer && !W.signalStabilizer.taken) {
+        const st = W.signalStabilizer;
+        if (st.ringA) { st.ringA.rotation.x = time * 1.3; st.ringA.rotation.y = time * 0.8; }
+        if (st.ringB) { st.ringB.rotation.z = -time * 1.05; st.ringB.rotation.x = Math.PI * 0.25 + time * 0.55; }
+        if (st.core) st.core.rotation.y = time * 1.8;
+        if (st.glow) {
+          const gs = 0.82 + 0.20 * Math.sin(time * 3.2);
+          st.glow.scale.set(1.8 * gs, 1.8 * gs, 1);
         }
       }
       const evacActive = !!(W.evacCar && W.evacCar.active);

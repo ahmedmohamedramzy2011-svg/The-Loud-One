@@ -2467,6 +2467,60 @@
         piano(tr.gain, ch[arp[k]] + 12, t, 1.8, 0.08);
       },
     },
+    happy: { // Bright triumphant sunrise music for True Ending — Signal Stabilized
+      stepDur: 60 / 104 / 2, // upbeat eighth notes at 104 bpm
+      start() {},
+      step(tr, s, t) {
+        // 8-bar joyful progression: F -> G -> Em -> Am -> Dm -> G -> C -> C (warm major lift!)
+        const chords = [
+          [65, 69, 72], // Fmaj
+          [67, 71, 74], // Gmaj
+          [64, 67, 71], // Em
+          [69, 72, 76], // Am
+          [62, 65, 69], // Dm
+          [67, 71, 74], // Gmaj
+          [60, 64, 67], // Cmaj
+          [60, 64, 67, 72], // Cmaj add octave
+        ];
+        const melody = [
+          [77, null, 76, 72, 74, null, 72, null],
+          [74, null, 76, 79, 74, null, 71, null],
+          [76, null, 74, 72, 71, null, 74, null],
+          [76, null, 79, 81, 79, null, 76, null],
+          [77, null, 74, 72, 74, null, 77, null],
+          [79, null, 77, 74, 76, null, 79, null],
+          [84, null, 79, 76, 79, null, 81, null],
+          [84, null, null, 79, 76, null, 72, null],
+        ];
+        const bar = Math.floor(s / 8) % 8, k = s % 8;
+        const ch = chords[bar];
+        const mel = melody[bar][k];
+        // Bright soaring string/synth pad
+        if (k === 0) pad(tr.gain, ch.map(m => m - 12), t, tr.def.stepDur * 8.4, 0.055, 2600);
+        // Warm uplifting root bass pulse
+        if (k === 0 || k === 4) {
+          piano(tr.gain, ch[0] - 24, t, 1.4, k === 0 ? 0.22 : 0.14);
+        }
+        // Sparkling piano arpeggio
+        const arp = [0, 1, 2, 1, 2, 0, 1, 2];
+        const an = ch[arp[k] % ch.length];
+        piano(tr.gain, an, t, 0.95, k % 2 === 0 ? 0.095 : 0.065);
+        // Joyful bell/chime melody on top
+        if (mel !== null) {
+          piano(tr.gain, mel, t, 1.5, 0.14);
+          const bo = ctx.createOscillator();
+          bo.type = 'sine';
+          bo.frequency.value = mtof(mel + 12);
+          const bg = ctx.createGain();
+          env(bg, t, 0.006, 0.032, 0.85, 0.0001);
+          bo.connect(bg); bg.connect(tr.gain);
+          bo.start(t); bo.stop(t + 0.9);
+        }
+        // Gentle cheerful rhythm
+        if (k === 0 || k === 4) drum(tr.gain, t, 115, 48, 0.18, 0.18);
+        if (k % 2 === 1) hat(tr.gain, t, 0.024);
+      },
+    },
     tension: { // used in the opening drive
       stepDur: 60 / 60 / 2,
       start(tr) { tr.drone = droneStart(tr.gain, [28, 35], 0.07, 240); },
@@ -3803,5 +3857,69 @@
     env(bg, t, 0.03, 0.52, 2.2, 0.0001);
     sub.connect(bg); bg.connect(sfxBus);
     sub.start(t); sub.stop(t + 2.3);
+  };
+
+  A.playStabilizerPulse = function () {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime;
+    // Lush harmonic chord wave (C5-E5-G5-B5-C6) + clean resonant sub bloom
+    [523.25, 659.25, 783.99, 987.77, 1046.5].forEach((freq, i) => {
+      const o = ctx.createOscillator();
+      o.type = i % 2 === 0 ? 'triangle' : 'sine';
+      o.frequency.setValueAtTime(freq * 0.5, t);
+      o.frequency.exponentialRampToValueAtTime(freq, t + 0.35 + i * 0.05);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3400;
+      const g = ctx.createGain();
+      env(g, t, 0.04, 0.14, 2.4, 0.0001);
+      o.connect(lp); lp.connect(g); g.connect(sfxBus);
+      o.start(t); o.stop(t + 2.6);
+    });
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(110, t);
+    sub.frequency.exponentialRampToValueAtTime(42, t + 1.8);
+    const bg = ctx.createGain();
+    env(bg, t, 0.02, 0.42, 1.8, 0.0001);
+    sub.connect(bg); bg.connect(sfxBus);
+    sub.start(t); sub.stop(t + 1.9);
+  };
+
+  A.playStabilizerBeam = function (pitch) {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime;
+    const p = pitch || 1;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(1250 * p, t);
+    o.frequency.exponentialRampToValueAtTime(220 * p, t + 0.48);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.setValueAtTime(1400 * p, t); bp.Q.value = 2.6;
+    const g = ctx.createGain();
+    env(g, t, 0.008, 0.24, 0.52, 0.0001);
+    o.connect(bp); bp.connect(g); g.connect(sfxBus);
+    o.start(t); o.stop(t + 0.55);
+    const ch = ctx.createOscillator();
+    ch.type = 'sine';
+    ch.frequency.setValueAtTime(784 * p, t);
+    const cg = ctx.createGain();
+    env(cg, t, 0.01, 0.14, 0.45, 0.0001);
+    ch.connect(cg); cg.connect(sfxBus);
+    ch.start(t); ch.stop(t + 0.48);
+  };
+
+  A.playDoorUnlock = function () {
+    if (!ctx || A.still) return;
+    const t = ctx.currentTime;
+    [340, 210, 520].forEach((f, idx) => {
+      const o = ctx.createOscillator();
+      o.type = idx === 2 ? 'triangle' : 'square';
+      o.frequency.setValueAtTime(f, t + idx * 0.085);
+      o.frequency.exponentialRampToValueAtTime(f * 0.6, t + idx * 0.085 + 0.07);
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800;
+      const g = ctx.createGain();
+      env(g, t + idx * 0.085, 0.003, idx === 2 ? 0.2 : 0.16, 0.09, 0.0001);
+      o.connect(lp); lp.connect(g); g.connect(sfxBus);
+      o.start(t + idx * 0.085); o.stop(t + idx * 0.085 + 0.11);
+    });
   };
 })();

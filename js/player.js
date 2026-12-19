@@ -233,6 +233,9 @@
     this.adminFrozen = false;
     this.fuelCans = 0;
     this.hasDish = false;
+    this.hasBasementKey = false;
+    this.hasStabilizer = false;
+    this.inBasement = false;
     this.onLadder = null;
     this.ladderCooldown = 0;
     this.ladderStepDist = 0;
@@ -867,8 +870,8 @@
         const up = (k.Space ? 1 : 0) - (wantCrouch ? 1 : 0);
         this.vel.set(mx * flySpeed * (moving ? 1 : 0), up * flySpeed * 0.75, mz * flySpeed * (moving ? 1 : 0));
         this.pos.addScaledVector(this.vel, dt);
-        if (this.pos.y < 0.1) this.pos.y = 0.1;
-        this.onGround = this.pos.y <= 0.11;
+        if (!this.inBasement && this.pos.y < 0.1) this.pos.y = 0.1;
+        this.onGround = (!this.inBasement && this.pos.y <= 0.11);
         this.fallPeakY = this.pos.y;
         this.fallAir = 0;
         this.fallImpact = 0;
@@ -1205,6 +1208,9 @@
           const pickZipFirst = !!(zip && (!tc || Math.hypot(zip.mountPos.x - this.pos.x, zip.mountPos.z - this.pos.z) < Math.hypot(tc.consolePos.x - this.pos.x, tc.consolePos.z - this.pos.z)));
           const gen = this.nearestGenerator();
           const sd = this.nearestSatelliteDish();
+          const bKey = this.nearestBasementKey();
+          const bDoor = this.nearestBasementDoor();
+          const stab = this.nearestSignalStabilizer();
           const fc = this.nearestFuelCan();
           const nvgC = this.nearestNvgCrate();
           const sr = this.nearestSheriffRadio();
@@ -1216,6 +1222,18 @@
           else if (tc) this.prompt = this.getTowerPrompt ? this.getTowerPrompt() : '<kbd>E</kbd>Cell Tower Uplink';
           else if (zip) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
           else if (gen) this.prompt = gen.active ? 'Generator Online (Powering Grid)' : (this.fuelCans > 0 ? `<kbd>E</kbd>Fuel & Start Generator (${this.fuelCans}/3 Cans)` : 'Generator Offline — Need Fuel Can');
+          else if (stab) this.prompt = '<kbd>E</kbd>Take Signal Stabilizer';
+          else if (bKey) this.prompt = '<kbd>E</kbd>Take Basement Key (B1)';
+          else if (bDoor) {
+            if (bDoor.kind === 'exit') this.prompt = '<kbd>E</kbd>Return Upstairs';
+            else if (bDoor.sb.locked) {
+              this.prompt = this.hasBasementKey
+                ? '<kbd>E</kbd>Unlock Sub-Level B1 Door'
+                : 'LOCKED — Needs Basement Key (Sheriff\'s Station 2F)';
+            } else {
+              this.prompt = '<kbd>E</kbd>Enter Secret Basement (B1)';
+            }
+          }
           else if (sd) this.prompt = '<kbd>E</kbd>Pick Up Satellite Dish';
           else if (fc) this.prompt = this.fuelCans >= 3 ? 'Fuel Capacity Full (3/3 Cans)' : '<kbd>E</kbd>Take Fuel Can';
           else if (nvgC) this.prompt = '<kbd>E</kbd>Take Night Vision Goggles';
@@ -2521,6 +2539,48 @@
     return (d < 1.55 || facing > 0.15) ? sd : null;
   };
 
+  Player.prototype.nearestBasementKey = function () {
+    const bk = this.world && this.world.basementKey;
+    if (!bk || bk.taken || this.hidden || this.onLadder || this.onZipline) return null;
+    if (Math.abs((bk.baseY || 0) - (this.pos.y + 0.78)) > 2.2) return null;
+    const dx = bk.pos.x - this.pos.x, dz = bk.pos.z - this.pos.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 2.55 * 2.55) return null;
+    const d = Math.sqrt(d2);
+    _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
+    return (d < 1.4 || facing > 0.15) ? bk : null;
+  };
+
+  Player.prototype.nearestBasementDoor = function () {
+    const sb = this.world && this.world.secretBasement;
+    if (!sb || this.hidden || this.onLadder || this.onZipline) return null;
+    if (this.inBasement || this.pos.y < -6) {
+      const dx = sb.exitDoorPos.x - this.pos.x, dz = sb.exitDoorPos.z - this.pos.z;
+      return (dx * dx + dz * dz) <= 2.6 * 2.6 ? { kind: 'exit', sb } : null;
+    }
+    if (Math.abs(this.pos.y) > 1.8) return null;
+    const dx = sb.doorPos.x - this.pos.x, dz = sb.doorPos.z - this.pos.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 2.75 * 2.75) return null;
+    const d = Math.sqrt(d2);
+    _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
+    return (d < 1.65 || facing > 0.2) ? { kind: 'enter', sb } : null;
+  };
+
+  Player.prototype.nearestSignalStabilizer = function () {
+    const st = this.world && this.world.signalStabilizer;
+    if (!st || st.taken || this.hidden || (!this.inBasement && this.pos.y > -6)) return null;
+    const dx = st.pos.x - this.pos.x, dz = st.pos.z - this.pos.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > 2.85 * 2.85) return null;
+    const d = Math.sqrt(d2);
+    _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
+    return (d < 1.65 || facing > 0.15) ? st : null;
+  };
+
   Player.prototype.nearestGenerator = function () {
     const gens = this.world && this.world.generators;
     if (!gens || this.hidden || this.onLadder) return null;
@@ -2707,6 +2767,21 @@
     const gen = this.nearestGenerator();
     if (gen) {
       this.onGeneratorRestore && this.onGeneratorRestore(gen);
+      return;
+    }
+    const stab = this.nearestSignalStabilizer();
+    if (stab) {
+      this.onStabilizerPickup && this.onStabilizerPickup(stab);
+      return;
+    }
+    const bKey = this.nearestBasementKey();
+    if (bKey) {
+      this.onBasementKeyPickup && this.onBasementKeyPickup(bKey);
+      return;
+    }
+    const bDoor = this.nearestBasementDoor();
+    if (bDoor) {
+      this.onBasementDoorUse && this.onBasementDoorUse(bDoor);
       return;
     }
     const sd = this.nearestSatelliteDish();
