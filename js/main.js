@@ -12811,6 +12811,13 @@ function boot() {
         return await LO.Net.adminRemoteShutdown(roomId, 'Match shut down by Admin');
       },
     };
+    LO.isInActiveRun = () => {
+      const inRunState = state === 'loading' || state === 'opening' || state === 'play' ||
+        state === 'paused' || state === 'dying' || state === 'dead' || state === 'spectate' ||
+        state === 'ending' || state === 'replay';
+      const inCoopGame = !!(LO.Net && LO.Net.isCoop && LO.Net.isCoop() && LO.Net.inGame);
+      return inRunState || inCoopGame;
+    };
     // expose for debugging
     LO.debug = { setTitleT(t) { titleT = t; }, get deathRoom() { return deathRoom; }, setGameTime(t) { gameTime = t; }, get cutscene() { return cutscene; }, get state() { return state; }, get world() { return world; }, get siren() { return siren; }, get player() { return player; }, get moths() { return moths; }, get sneaky() { return sneaky; }, get fastone() { return fastone; }, get hazards() { return hazards; }, get entitiesV285() { return entitiesV285; }, startGame, startEnding, beginPlay };
   }
