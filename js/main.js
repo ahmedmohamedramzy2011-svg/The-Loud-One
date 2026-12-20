@@ -6240,7 +6240,7 @@
   function makeCutCtx(onDone) {
     return {
       world, camera, siren, scene, ui, parkedCar,
-      moths, sneaky, fastone, entitiesV285,
+      moths, sneaky, fastone, entitiesV285, hazards,
       cleanup: [], onDone,
       shake(a) { shakeAmt = Math.max(shakeAmt, a); },
       applyShake(v) { if (shakeAmt > 0) { v.x += (Math.random() - 0.5) * shakeAmt; v.y += (Math.random() - 0.5) * shakeAmt; } },
@@ -6737,7 +6737,7 @@
       return;
     }
 
-    setLoadingProgress(64, isSecretEnding ? 'PRE-WARMING EXPLOSION & SHADERS...' : 'COMPILING ENDING SHADERS...');
+    setLoadingProgress(64, isTrueEnding ? 'PRE-WARMING EMP BLAST & ENTITIES...' : (isSecretEnding ? 'PRE-WARMING EXPLOSION & SHADERS...' : 'COMPILING ENDING SHADERS...'));
     await nextPaintFrame();
     if (prepToken !== _endingPrepToken || state !== 'ending') {
       try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}
@@ -6753,7 +6753,7 @@
     } catch (e) {}
 
     if (nextCutCtx.warmup) {
-      setLoadingProgress(88, isSecretEnding ? 'PRE-WARMING AFTERMATH & DAWN SKY...' : 'FINALIZING CUTSCENE...');
+      setLoadingProgress(88, (isTrueEnding || isSecretEnding) ? 'PRE-WARMING AFTERMATH & DAWN SKY...' : 'FINALIZING CUTSCENE...');
       await nextPaintFrame();
       if (prepToken !== _endingPrepToken || state !== 'ending') {
         try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}

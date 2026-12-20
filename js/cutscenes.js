@@ -1211,6 +1211,10 @@
           obj.visible = false;
         }
       }
+      if (ctx.hazards && ctx.hazards.root && ctx.hazards.root.visible) {
+        savedVis.push({ obj: ctx.hazards.root, vis: true });
+        ctx.hazards.root.visible = false;
+      }
       for (let i = 0; i < sceneHideTargets.length; i++) {
         const obj = sceneHideTargets[i];
         if (obj && obj.visible) {
@@ -1301,8 +1305,8 @@
         forceNoCull(group);
         if (siren && siren.root) forceNoCull(siren.root);
         applyTwilight();
-        cam.position.set(carStop.x, 12, carStop.z - 22);
-        cam.lookAt(lerp(0, towerPos.x, 0.3), 5, lerp(0, towerPos.z, 0.3));
+        cam.position.set(1.4, 22, -62);
+        cam.lookAt(lerp(0, towerPos.x, 0.4), 5, lerp(0, towerPos.z, 0.4));
         cam.updateMatrixWorld();
         if (rb) { rb.color.setHex(0x9cf4ff); rb.intensity = 22; rb.distance = 175; rb.position.set(towerPos.x, towerDeckY + 4, towerPos.z); }
         if (rf) { rf.color.setHex(0xbef5ff); rf.intensity = 6.0; rf.distance = 150; rf.position.copy(cam.position); rf.target.position.set(0, 5.5, 0); rf.target.updateMatrixWorld(); }
@@ -1645,54 +1649,63 @@
             rf.target.updateMatrixWorld();
           }
         } else if (t < 13.5) {
-          // 4) FIRST PERSON inside your dark blue sedan peeling out down Main Street,
-          //    then turning around to look straight back up Main Street at Siren Head rushing into (0, 0, 0) & the overcharging tower!
-          setFov(origFov + 4);
-          const turnBack = smooth(clamp01((t - 10.1) / 0.75));
-          const seatY = lerp(1.32, 1.55, turnBack);
-          camera.position.set(carStop.x, seatY, cz + lerp(-0.2, 1.8, turnBack));
-          // Look forward down road at first, then turn back toward center (0, 0, 0) & the glowing cell tower
-          const backX = lerp(siren.pos.x, towerPos.x, 0.28);
-          const backY = lerp(6.8, towerDeckY * 0.65, 0.35);
-          const backZ = lerp(siren.pos.z, towerPos.z, 0.28);
+          // 4) STAY IN HOLLOW CREEK along open Main Street: watch the player's blue sedan peel north out of town,
+          //    then whip back toward Main & 4th as Siren Head arrives and the cell tower overcharges!
+          setFov(origFov + 3);
+          const u4 = clamp01((t - 9.2) / 4.3);
+          const camX = lerp(2.2, 1.4, smooth(u4));
+          const camY = lerp(2.4, 3.8, smooth(u4));
+          const camZ = lerp(-76, -64, smooth(u4));
+          camera.position.set(camX, camY, camZ);
+
+          const turnBack = smooth(clamp01((t - 11.35) / 0.85));
+          const backX = lerp(siren.pos.x, towerPos.x, 0.40);
+          const backY = lerp(6.8, towerDeckY * 0.72, 0.48);
+          const backZ = lerp(siren.pos.z, towerPos.z, 0.40);
           look.set(
             lerp(carStop.x, backX, turnBack),
-            lerp(0.95, backY, turnBack),
-            lerp(cz - 30, backZ, turnBack)
+            lerp(1.25, backY, turnBack),
+            lerp(Math.min(cz, -110), backZ, turnBack)
           );
           if (rb) {
             rb.color.setHex(0x66e4ff);
             rb.intensity = 18 + Math.sin(t * 28) * 6;
-            rb.distance = 110;
+            rb.distance = 135;
             rb.position.set(towerPos.x, towerDeckY + 2.5, towerPos.z);
           }
           if (rf) {
             rf.color.setHex(turnBack > 0.4 ? 0xd2f4ff : 0xfff0d0);
-            rf.intensity = 7.0;
-            rf.distance = turnBack > 0.4 ? 140 : 48;
-            rf.position.set(carStop.x, 1.6, cz + (turnBack > 0.4 ? 2.4 : -2.3));
-            if (turnBack > 0.4) _rfTgt.set(siren.pos.x, 6.5, siren.pos.z);
-            else _rfTgt.set(carStop.x, 0.1, cz - 30);
+            rf.intensity = turnBack > 0.4 ? 7.5 : 6.0;
+            rf.distance = 145;
+            rf.position.set(camX, camY + 0.8, camZ);
+            if (turnBack > 0.4) _rfTgt.set(lerp(siren.pos.x, towerPos.x, 0.25), 6.2, lerp(siren.pos.z, towerPos.z, 0.25));
+            else _rfTgt.set(carStop.x, 1.0, cz);
             rf.target.position.copy(_rfTgt);
             rf.target.updateMatrixWorld();
           }
         } else {
-          // 5) FIRST PERSON looking back from your escaping car as you clear the south edge —
-          //    sees the cell tower DETONATE and blow Siren Head's sirens off at exact center (0, 0, 0)!
-          setFov(origFov + 3);
+          // 5) STAY IN HOLLOW CREEK — rise straight up above Main Street into an unobstructed skyline view
+          //    watching the cell tower launch a massive electromagnetic blast that levels the entire town!
+          setFov(origFov + 6);
           const u = clamp01((t - 13.5) / 7.5);
-          // Slight climb as the car clears the gate so you have an unobstructed view over the flat crater & fireball
-          camera.position.set(carStop.x, lerp(2.2, 16.5, ease(u)), cz + 2.2);
+          const eu = ease(u);
+          const lateral = Math.max(0, (eu - 0.30) / 0.70);
+          const sideTargetX = towerPos.x > 40 ? -18 : (towerPos.x < -40 ? 18 : -10);
+          camera.position.set(
+            lerp(1.4, sideTargetX, lateral * lateral),
+            lerp(3.8, 29.0, Math.pow(u, 0.62)),
+            lerp(-64, -74, eu)
+          );
           look.set(
-            lerp(0, towerPos.x, 0.36),
-            lerp(6.8, 3.8, u),
-            lerp(0, towerPos.z, 0.36)
+            lerp(0, towerPos.x, 0.38),
+            lerp(7.2, 4.0, u),
+            lerp(0, towerPos.z, 0.38)
           );
           if (rb && blastT >= 0) {
             const flash = Math.max(0, 1 - blastT / 3.8);
             rb.color.setHex(blastT < 0.7 ? 0x9cf4ff : 0xffa64a);
             rb.intensity = 45 * flash * (reducedFx ? 0.45 : 1.0);
-            rb.distance = 175;
+            rb.distance = 190;
             rb.position.set(towerPos.x, towerDeckY + 4, towerPos.z);
           }
           if (rf) {
@@ -1932,10 +1945,14 @@
       if (W.moon) W.moon.visible = origMoonVis;
       if (W.moonHalo) W.moonHalo.visible = origHaloVis;
       if (W.setStreetlightBlackout) W.setStreetlightBlackout(origBlackout);
+      if (ctx.hazards && ctx.hazards.root) ctx.hazards.root.visible = origHazardsVis;
+      W._lastPineCullR = -1;
       for (let i = 0; i < disposeList.length; i++) { try { disposeList[i](); } catch (_) {} }
       W.root.remove(group);
     });
 
+    const origHazardsVis = (ctx.hazards && ctx.hazards.root) ? ctx.hazards.root.visible : true;
+    if (ctx.hazards && ctx.hazards.root) ctx.hazards.root.visible = false;
     killTownLights();
     if (ctx.parkedCar) ctx.parkedCar.visible = false;
     if (ct && ct.zipRoot) ct.zipRoot.visible = false;
@@ -2192,17 +2209,18 @@
     siren.speedNow = 0;
     siren.state = 'hunt';
 
-    // Cell tower Electromagnetic Blast VFX (matching Signal Terminated & tower EM surge — ZERO sky zaps!)
+    // Cell tower Electromagnetic Blast VFX (sleek rings + lower-poly spheres to avoid full-screen additive overdraw)
     const domeMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0x8be2ff, transparent: true, opacity: 0, side: THREE.FrontSide,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    const domeMesh = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 22, 14)), domeMat);
+    const domeMesh = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 16, 10)), domeMat);
     domeMesh.position.set(towerPos.x, Math.max(4, towerDeckY * 0.55), towerPos.z);
     domeMesh.frustumCulled = false; domeMesh.visible = false;
+    domeMesh.castShadow = false; domeMesh.receiveShadow = false;
     group.add(domeMesh);
 
-    const ringGeo = trackRes(new THREE.RingGeometry(0.82, 4.0, 36));
+    const ringGeo = trackRes(new THREE.RingGeometry(0.86, 1.42, 28));
     const ringMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0x8be2ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
@@ -2211,6 +2229,7 @@
     ringMesh.rotation.x = -Math.PI * 0.5;
     ringMesh.position.set(towerPos.x, 1.0, towerPos.z);
     ringMesh.frustumCulled = false; ringMesh.visible = false;
+    ringMesh.castShadow = false; ringMesh.receiveShadow = false;
     group.add(ringMesh);
 
     // Vertical expanding EM wavefront ring centered at towerPos so the approaching pulse reads cleanly over rooftops & intersections
@@ -2221,25 +2240,29 @@
     const vertRingMesh = new THREE.Mesh(ringGeo, vertRingMat);
     vertRingMesh.position.set(towerPos.x, towerDeckY * 0.65, towerPos.z);
     vertRingMesh.frustumCulled = false; vertRingMesh.visible = false;
+    vertRingMesh.castShadow = false; vertRingMesh.receiveShadow = false;
     group.add(vertRingMesh);
 
     // Cell tower apex EM ignition core + plasma shell
+    const coreSphereGeo = trackRes(new THREE.SphereGeometry(1, 12, 8));
     const towerCoreMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0xffffff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    const towerCore = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 14, 10)), towerCoreMat);
+    const towerCore = new THREE.Mesh(coreSphereGeo, towerCoreMat);
     towerCore.position.copy(towerApex);
     towerCore.frustumCulled = false; towerCore.visible = false;
+    towerCore.castShadow = false; towerCore.receiveShadow = false;
     group.add(towerCore);
 
     const towerShellMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0x62f5ff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    const towerShell = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 16, 12)), towerShellMat);
+    const towerShell = new THREE.Mesh(coreSphereGeo, towerShellMat);
     towerShell.position.set(towerPos.x, towerDeckY * 0.68, towerPos.z);
     towerShell.frustumCulled = false; towerShell.visible = false;
+    towerShell.castShadow = false; towerShell.receiveShadow = false;
     group.add(towerShell);
 
     // Pooled local impact EM shockwave + explosion core/shell (matching Signal Terminated detonation)
@@ -2250,22 +2273,25 @@
     const shotRing = new THREE.Mesh(ringGeo, shotRingMat);
     shotRing.rotation.x = -Math.PI * 0.5;
     shotRing.frustumCulled = false; shotRing.visible = false;
+    shotRing.castShadow = false; shotRing.receiveShadow = false;
     group.add(shotRing);
 
     const fireCoreMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0xffffff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    const fireCore = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 14, 10)), fireCoreMat);
+    const fireCore = new THREE.Mesh(coreSphereGeo, fireCoreMat);
     fireCore.frustumCulled = false; fireCore.visible = false;
+    fireCore.castShadow = false; fireCore.receiveShadow = false;
     group.add(fireCore);
 
     const fireShellMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0x6cf5ff, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    const fireShell = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 16, 12)), fireShellMat);
+    const fireShell = new THREE.Mesh(coreSphereGeo, fireShellMat);
     fireShell.frustumCulled = false; fireShell.visible = false;
+    fireShell.castShadow = false; fireShell.receiveShadow = false;
     group.add(fireShell);
 
     // 24 tumbling debris chunks batched into 1 InstancedMesh (reused cleanly across EM impacts)
@@ -2275,6 +2301,7 @@
     const debrisInst = new THREE.InstancedMesh(debrisGeo, debrisMat, debrisCount);
     debrisInst.frustumCulled = false;
     debrisInst.visible = false;
+    debrisInst.castShadow = false; debrisInst.receiveShadow = false;
     debrisInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const debrisArr = [];
     for (let i = 0; i < debrisCount; i++) {
@@ -2310,6 +2337,7 @@
     const sparkInst = new THREE.InstancedMesh(sparkGeo, sparkMat, SPARK_COUNT);
     sparkInst.frustumCulled = false;
     sparkInst.visible = false;
+    sparkInst.castShadow = false; sparkInst.receiveShadow = false;
     sparkInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const sparks = [];
     for (let i = 0; i < SPARK_COUNT; i++) {
@@ -2366,8 +2394,21 @@
     const sneakyCam = computeOpenCam(0, 52, 7.0);
     const fastCam = computeOpenCam(-52, 52, 7.6);
     const houndCam = computeOpenCam(104, 52, 7.8);
-    // Unobstructed low-angle corridor point overlooking active tower apex (along reserved zipline vector)
-    const towerViewPos = new V3(towerPos.x + zUx * 25.5, 4.2, towerPos.z + zUz * 25.5);
+    // Unobstructed skyline angle overlooking active tower apex (y=20.5 clears all Hollow Creek roofs <= 18m!)
+    const towerViewPos = new V3(towerPos.x + zUx * 30.0, 20.5, towerPos.z + zUz * 30.0);
+    const ensureCamClear = (pos) => {
+      if (!W.colliders || !W.colliders.length) return;
+      const pad = 1.05;
+      for (let i = 0; i < W.colliders.length; i++) {
+        const c = W.colliders[i];
+        if (!c || c.disabled) continue;
+        if (pos.x >= c.minX - pad && pos.x <= c.maxX + pad &&
+            pos.z >= c.minZ - pad && pos.z <= c.maxZ + pad &&
+            pos.y >= c.minY - 0.3 && pos.y <= c.maxY + 0.6) {
+          pos.y = Math.max(pos.y, c.maxY + 1.8);
+        }
+      }
+    };
 
     // Launch a visible Electromagnetic Blast outward from the Cell Tower (matching Signal Terminated / EM Surge)
     let pulseT = -1;
@@ -2378,7 +2419,7 @@
       const dur = arrivalDur || 0.42;
       pulseT = 0;
       pulseSpeed = Math.max(180, d / Math.max(0.18, dur));
-      pulseMaxR = Math.max(200, d + 90);
+      pulseMaxR = Math.min(185, d + 40);
       domeMesh.visible = true;
       ringMesh.visible = true;
       vertRingMesh.visible = true;
@@ -2476,16 +2517,17 @@
     group.add(happyTown);
 
     // Physically detach Siren Head's twin siren horns clean off (identical to Signal Terminated, landing in frame)
+    const _hornWp = new V3();
+    const _hornWq = new THREE.Quaternion();
     let hornsDetached = false;
     function blowOffSirenHorns() {
       if (hornsDetached || !siren || !siren.horns || !siren.horns.length) return;
       hornsDetached = true;
-      const wp = new V3(), wq = new THREE.Quaternion();
       siren.horns.forEach((h, idx) => {
         if (!h || !h.parent) return;
         savedHornParents.push({ horn: h, parent: h.parent, pos: h.position.clone(), rot: h.rotation.clone() });
-        h.getWorldPosition(wp); h.getWorldQuaternion(wq);
-        group.add(h); h.position.copy(wp); h.quaternion.copy(wq);
+        h.getWorldPosition(_hornWp); h.getWorldQuaternion(_hornWq);
+        group.add(h); h.position.copy(_hornWp); h.quaternion.copy(_hornWq);
         const side = idx === 0 ? -1 : 1;
         detachedHorns.push({
           obj: h,
@@ -2514,46 +2556,107 @@
     const deckStandZ = conPos.z + (towerPos.z - conPos.z) * 1.65;
     const setFov = f => { if (Math.abs(camera.fov - f) > 0.08) { camera.fov = f; camera.updateProjectionMatrix(); } };
 
-    // GPU Shader + VBO pre-warming behind #loading-screen
+    // Thorough GPU Shader + VBO + InstancedMesh pre-warming behind #loading-screen
     ctx.warmup = (stage, renderer, sc, cam) => {
       if (!renderer || !sc || !cam) return;
+      const gl = renderer.getContext ? renderer.getContext() : null;
+      const savedCull = [];
+      const forceNoCull = root => {
+        if (!root || !root.traverse) return;
+        root.traverse(o => {
+          if (o && (o.isMesh || o.isInstancedMesh)) {
+            savedCull.push({ o, fc: o.frustumCulled });
+            o.frustumCulled = false;
+          }
+        });
+      };
+      const restoreCull = () => {
+        for (let i = 0; i < savedCull.length; i++) savedCull[i].o.frustumCulled = savedCull[i].fc;
+      };
       if (stage === 'blast') {
         if (W.updatePineCulling) W.updatePineCulling(null, true);
-        domeMesh.visible = true; domeMesh.scale.set(22, 16, 22); domeMat.opacity = 0.05;
-        ringMesh.visible = true; ringMesh.scale.set(22, 22, 1); ringMat.opacity = 0.05;
-        vertRingMesh.visible = true; vertRingMesh.scale.set(22, 22, 1); vertRingMat.opacity = 0.05;
-        towerCore.visible = true; towerCore.scale.setScalar(8); towerCoreMat.opacity = 0.05;
-        towerShell.visible = true; towerShell.scale.setScalar(12); towerShellMat.opacity = 0.05;
-        shotRing.visible = true; shotRing.position.set(0, 0.55, 0); shotRing.scale.setScalar(5); shotRingMat.opacity = 0.1;
-        fireCore.visible = true; fireCore.position.set(0, 4, 0); fireCore.scale.setScalar(4); fireCoreMat.opacity = 0.1;
-        fireShell.visible = true; fireShell.position.set(0, 4, 0); fireShell.scale.setScalar(6); fireShellMat.opacity = 0.1;
+        domeMesh.visible = true; domeMesh.scale.set(18, 13, 18); domeMat.opacity = 0.08;
+        ringMesh.visible = true; ringMesh.scale.set(18, 18, 1); ringMat.opacity = 0.08;
+        vertRingMesh.visible = true; vertRingMesh.scale.set(18, 18, 1); vertRingMat.opacity = 0.08;
+        towerCore.visible = true; towerCore.scale.setScalar(6); towerCoreMat.opacity = 0.08;
+        towerShell.visible = true; towerShell.scale.setScalar(9); towerShellMat.opacity = 0.08;
+        shotRing.visible = true; shotRing.position.set(0, 0.55, -4); shotRing.scale.setScalar(5); shotRingMat.opacity = 0.12;
+        fireCore.visible = true; fireCore.position.set(0, 2.8, -4); fireCore.scale.setScalar(3); fireCoreMat.opacity = 0.12;
+        fireShell.visible = true; fireShell.position.set(0, 2.8, -4); fireShell.scale.setScalar(4.5); fireShellMat.opacity = 0.12;
+        // Put live non-zero sample instances inside the frustum so USE_INSTANCING shaders rasterize & compile upfront
         debrisInst.visible = true;
         sparkInst.visible = true;
+        _tmpQuat.identity();
+        _tmpScale.setScalar(0.5);
+        for (let i = 0; i < 4; i++) {
+          _tmpPos.set((i - 1.5) * 1.1, 2.0, -4);
+          _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
+          debrisInst.setMatrixAt(i, _tmpMat);
+          sparkInst.setMatrixAt(i, _tmpMat);
+        }
+        debrisInst.instanceMatrix.needsUpdate = true;
+        sparkInst.instanceMatrix.needsUpdate = true;
+        // Stage ALL entities + Siren Head + fallback meshes inside the frustum with frustumCulled disabled
+        siren.root.visible = true;
+        siren.pos.set(0, 0, -5);
         if (eV285 && eV285.root) {
           eV285.root.visible = true;
-          if (eV285.mimic && eV285.mimic.group) { eV285.mimic.group.visible = true; eV285.mimic.group.position.set(0, 0, -4); }
-          if (eV285.hound && eV285.hound.group) { eV285.hound.group.visible = true; eV285.hound.group.position.set(2, 0, -4); }
+          if (eV285.mimic && eV285.mimic.group) {
+            eV285.mimic.group.visible = true;
+            eV285.mimic.group.position.set(-1.8, 0, -4);
+            if (eV285.mimic.trueGroup) eV285.mimic.trueGroup.visible = true;
+            if (eV285.mimic.disguiseGroup) eV285.mimic.disguiseGroup.visible = false;
+          }
+          if (eV285.hound && eV285.hound.group) {
+            eV285.hound.group.visible = true;
+            eV285.hound.group.position.set(2.2, 0, -4);
+          }
         }
-        if (eMoths && eMoths.root && eMoths.moths && eMoths.moths[0]) {
-          eMoths.root.visible = true; eMoths.moths[0].g.visible = true; eMoths.moths[0].g.position.set(-2, 1.5, -4);
+        if (eMoths && eMoths.root && eMoths.moths) {
+          eMoths.root.visible = true;
+          for (let i = 0; i < Math.min(3, eMoths.moths.length); i++) {
+            const m = eMoths.moths[i];
+            if (m && m.g) { m.g.visible = true; m.g.position.set(-2.2 + i * 1.1, 1.5, -4); }
+          }
         }
-        if (eSneaky && eSneaky.root) { eSneaky.root.visible = true; eSneaky.root.position.set(-1, 0, -3); }
-        if (eFast && eFast.root) { eFast.root.visible = true; eFast.root.position.set(1, 0, -3); }
+        if (eSneaky && eSneaky.root) { eSneaky.root.visible = true; eSneaky.root.position.set(-0.9, 0, -3.5); }
+        if (eFast && eFast.root) { eFast.root.visible = true; eFast.root.position.set(1.0, 0, -3.5); }
+        fbMimic.visible = true; fbSneaky.visible = true; fbFast.visible = true; fbHound.visible = true; fbMoth.visible = true;
+        forceNoCull(group);
+        forceNoCull(siren.root);
+        if (eV285 && eV285.root) forceNoCull(eV285.root);
+        if (eMoths && eMoths.root) forceNoCull(eMoths.root);
+        if (eSneaky && eSneaky.root) forceNoCull(eSneaky.root);
+        if (eFast && eFast.root) forceNoCull(eFast.root);
         setPlayerHeadlights(true);
         applyTwilight();
         cam.position.set(0, 3.2, -14);
         cam.lookAt(0, 2, 0);
         cam.updateMatrixWorld();
+        if (rb) { rb.color.setHex(0x8be2ff); rb.intensity = 30; rb.distance = 60; rb.position.set(0, 4.5, -3); }
+        if (rf) { rf.color.setHex(0xe8f9ff); rf.intensity = 10.5; rf.distance = 52; rf.angle = 0.72; rf.position.copy(cam.position); rf.target.position.set(0, 2, -4); rf.target.updateMatrixWorld(); }
         renderer.compile(sc, cam);
         renderer.render(sc, cam);
+        if (gl && gl.finish) gl.finish();
+        restoreCull();
+        // Hide sample debris/sparks back below floor until actual blast
+        _tmpPos.set(0, -999, 0); _tmpScale.setScalar(0.001); _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
+        for (let i = 0; i < 4; i++) { debrisInst.setMatrixAt(i, _tmpMat); sparkInst.setMatrixAt(i, _tmpMat); }
+        debrisInst.instanceMatrix.needsUpdate = true;
+        sparkInst.instanceMatrix.needsUpdate = true;
+        fbMimic.visible = false; fbSneaky.visible = false; fbFast.visible = false; fbHound.visible = false; fbMoth.visible = false;
       } else if (stage === 'aftermath') {
         applyGoldenMorning();
         happyTown.visible = true;
         peaceBeacon.visible = true;
-        cam.position.set(-22, 14, -76);
-        cam.lookAt(0, 2, 0);
+        forceNoCull(happyTown);
+        forceNoCull(peaceBeacon);
+        cam.position.set(0, 6.2, -88);
+        cam.lookAt(0, 2.4, 24);
         cam.updateMatrixWorld();
         renderer.render(sc, cam);
+        if (gl && gl.finish) gl.finish();
+        restoreCull();
         // Restore clean start state
         domeMesh.visible = false; domeMat.opacity = 0; domeMesh.scale.set(1, 1, 1);
         ringMesh.visible = false; ringMat.opacity = 0; ringMesh.scale.set(1, 1, 1);
@@ -2569,7 +2672,11 @@
         peaceBeacon.visible = false;
         restoreEntStates();
         hideAllCutEntities();
+        siren.root.visible = true;
+        siren.pos.copy(shBasePos);
         setPlayerHeadlights(false);
+        if (rb) rb.intensity = 0;
+        if (rf) rf.intensity = 0;
         applyTwilight();
         cam.position.set(deckStandX, towerDeckY + 1.68, deckStandZ);
         cam.lookAt(conPos);
@@ -2762,6 +2869,7 @@
         fbMimic.visible = false; fbSneaky.visible = false; fbFast.visible = false; fbHound.visible = false; fbMoth.visible = false;
         peaceBeacon.visible = true;
         happyTown.visible = true;
+        if (ctx.hazards && ctx.hazards.root) ctx.hazards.root.visible = false;
         if (rb) rb.intensity = 0;
         if (rf) rf.intensity = 0;
         applyGoldenMorning();
@@ -2786,17 +2894,20 @@
       // Animate per-entity EM detonation shockwave, blazing core/shell & tumbling debris
       if (activeShotImpactT >= 0 && !morningStarted) {
         activeShotImpactT += dt;
-        const sr = 0.6 + Math.min(activeShotMaxR * 2.2, activeShotImpactT * activeShotMaxR * 3.4);
+        const sr = 0.6 + Math.min(activeShotMaxR * 1.45, activeShotImpactT * activeShotMaxR * 2.4);
         shotRing.scale.set(sr, sr, 1);
         shotRingMat.opacity = Math.max(0, 0.94 * (1 - activeShotImpactT / 0.85)) * (reducedFx ? 0.45 : 1.0);
+        if (activeShotImpactT >= 0.88) shotRing.visible = false;
 
-        const fc = 0.8 + Math.min(activeShotMaxR * 0.95, activeShotImpactT * activeShotMaxR * 1.9);
+        const fc = 0.6 + Math.min(activeShotMaxR * 0.45, activeShotImpactT * activeShotMaxR * 1.15);
         fireCore.scale.setScalar(fc);
-        fireCoreMat.opacity = Math.max(0, 1.0 - activeShotImpactT / 0.55) * (reducedFx ? 0.5 : 1.0);
+        fireCoreMat.opacity = Math.max(0, 1.0 - activeShotImpactT / 0.50) * (reducedFx ? 0.5 : 1.0);
+        if (activeShotImpactT >= 0.52) fireCore.visible = false;
 
-        const fs = 1.2 + Math.min(activeShotMaxR * 1.35, activeShotImpactT * activeShotMaxR * 2.1);
+        const fs = 0.9 + Math.min(activeShotMaxR * 0.72, activeShotImpactT * activeShotMaxR * 1.28);
         fireShell.scale.set(fs, fs * 0.88, fs);
-        fireShellMat.opacity = Math.max(0, 0.90 * (1 - activeShotImpactT / 0.95)) * (reducedFx ? 0.45 : 1.0);
+        fireShellMat.opacity = Math.max(0, 0.88 * (1 - activeShotImpactT / 0.88)) * (reducedFx ? 0.45 : 1.0);
+        if (activeShotImpactT >= 0.90) fireShell.visible = false;
 
         if (debrisInst.visible) {
           for (let i = 0; i < debrisCount; i++) {
@@ -2821,6 +2932,7 @@
         }
         if (activeShotImpactT >= 1.55) {
           shotRing.visible = false; fireCore.visible = false; fireShell.visible = false; debrisInst.visible = false;
+          activeShotImpactT = -1;
         }
       }
 
@@ -2843,30 +2955,46 @@
           sparkInst.setMatrixAt(i, _tmpMat);
         }
         if (anySpark) sparkInst.instanceMatrix.needsUpdate = true;
+        else sparkInst.visible = false;
       }
 
-      // Animate active Cell Tower Electromagnetic Blast wave (dome, horizontal & vertical EM rings, ignition core/shell)
+      // Animate active Cell Tower Electromagnetic Blast wave (sleek shockwave ring + tower ignition)
       if (pulseT >= 0 && !morningStarted) {
         pulseT += dt;
         const r = Math.min(pulseMaxR, 2 + pulseT * pulseSpeed);
-        domeMesh.scale.set(r, r * 0.72, r);
-        domeMat.opacity = Math.max(0, 0.70 * (1 - pulseT / 1.45)) * (reducedFx ? 0.35 : 1.0);
-        ringMesh.scale.set(r, r, 1);
-        ringMat.opacity = Math.max(0, 0.90 * (1 - pulseT / 1.65)) * (reducedFx ? 0.45 : 1.0);
-        vertRingMesh.scale.set(r * 0.92, r * 0.92, 1);
-        vertRingMesh.lookAt(camera.position.x, towerDeckY * 0.65, camera.position.z);
-        vertRingMat.opacity = Math.max(0, 0.65 * (1 - pulseT / 1.50)) * (reducedFx ? 0.35 : 1.0);
+        if (domeMesh.visible) {
+          domeMesh.scale.set(r * 0.78, r * 0.56, r * 0.78);
+          domeMat.opacity = Math.max(0, 0.58 * (1 - pulseT / 1.25)) * (reducedFx ? 0.35 : 1.0);
+          if (pulseT >= 1.28) domeMesh.visible = false;
+        }
+        if (ringMesh.visible) {
+          ringMesh.scale.set(r, r, 1);
+          ringMat.opacity = Math.max(0, 0.90 * (1 - pulseT / 1.50)) * (reducedFx ? 0.45 : 1.0);
+          if (pulseT >= 1.52) ringMesh.visible = false;
+        }
+        if (vertRingMesh.visible) {
+          vertRingMesh.scale.set(r * 0.85, r * 0.85, 1);
+          vertRingMesh.lookAt(camera.position.x, towerDeckY * 0.65, camera.position.z);
+          vertRingMat.opacity = Math.max(0, 0.62 * (1 - pulseT / 1.15)) * (reducedFx ? 0.35 : 1.0);
+          if (pulseT >= 1.16) vertRingMesh.visible = false;
+        }
+        if (towerCore.visible) {
+          const tc = 2 + Math.min(26, pulseT * 36);
+          towerCore.scale.setScalar(tc);
+          towerCoreMat.opacity = Math.max(0, 0.96 * (1 - pulseT / 0.52)) * (reducedFx ? 0.45 : 1.0);
+          if (pulseT >= 0.55) towerCore.visible = false;
+        }
+        if (towerShell.visible) {
+          const ts = 3 + Math.min(36, pulseT * 30);
+          towerShell.scale.set(ts, ts * 0.9, ts);
+          towerShellMat.opacity = Math.max(0, 0.82 * (1 - pulseT / 0.78)) * (reducedFx ? 0.4 : 1.0);
+          if (pulseT >= 0.80) towerShell.visible = false;
+        }
 
-        const tc = 2 + Math.min(34, pulseT * 42);
-        towerCore.scale.setScalar(tc);
-        towerCoreMat.opacity = Math.max(0, 0.98 * (1 - pulseT / 0.55)) * (reducedFx ? 0.45 : 1.0);
-        const ts = 3 + Math.min(52, pulseT * 38);
-        towerShell.scale.set(ts, ts * 0.9, ts);
-        towerShellMat.opacity = Math.max(0, 0.85 * (1 - pulseT / 0.95)) * (reducedFx ? 0.4 : 1.0);
-
-        if (pulseT >= 1.70) {
+        if (pulseT >= 1.55) {
           domeMesh.visible = false; ringMesh.visible = false; vertRingMesh.visible = false;
           towerCore.visible = false; towerShell.visible = false;
+          pulseT = -1;
         }
       }
 
@@ -3002,7 +3130,7 @@
               siren.armRaise = lerp(-1.25, -2.2, fallK);
               if (st >= 0.98) siren.root.visible = false;
             }
-            siren.update(dt, null, t);
+            if (siren.root.visible) siren.update(dt, null, t);
             const settle = smooth(clamp01((st - 1.35) / 1.5));
             camera.position.set(lerp(sirenCam.x, sirenCam.x * 0.62, settle), lerp(2.5, 2.25, settle), lerp(sirenCam.z, sirenCam.z * 0.62, settle));
             look.set(0, lerp(7.2, 0.85, settle), 0);
@@ -3148,16 +3276,20 @@
         }
 
         if (mt < 8.5) {
+          // Glide strictly down the center of wide Main Street (|x| <= 2.2) — zero building clipping!
           const k = clamp01(mt / 8.5);
-          camera.position.set(lerp(-14, 12, smooth(k)), lerp(8.5, 6.2, k), lerp(-76, -24, k));
-          look.set(0, 3.2, 10);
+          camera.position.set(lerp(-2.2, 2.2, smooth(k)), lerp(6.2, 4.6, k), lerp(-88, -16, k));
+          look.set(0, 2.4, 24);
         } else {
+          // Climb straight above Main Street roofs (>19m) before arcing wide over the sunlit town!
           const k = clamp01((mt - 8.5) / 12.5);
           const ek = ease(k);
-          camera.position.set(lerp(12, 42, ek), lerp(6.2, 34, ek), lerp(-24, -68, ek));
-          look.set(0, lerp(3.2, 2.0, ek), lerp(10, -4, ek));
+          const lateral = Math.max(0, (ek - 0.35) / 0.65);
+          camera.position.set(lerp(2.2, 26, lateral * lateral), lerp(4.6, 36, Math.pow(ek, 0.72)), lerp(-16, -64, ek));
+          look.set(0, lerp(2.4, 1.8, ek), lerp(24, -4, ek));
         }
       }
+      if (morningStarted || t >= 4.7) ensureCamClear(camera.position);
       ctx.applyShake(look);
       camera.lookAt(look);
       camera.updateMatrixWorld();
