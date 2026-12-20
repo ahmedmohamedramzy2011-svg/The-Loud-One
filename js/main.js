@@ -426,7 +426,7 @@
         player.fallPeakY = sb.entryPos.y;
         if (world.hemi && _savedBmtHemi === null) {
           _savedBmtHemi = world.hemi.intensity;
-          world.hemi.intensity = Math.max(world.hemi.intensity, 1.35);
+          world.hemi.intensity = 0.22;
         }
         showHint('SECRET LAB — Sub-Level B1. Recover the Signal Stabilizer.', 4200);
       } else {
