@@ -428,7 +428,6 @@
           _savedBmtHemi = world.hemi.intensity;
           world.hemi.intensity = 0.22;
         }
-        showHint('SECRET LAB — Sub-Level B1. Recover the Signal Stabilizer.', 4200);
       } else {
         player.inBasement = false;
         player.pos.copy(sb.doorStandPos);
@@ -1079,7 +1078,6 @@
       const remaining = Math.max(0, mission.uploadDuration - mission.uploadProgress);
       if (remaining <= 10.0 && mission.dishInstalled && !mission.ziplineWarnShown) {
         mission.ziplineWarnShown = true;
-        showHint('FINAL 10 SECONDS — [E] Override Tower (Bad Ending) OR Zipline Down (Neutral Ending)!', 5500);
       }
       if (!Net || !Net.isClient()) {
         if (remaining <= 10.05 && anyLivingPlayerOnZipline()) {
@@ -3054,7 +3052,6 @@
       const myId = (player && player.id) || ((Net && Net.isCoop && Net.isCoop()) ? Net.localId : 'host');
       applyBasementKeyTaken(true, myId);
       A.pickup && A.pickup();
-      showHint('Basement Key (B1) collected! Find the locked Sub-Level B1 door hidden in town.', 5200);
       A.say && A.say('player', 'A heavy brass key tagged B1... there must be a hidden basement somewhere in town.');
       if (Net && Net.isClient()) Net.sendToHost({ type: 'bmt_key_pickup' });
       else if (Net && Net.isHost()) broadcastMissionSync();
@@ -3071,13 +3068,12 @@
         if (player && player.hasBasementKey) {
           applyBasementUnlocked(true);
           A.playDoorUnlock && A.playDoorUnlock();
-          showHint('Sub-Level B1 unlocked! Press E to enter the Secret Basement.', 4200);
           A.say && A.say('player', 'That unlocked it. What is down here?');
           if (Net && Net.isClient()) Net.sendToHost({ type: 'bmt_unlock' });
           else if (Net && Net.isHost()) broadcastMissionSync();
         } else {
           A.click && A.click(false);
-          showHint('Locked — find the Basement Key on the 2nd floor of Sheriff\'s Station.', 4200);
+          showHint('Locked.', 2200);
         }
         return;
       }
@@ -3089,7 +3085,6 @@
       const myId = (player && player.id) || ((Net && Net.isCoop && Net.isCoop()) ? Net.localId : 'host');
       applyStabilizerTaken(true, myId);
       A.pickup && A.pickup();
-      showHint('SIGNAL STABILIZER ACQUIRED! Override the Cell Tower with the dish installed for the TRUE ENDING (Good Ending)!', 6500);
       A.say && A.say('player', 'A Signal Stabilizer... if I pair this with the satellite dish on the tower, I can wipe out the creatures without leveling the town.');
       if (Net && Net.isClient()) Net.sendToHost({ type: 'stabilizer_pickup' });
       else if (Net && Net.isHost()) broadcastMissionSync();
@@ -3134,9 +3129,9 @@
           if (mission.signalStabilized) return 'STABILIZING HARMONIC PULSE...';
           if (mission.secretOverride) return 'TRANSMITTER OVERLOADING...';
           if (mission.stabilizerInstalled || (player && player.hasStabilizer)) {
-            return `<kbd>E</kbd>STABILIZE &amp; OVERRIDE TOWER — ${Math.max(0, Math.ceil(rem))}s (TRUE ENDING)`;
+            return `<kbd>E</kbd>STABILIZE &amp; OVERRIDE TOWER — ${Math.max(0, Math.ceil(rem))}s`;
           }
-          return `<kbd>E</kbd>OVERRIDE CELL TOWER — ${Math.max(0, Math.ceil(rem))}s (BAD ENDING)`;
+          return `<kbd>E</kbd>OVERRIDE CELL TOWER — ${Math.max(0, Math.ceil(rem))}s`;
         }
         const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
         return `TRANSMITTING EVIDENCE... ${pct}%`;
@@ -3222,7 +3217,6 @@
       if (player && player.hasStabilizer && !mission.stabilizerInstalled) {
         applyStabilizerInstalled(true);
         A.pickup && A.pickup();
-        showHint('Signal Stabilizer locked to relay! Override during the final 10s of upload for the TRUE ENDING (Good Ending)!', 5400);
         if (Net && Net.isClient()) Net.sendToHost({ type: 'stabilizer_install' });
         else if (Net && Net.isHost()) broadcastMissionSync();
         syncTowerState();
@@ -6689,11 +6683,7 @@
     cleanupLoadingContinue();
     const tipEl = $('loading-tip');
     if (tipEl) {
-      tipEl.textContent = isTrueEnding
-        ? 'Tip: The Signal Stabilizer channels the pulse cleanly — every building stands, every creature falls.'
-        : (isSecretEnding
-          ? 'Tip: The overcharged transmitter will obliterate every structure in Hollow Creek — get clear fast!'
-          : pickLoadingTip());
+      tipEl.textContent = pickLoadingTip();
     }
     const bgImg = $('loading-bg');
     if (bgImg) {
