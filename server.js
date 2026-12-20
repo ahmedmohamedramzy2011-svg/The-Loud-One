@@ -3,6 +3,7 @@ const path = require('path');
 const iceHandler = require('./api/ice');
 const roomsHandler = require('./api/rooms');
 const adminAuthHandler = require('./api/admin-auth');
+const versionHandler = require('./api/version');
 
 const app = express();
 const PORT = 3000;
@@ -24,6 +25,7 @@ app.all(/^\/testing(\/.*|\.html)?$/i, (req, res) => {
 app.get('/api/ice', iceHandler);
 app.use('/api/rooms', express.json({ limit: '16kb' }), roomsHandler);
 app.use('/api/admin-auth', express.json({ limit: '8kb' }), adminAuthHandler);
+app.get('/api/version', versionHandler);
 
 app.use(express.static(path.join(__dirname, 'public'), staticOpts));
 app.use(express.static(path.join(__dirname), staticOpts));
