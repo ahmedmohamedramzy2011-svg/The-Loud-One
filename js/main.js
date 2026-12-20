@@ -1079,7 +1079,7 @@
       const remaining = Math.max(0, mission.uploadDuration - mission.uploadProgress);
       if (remaining <= 10.0 && mission.dishInstalled && !mission.ziplineWarnShown) {
         mission.ziplineWarnShown = true;
-        showHint('FINAL 10 SECONDS — [E] Override Tower (Secret Ending) OR Zipline Down (Normal Ending)!', 5500);
+        showHint('FINAL 10 SECONDS — [E] Override Tower (Bad Ending) OR Zipline Down (Neutral Ending)!', 5500);
       }
       if (!Net || !Net.isClient()) {
         if (remaining <= 10.05 && anyLivingPlayerOnZipline()) {
@@ -3089,7 +3089,7 @@
       const myId = (player && player.id) || ((Net && Net.isCoop && Net.isCoop()) ? Net.localId : 'host');
       applyStabilizerTaken(true, myId);
       A.pickup && A.pickup();
-      showHint('SIGNAL STABILIZER ACQUIRED! Override the Cell Tower with the dish installed for the TRUE ENDING!', 6500);
+      showHint('SIGNAL STABILIZER ACQUIRED! Override the Cell Tower with the dish installed for the TRUE ENDING (Good Ending)!', 6500);
       A.say && A.say('player', 'A Signal Stabilizer... if I pair this with the satellite dish on the tower, I can wipe out the creatures without leveling the town.');
       if (Net && Net.isClient()) Net.sendToHost({ type: 'stabilizer_pickup' });
       else if (Net && Net.isHost()) broadcastMissionSync();
@@ -3136,7 +3136,7 @@
           if (mission.stabilizerInstalled || (player && player.hasStabilizer)) {
             return `<kbd>E</kbd>STABILIZE &amp; OVERRIDE TOWER — ${Math.max(0, Math.ceil(rem))}s (TRUE ENDING)`;
           }
-          return `<kbd>E</kbd>OVERRIDE CELL TOWER — ${Math.max(0, Math.ceil(rem))}s (SECRET ENDING)`;
+          return `<kbd>E</kbd>OVERRIDE CELL TOWER — ${Math.max(0, Math.ceil(rem))}s (BAD ENDING)`;
         }
         const pct = Math.min(100, Math.round((mission.uploadProgress / mission.uploadDuration) * 100));
         return `TRANSMITTING EVIDENCE... ${pct}%`;
@@ -3222,7 +3222,7 @@
       if (player && player.hasStabilizer && !mission.stabilizerInstalled) {
         applyStabilizerInstalled(true);
         A.pickup && A.pickup();
-        showHint('Signal Stabilizer locked to relay! Override during the final 10s of upload for the TRUE ENDING!', 5400);
+        showHint('Signal Stabilizer locked to relay! Override during the final 10s of upload for the TRUE ENDING (Good Ending)!', 5400);
         if (Net && Net.isClient()) Net.sendToHost({ type: 'stabilizer_install' });
         else if (Net && Net.isHost()) broadcastMissionSync();
         syncTowerState();
@@ -4230,7 +4230,7 @@
       const cells = [
         ['TOTAL RUNS', total],
         ['ESCAPES', escapes],
-        ['SECRET ENDINGS', st.secretEscapes || 0],
+        ['BAD ENDINGS', st.secretEscapes || 0],
         ['TRUE ENDINGS', st.trueEscapes || 0],
         ['DEATHS', st.deaths || 0],
         ['WIN RATE', winRate],
@@ -4247,11 +4247,11 @@
     if (medalsGrid && LO.Settings.getDifficultyMedals) {
       const m = LO.Settings.getDifficultyMedals();
       const medalDefs = [
-        ['easy', 'EASY', 'Standard Escape'],
-        ['normal', 'NORMAL', 'Standard Escape'],
-        ['hard', 'HARD', 'Standard Escape'],
-        ['nightmare', 'NIGHTMARE', 'Standard Escape'],
-        ['secret', 'OVERRIDE', 'Secret Ending'],
+        ['easy', 'EASY', 'Neutral Ending'],
+        ['normal', 'NORMAL', 'Neutral Ending'],
+        ['hard', 'HARD', 'Neutral Ending'],
+        ['nightmare', 'NIGHTMARE', 'Neutral Ending'],
+        ['secret', 'OVERRIDE', 'Bad Ending'],
       ];
       medalsGrid.innerHTML = medalDefs.map(([id, label, sub]) =>
         `<div class="prog-medal ${m[id] ? 'earned' : 'locked'} medal-${id}">
@@ -4317,7 +4317,7 @@
     if (kicker) {
       kicker.textContent = isUnranked
         ? 'UNRANKED — MODIFIERS ACTIVE'
-        : (isTrueEnd ? 'TRUE ENDING — HOLLOW CREEK SAVED' : (isSecret ? 'SECRET ENDING — BROADCAST OVERRIDDEN' : (escaped ? 'EVACUATION CONFIRMED' : 'INVESTIGATION TERMINATED')));
+        : (isTrueEnd ? 'TRUE ENDING — HOLLOW CREEK SAVED' : (isSecret ? 'BAD ENDING — BROADCAST OVERRIDDEN' : (escaped ? 'NEUTRAL ENDING — EVACUATION CONFIRMED' : 'INVESTIGATION TERMINATED')));
       kicker.classList.toggle('unranked', isUnranked);
       kicker.classList.toggle('win', !isUnranked && escaped);
       kicker.classList.toggle('loss', !isUnranked && !escaped);
@@ -4330,7 +4330,7 @@
       const modStr = formatModifierLabel(Object.assign({ preset: 'custom' }, sum.modifiers || {}, { difficulty: sum.difficulty }));
       const cells = [
         ['MODE', isUnranked ? 'UNRANKED (MODS)' : 'RANKED · STANDARD'],
-        ['ENDING', escaped ? (isTrueEnd ? 'SIGNAL STABILIZED' : (isSecret ? 'SECRET OVERRIDE' : 'STANDARD ESCAPE')) : '—'],
+        ['ENDING', escaped ? (isTrueEnd ? 'TRUE · SIGNAL STABILIZED' : (isSecret ? 'BAD · SIGNAL TERMINATED' : 'NEUTRAL ENDING')) : '—'],
         ['DIFFICULTY', String(sum.difficulty || 'normal').toUpperCase()],
         ['RUN TIME', formatRunTime(sum.durationSec)],
         ['DAMAGE TAKEN', `${sum.damageTaken || 0} HP`],
@@ -6603,7 +6603,7 @@
       : (isSecretEnding ? 'The EM blast blew Siren Head\'s sirens clean off and leveled every building to nothing.' : 'Hollow Creek remains closed to the public.');
     if (cL3) cL3.textContent = isTrueEnding
       ? 'Two weeks later, the lights are back on and families are home. TRUE ENDING — SIGNAL STABILIZED.'
-      : (isSecretEnding ? 'Police arrived at 6:12 AM to an empty crater. SECRET ENDING — SIGNAL TERMINATED.' : 'The sirens have not been heard since.');
+      : (isSecretEnding ? 'Police arrived at 6:12 AM to an empty crater. BAD ENDING — SIGNAL TERMINATED.' : 'The sirens have not been heard since. NEUTRAL ENDING.');
 
     let pendingUnlockHint = '';
     if (LO.Settings && LO.Settings.recordRunResult && !_runStatsRecorded) {
@@ -6764,7 +6764,7 @@
       } catch (e) {}
     }
 
-    setLoadingProgress(100, isTrueEnding ? 'SIGNAL STABILIZED — LAUNCHING...' : (isSecretEnding ? 'SIGNAL TERMINATED — LAUNCHING...' : 'EVACUATION SEQUENCE READY...'));
+    setLoadingProgress(100, isTrueEnding ? 'TRUE ENDING — SIGNAL STABILIZED...' : (isSecretEnding ? 'BAD ENDING — SIGNAL TERMINATED...' : 'NEUTRAL ENDING — EVACUATING...'));
     await new Promise(resolve => setTimeout(resolve, 140));
     if (prepToken !== _endingPrepToken || state !== 'ending') {
       try { nextCutCtx.cleanup.forEach(f => f()); } catch (e) {}

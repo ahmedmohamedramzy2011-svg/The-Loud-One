@@ -377,8 +377,8 @@ window.LO = window.LO || {};
   ];
   const ACHIEVEMENT_CATALOG = [
     { id: 'first_escape', name: 'First Escape', tag: 'RUN', desc: 'Escape Hollow Creek in Standard mode.' },
-    { id: 'signal_breaker', name: 'Signal Breaker', tag: 'SECRET', desc: 'Override the Cell Tower radio before escaping (Secret Ending).' },
-    { id: 'signal_stabilized', name: 'Savior of Hollow Creek', tag: 'TRUE END', desc: 'Install the Signal Stabilizer and save Hollow Creek (True Ending).' },
+    { id: 'signal_breaker', name: 'Signal Breaker', tag: 'BAD END', desc: 'Override the Cell Tower radio before escaping (Bad Ending — Signal Terminated).' },
+    { id: 'signal_stabilized', name: 'Savior of Hollow Creek', tag: 'TRUE END', desc: 'Install the Signal Stabilizer and save Hollow Creek (Good / True Ending).' },
     { id: 'storm_survivor', name: 'Eye of the Storm', tag: 'WEATHER', desc: 'Escape after surviving a heavy rainstorm.' },
     { id: 'untouched', name: 'Ghost of Hollow Creek', tag: 'STEALTH', desc: 'Escape taking 0 damage in Standard mode.' },
     { id: 'hard_survivor', name: 'Iron Will', tag: 'TIER', desc: 'Escape on Hard difficulty or higher.' },
