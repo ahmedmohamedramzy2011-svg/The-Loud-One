@@ -30,7 +30,10 @@
     return !!(LO.Settings && LO.Settings.isGearEnabled && LO.Settings.isGearEnabled(id));
   }
   function hasInfBattery() {
-    return !!((LO.admin && LO.admin.infBattery) || (LO.activeRunMods && LO.activeRunMods.infBattery));
+    return !!((LO.admin && LO.admin.infBattery) || (LO.activeRunMods && LO.activeRunMods.infBattery) || gearOn('aegisCore'));
+  }
+  function hasInfStamina() {
+    return !!((LO.admin && LO.admin.infStamina) || (LO.activeRunMods && LO.activeRunMods.infStamina) || gearOn('aegisCore'));
   }
   function activeDiff() {
     return (LO.getActiveDifficulty && LO.getActiveDifficulty()) || { enemySpeed: 1, damageMult: 1, batteryDrain: 1, staminaDrain: 1, hearMult: 1 };
@@ -41,9 +44,10 @@
   }
   function getItemCaps() {
     const bonus = _cachedPouchBonus;
+    const noBandages = !!activeDiff().noBandages;
     return {
       batteries: MAX_BATTERIES + bonus,
-      bandages: MAX_BANDAGES + bonus,
+      bandages: noBandages ? 0 : (MAX_BANDAGES + bonus),
       flares: MAX_FLARES + bonus,
       rocks: MAX_ROCKS + bonus,
     };
@@ -619,6 +623,10 @@
     this.nvgFlashPulse = Math.max(0, (this.nvgFlashPulse || 0) - dt * 3.8);
     this.trackerCd = Math.max(0, (this.trackerCd || 0) - dt);
     this.trackerPulseT = Math.max(0, (this.trackerPulseT || 0) - dt);
+    this._aegisRegenDelay = Math.max(0, (this._aegisRegenDelay || 0) - dt);
+    if (this._gearAegisCore && !this.downed && this.health > 0 && this.health < 100 && this._aegisRegenDelay <= 0) {
+      this.health = Math.min(100, this.health + 6.0 * dt);
+    }
     if (this.downed) {
       this.flashOn = false;
       this.nvgOn = false;
@@ -697,7 +705,7 @@
       this.pitch = Math.max(-0.5, Math.min(0.4, this.pitch));
       this.flashOn = false;
       this.cameraUp = false;
-      if ((LO.admin && LO.admin.infStamina) || (LO.activeRunMods && LO.activeRunMods.infStamina)) {
+      if (hasInfStamina()) {
         this.stamina = maxStam;
         this.exhausted = false;
         this.windedTimer = 0;
@@ -759,7 +767,7 @@
         LO.audio.ladderStep && LO.audio.ladderStep();
         this.spike = Math.max(this.spike, 6.5);
       }
-      if (!(adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina))) {
+      if (!hasInfStamina()) {
         this.stamina = Math.min(maxStam, this.stamina + (climbDir === 0 ? 14 : 6) * dt);
       } else {
         this.stamina = maxStam;
@@ -795,7 +803,7 @@
       this.moving = false;
       this.sprinting = false;
       this.bob = Math.sin((time || 0) * 16) * 0.08;
-      if (!(adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina))) this.stamina = Math.min(maxStam, this.stamina + 14 * dt);
+      if (!hasInfStamina()) this.stamina = Math.min(maxStam, this.stamina + 14 * dt);
       else this.stamina = maxStam;
       if (zl.t >= 1) {
         this.dismountZipline();
@@ -849,7 +857,7 @@
         str = 0;
       }
       const pSpeedMult = (this.adminSpeedMult !== undefined && isFinite(this.adminSpeedMult)) ? this.adminSpeedMult : 1;
-      const turboMult = (LO.activeRunMods && LO.activeRunMods.turboMode) ? 1.35 : 1;
+      const turboMult = ((LO.activeRunMods && LO.activeRunMods.turboMode) ? 1.35 : 1) * (this._gearAegisCore ? 1.40 : 1);
       const speedMult = (adm.speedMult || 1) * pSpeedMult * turboMult;
       const sprintSpeed = this.adrenaline > 0 ? 13.8 : (this.evacSpeedBoost ? 9.8 : 6.9);
       let speed = this.downed
@@ -896,11 +904,11 @@
             this.spike = Math.max(this.spike, 4.5);
             LO.audio.rootSnareFree && LO.audio.rootSnareFree();
           }
-        } else if (!this.adminFrozen && !this.downed && jumpDown && this.onGround && (adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina) || this.stamina > 12) && !wantCrouch) {
+        } else if (!this.adminFrozen && !this.downed && jumpDown && this.onGround && (hasInfStamina() || this.stamina > 12) && !wantCrouch) {
           const lowG = !!(LO.activeRunMods && LO.activeRunMods.lowGravity);
           this.vel.y = (adm.superJump ? 8.8 : 4.6) * (lowG ? 1.32 : 1); this.onGround = false;
           this.fallPeakY = this.pos.y;
-          if (!(adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina))) this.stamina -= 12;
+          if (!hasInfStamina()) this.stamina -= 12;
           this.spike = Math.max(this.spike, NOISE.jump);
           this.onDiscreteNoise && this.onDiscreteNoise(this.pos, NOISE.jump, 'jump');
           LO.audio.jumpGrunt();
@@ -953,8 +961,8 @@
       }
 
       // stamina
-      const hasInfStamina = !!(adm.infStamina || (LO.activeRunMods && LO.activeRunMods.infStamina));
-      if (hasInfStamina) {
+      const hasInfStam = hasInfStamina();
+      if (hasInfStam) {
         this.stamina = maxStam;
         this.exhausted = false;
         this.windedTimer = 0;
@@ -972,7 +980,7 @@
       } else {
         this.stamina = Math.min(maxStam, this.stamina + (moving ? 9 : 15) * windedMult * dt);
       }
-      if (!hasInfStamina) {
+      if (!hasInfStam) {
         if (this.windedTimer > 0) this.panting = Math.max(this.panting, this.windedTimer > 2.0 ? 1.0 : 0.7);
         if (sprinting && this.stamina < 40) this.panting = Math.max(this.panting, 0.6);
         if (!sprinting && this.windedTimer <= 0) this.panting = Math.max(0, this.panting - dt * (this.crouch > 0.5 ? 0.25 : 0.12));
@@ -1796,6 +1804,7 @@
     this._gearTacticalPouch = gearOn('tacticalPouch');
     this._gearHighBeam = gearOn('highBeamTorch');
     this._gearAdrenaline = gearOn('adrenalineShot');
+    this._gearAegisCore = gearOn('aegisCore');
     this.hasTracker = gearOn('motionTracker');
   };
 
@@ -2395,8 +2404,9 @@
     if ((LO.admin && LO.admin.god) || this.adminGod) return;
     const isHardcore = !!(LO.activeRunMods && LO.activeRunMods.hardcore);
     const hasHealth = !LO.ver || LO.ver().health;
-    const dDmg = (activeDiff().damageMult || 1) * (LO.activeRunMods && LO.activeRunMods.glassCannon ? 2 : 1);
+    const dDmg = (activeDiff().damageMult || 1) * (LO.activeRunMods && LO.activeRunMods.glassCannon ? 2 : 1) * (this._gearAegisCore ? 0.5 : 1);
     const scaled = Math.max(0, Math.round(amount * dDmg));
+    if (scaled > 0) this._aegisRegenDelay = 2.5;
     if (isHardcore && scaled > 0) {
       this.runDamageTaken = (this.runDamageTaken || 0) + Math.max(scaled, this.health);
       this.health = 0;

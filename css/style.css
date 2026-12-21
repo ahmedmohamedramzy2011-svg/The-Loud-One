@@ -4042,26 +4042,93 @@ body.mobile-opt #grain {
 /* ============================================================
    Difficulty, Progress, Run Summary, Keybind Remap & Accessibility
    ============================================================ */
+@keyframes insanityPulse {
+  0%, 100% {
+    box-shadow: 0 0 10px rgba(220, 18, 18, 0.55), inset 0 0 12px rgba(255, 36, 20, 0.28);
+    border-color: rgba(255, 58, 38, 0.9);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(255, 20, 20, 0.82), 0 0 34px rgba(130, 4, 8, 0.45), inset 0 0 18px rgba(255, 44, 24, 0.44);
+    border-color: #ff6248;
+  }
+}
+
+.diff-seg button {
+  transition: border-color 0.16s, background 0.16s, color 0.16s, box-shadow 0.18s, text-shadow 0.18s, transform 0.12s;
+}
+.diff-seg button[data-diff="easy"]:hover {
+  border-color: rgba(110, 212, 144, 0.55);
+  color: #cff5dc;
+}
+.diff-seg button[data-diff="normal"]:hover {
+  border-color: rgba(136, 186, 242, 0.55);
+  color: #dcebff;
+}
+.diff-seg button[data-diff="hard"]:hover {
+  border-color: rgba(242, 160, 68, 0.62);
+  color: #ffe3c2;
+}
+.diff-seg button[data-diff="nightmare"]:hover {
+  border-color: rgba(235, 68, 62, 0.72);
+  color: #ffd3cf;
+}
+.diff-seg button[data-diff="insanity"]:hover {
+  background: linear-gradient(180deg, rgba(46, 6, 8, 0.82), rgba(18, 2, 4, 0.92));
+  border-color: rgba(255, 46, 30, 0.82);
+  color: #ff6f5c;
+  text-shadow: 0 0 8px rgba(255, 28, 18, 0.55);
+}
+
 .diff-seg button[data-diff="easy"].active {
-  background: rgba(88, 175, 118, 0.24);
-  border-color: rgba(116, 214, 148, 0.72);
-  color: #dff7e6;
+  background: linear-gradient(180deg, rgba(48, 128, 78, 0.40), rgba(24, 68, 42, 0.48));
+  border-color: rgba(112, 224, 148, 0.82);
+  color: #e6ffed;
+  box-shadow: 0 0 12px rgba(72, 196, 114, 0.24), inset 0 0 10px rgba(96, 224, 136, 0.12);
+}
+.diff-seg button[data-diff="normal"].active {
+  background: linear-gradient(180deg, rgba(52, 92, 142, 0.42), rgba(24, 46, 76, 0.52));
+  border-color: rgba(132, 188, 250, 0.84);
+  color: #eaf3ff;
+  box-shadow: 0 0 12px rgba(92, 158, 236, 0.26), inset 0 0 10px rgba(120, 180, 250, 0.14);
 }
 .diff-seg button[data-diff="hard"].active {
-  background: rgba(217, 134, 52, 0.26);
-  border-color: rgba(242, 162, 76, 0.78);
-  color: #ffe9cf;
+  background: linear-gradient(180deg, rgba(168, 86, 20, 0.46), rgba(92, 42, 8, 0.58));
+  border-color: rgba(250, 166, 68, 0.9);
+  color: #ffecd2;
+  box-shadow: 0 0 14px rgba(242, 136, 36, 0.30), inset 0 0 10px rgba(255, 162, 58, 0.16);
 }
 .diff-seg button[data-diff="nightmare"].active {
-  background: rgba(196, 48, 48, 0.3);
-  border-color: rgba(245, 92, 92, 0.85);
-  color: #ffe0e0;
+  background: linear-gradient(180deg, rgba(154, 22, 26, 0.58), rgba(74, 8, 12, 0.72));
+  border-color: rgba(255, 86, 76, 0.92);
+  color: #ffe4e2;
+  box-shadow: 0 0 16px rgba(226, 38, 38, 0.42), inset 0 0 12px rgba(255, 68, 52, 0.20);
+  text-shadow: 0 0 8px rgba(255, 58, 42, 0.45);
 }
 .diff-seg button[data-diff="insanity"].active {
-  background: linear-gradient(135deg, rgba(168, 18, 56, 0.42), rgba(92, 14, 128, 0.42));
-  border-color: rgba(255, 78, 138, 0.92);
-  color: #fff0f5;
-  box-shadow: 0 0 12px rgba(255, 48, 108, 0.32);
+  background: linear-gradient(180deg, #1b0305 0%, #440509 54%, #0c0102 100%);
+  border-color: #ff3e2c;
+  color: #ff4a38;
+  letter-spacing: 2px;
+  text-shadow: 0 0 10px rgba(255, 28, 18, 0.9), 0 0 2px #000;
+  box-shadow: 0 0 14px rgba(232, 18, 18, 0.68), 0 0 28px rgba(120, 4, 8, 0.45), inset 0 0 14px rgba(255, 36, 20, 0.32);
+  animation: insanityPulse 2.1s ease-in-out infinite;
+}
+body.reduced-fx .diff-seg button[data-diff="insanity"].active {
+  animation: none;
+}
+
+#solo-diff-hint[data-diff="easy"],
+#coop-host-diff-hint[data-diff="easy"] { color: rgba(162, 228, 182, 0.86); }
+#solo-diff-hint[data-diff="normal"],
+#coop-host-diff-hint[data-diff="normal"] { color: rgba(176, 210, 248, 0.86); }
+#solo-diff-hint[data-diff="hard"],
+#coop-host-diff-hint[data-diff="hard"] { color: rgba(250, 198, 128, 0.90); }
+#solo-diff-hint[data-diff="nightmare"],
+#coop-host-diff-hint[data-diff="nightmare"] { color: rgba(255, 146, 138, 0.92); }
+#solo-diff-hint[data-diff="insanity"],
+#coop-host-diff-hint[data-diff="insanity"] {
+  color: #ff6958;
+  text-shadow: 0 0 8px rgba(190, 14, 14, 0.45);
 }
 
 .progress-panel,
@@ -4275,10 +4342,17 @@ body.mobile-opt #grain {
   color: #ebe4d8;
   white-space: nowrap;
 }
-#diff-hud-badge[data-diff="easy"] { color: #9de6b2; border-color: rgba(112, 212, 142, 0.48); }
-#diff-hud-badge[data-diff="hard"] { color: #f6b66f; border-color: rgba(242, 162, 76, 0.55); }
-#diff-hud-badge[data-diff="nightmare"] { color: #ff8e84; border-color: rgba(242, 92, 92, 0.65); }
-#diff-hud-badge[data-diff="insanity"] { color: #ff7ab0; border-color: rgba(255, 74, 142, 0.82); background: rgba(42, 8, 22, 0.86); }
+#diff-hud-badge[data-diff="easy"] { color: #8ee6aa; border-color: rgba(102, 214, 138, 0.56); background: rgba(14, 30, 20, 0.82); }
+#diff-hud-badge[data-diff="normal"] { color: #9fcaff; border-color: rgba(122, 180, 248, 0.56); background: rgba(14, 24, 38, 0.82); }
+#diff-hud-badge[data-diff="hard"] { color: #f8b45c; border-color: rgba(246, 158, 60, 0.68); background: rgba(34, 18, 8, 0.84); }
+#diff-hud-badge[data-diff="nightmare"] { color: #ff6e62; border-color: rgba(245, 72, 62, 0.76); background: rgba(36, 8, 10, 0.86); }
+#diff-hud-badge[data-diff="insanity"] {
+  color: #ff4534;
+  border-color: #ff3b2a;
+  background: linear-gradient(180deg, #1b0305, #0a0102);
+  box-shadow: 0 0 10px rgba(220, 18, 18, 0.55);
+  text-shadow: 0 0 6px rgba(255, 28, 18, 0.75);
+}
 #unranked-hud-badge {
   color: #ffba6b;
   border-color: rgba(242, 152, 64, 0.58);
@@ -4406,11 +4480,17 @@ body.hud-high-contrast #storm-hud-badge {
 .prog-medal-icon { font-size: 20px; line-height: 1; }
 .prog-medal-name { font-family: 'Anton', sans-serif; font-size: 12px; letter-spacing: 0.08em; color: #f0ece2; }
 .prog-medal-sub { font-family: 'Special Elite', monospace; font-size: 9px; letter-spacing: 0.1em; color: rgba(240, 236, 226, 0.65); }
-.prog-medal.earned.medal-easy { border-color: rgba(134, 214, 152, 0.55); background: rgba(34, 78, 46, 0.34); color: #8be0a0; }
-.prog-medal.earned.medal-normal { border-color: rgba(145, 195, 255, 0.55); background: rgba(24, 52, 86, 0.34); color: #9fcaff; }
-.prog-medal.earned.medal-hard { border-color: rgba(255, 184, 92, 0.6); background: rgba(88, 52, 16, 0.36); color: #ffc576; }
-.prog-medal.earned.medal-nightmare { border-color: rgba(255, 96, 96, 0.65); background: rgba(96, 18, 22, 0.4); color: #ff8e8e; }
-.prog-medal.earned.medal-insanity { border-color: rgba(255, 76, 146, 0.8); background: linear-gradient(135deg, rgba(110, 14, 42, 0.48), rgba(66, 14, 96, 0.46)); color: #ff9bc4; }
+.prog-medal.earned.medal-easy { border-color: rgba(112, 224, 148, 0.64); background: linear-gradient(180deg, rgba(38, 92, 56, 0.42), rgba(20, 50, 32, 0.48)); color: #8ee6aa; }
+.prog-medal.earned.medal-normal { border-color: rgba(132, 188, 250, 0.64); background: linear-gradient(180deg, rgba(36, 68, 112, 0.44), rgba(18, 34, 58, 0.52)); color: #9fcaff; }
+.prog-medal.earned.medal-hard { border-color: rgba(250, 166, 68, 0.72); background: linear-gradient(180deg, rgba(120, 62, 16, 0.46), rgba(62, 28, 6, 0.56)); color: #ffbe6e; }
+.prog-medal.earned.medal-nightmare { border-color: rgba(255, 86, 76, 0.76); background: linear-gradient(180deg, rgba(116, 18, 22, 0.52), rgba(52, 6, 10, 0.64)); color: #ff7266; }
+.prog-medal.earned.medal-insanity {
+  border-color: #ff3e2c;
+  background: linear-gradient(180deg, #1b0305 0%, #440509 54%, #0c0102 100%);
+  color: #ff4a38;
+  box-shadow: 0 0 12px rgba(232, 18, 18, 0.45), inset 0 0 12px rgba(255, 36, 20, 0.24);
+  text-shadow: 0 0 8px rgba(255, 28, 18, 0.7);
+}
 .prog-medal.earned.medal-secret { border-color: rgba(190, 140, 255, 0.72); background: rgba(58, 26, 96, 0.42); color: #d8b5ff; }
 
 .prog-ach-grid {

@@ -108,7 +108,8 @@
     this.root.visible = true;
     player.flickerForce = true;
     this.lightWasOff = !player.flashOn;
-    this.window = this.lightWasOff ? WINDOW + 1 : WINDOW;
+    const dWin = ((LO.getActiveDifficulty && LO.getActiveDifficulty().sneakyWindowMult) || 1);
+    this.window = (this.lightWasOff ? WINDOW + 1 : WINDOW) * dWin;
     this._stepCd = 0.22;
     if (this.breath) { this.breath.stop(); this.breath = null; }
     this.breath = LO.audio.sneakyBreath(this.root.position);
@@ -159,9 +160,10 @@
       this.root.lookAt(player.pos.x, 0, player.pos.z);
       this.root.visible = true;
       player.flickerForce = true;
-      // without the flashlight up you get an extra second to react
+      // without the flashlight up you get an extra second to react (scaled by difficulty)
       this.lightWasOff = !player.flashOn;
-      this.window = this.lightWasOff ? WINDOW + 1 : WINDOW;
+      const dWin = ((LO.getActiveDifficulty && LO.getActiveDifficulty().sneakyWindowMult) || 1);
+      this.window = (this.lightWasOff ? WINDOW + 1 : WINDOW) * dWin;
       this._stepCd = 0.22;
       this.breath = LO.audio.sneakyBreath(this.root.position);
       this.onAttack && this.onAttack(this.lightWasOff);

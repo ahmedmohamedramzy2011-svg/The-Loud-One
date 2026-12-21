@@ -5122,7 +5122,8 @@
       for (let i = 0; i < world.pickups.length; i++) {
         const p = world.pickups[i];
         if (!p) continue;
-        const taken = !!p.taken || (p.type === 'rock' && !showRocks) || (p.type === 'bandage' && !V().health);
+        const noBandages = !!(LO.getActiveDifficulty && LO.getActiveDifficulty().noBandages);
+        const taken = !!p.taken || (p.type === 'rock' && !showRocks) || (p.type === 'bandage' && (!V().health || noBandages));
         if (p.mesh) p.mesh.visible = !taken;
       }
     }
@@ -5863,8 +5864,9 @@
     ensureNvgCrate(false, true);
     const showRocks = V().rocks;
     if (world.shufflePickups) world.shufflePickups(seed !== undefined ? seed : ((Math.random() * 0x7fffffff) | 0));
+    const noBandages = !!(LO.getActiveDifficulty && LO.getActiveDifficulty().noBandages);
     world.pickups.forEach(p => {
-      p.taken = (p.type === 'rock' && !showRocks) || (p.type === 'bandage' && !V().health);
+      p.taken = (p.type === 'rock' && !showRocks) || (p.type === 'bandage' && (!V().health || noBandages));
       p.mesh.visible = !p.taken;
     });
     evidenceCount = 0; endingQueued = false;
@@ -9317,7 +9319,8 @@
             if (player.health > 0 && !player.downed) {
               player.triggerDizzy && player.triggerDizzy(0.65);
               A.staticBurst && A.staticBurst(null, 0.55, 0.55);
-              if (LO.activeRunMods && LO.activeRunMods.hardcore) {
+              const diffSn = (LO.getActiveDifficulty && LO.getActiveDifficulty()) || null;
+              if ((diffSn && diffSn.ambushLethal) || (LO.activeRunMods && LO.activeRunMods.hardcore)) {
                 dieBy('sneaky');
               } else {
                 player.damage(45, 'sneaky');
@@ -11527,7 +11530,10 @@
               btn.classList.toggle('active', btn.dataset.diff === cur.difficulty);
             });
           });
-          if (hintEl) hintEl.textContent = d.desc || '';
+          if (hintEl) {
+            hintEl.textContent = d.desc || '';
+            hintEl.dataset.diff = cur.difficulty;
+          }
         };
         segEls.forEach(segEl => {
           segEl.querySelectorAll('button[data-diff]').forEach(btn => {

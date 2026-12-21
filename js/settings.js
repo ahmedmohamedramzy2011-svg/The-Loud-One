@@ -216,28 +216,33 @@ window.LO = window.LO || {};
   const DIFFICULTIES = {
     easy: {
       id: 'easy', label: 'EASY', rank: 1,
-      desc: 'Forgiving patrols, slower enemies, lower damage & longer battery life.',
+      desc: 'Forgiving patrols, slower enemies, lower damage & longer battery life. Mimic & Sneaky One deal heavy damage only.',
       enemySpeed: 0.86, damageMult: 0.7, batteryDrain: 0.72, staminaDrain: 0.78, hearMult: 0.88,
+      ambushLethal: false, sneakyWindowMult: 1.0, mimicLimitMult: 1.0,
     },
     normal: {
       id: 'normal', label: 'NORMAL', rank: 2,
-      desc: 'Classic Hollow Creek balance — standard enemy speed, damage, and resource drain.',
+      desc: 'Classic Hollow Creek balance — Mimic & Sneaky One instant-kill if they catch you.',
       enemySpeed: 1.0, damageMult: 1.0, batteryDrain: 1.0, staminaDrain: 1.0, hearMult: 1.0,
+      ambushLethal: true, sneakyWindowMult: 1.0, mimicLimitMult: 1.0,
     },
     hard: {
       id: 'hard', label: 'HARD', rank: 3,
-      desc: 'Sharper hearing, faster predators, heavier hits, and faster battery drain.',
+      desc: 'Faster predators, heavier hits, sharper hearing, tighter Mimic/Sneaky One reaction windows & instant-kill ambushes.',
       enemySpeed: 1.14, damageMult: 1.35, batteryDrain: 1.25, staminaDrain: 1.18, hearMult: 1.12,
+      ambushLethal: true, sneakyWindowMult: 0.76, mimicLimitMult: 0.73,
     },
     nightmare: {
       id: 'nightmare', label: 'NIGHTMARE', rank: 4,
-      desc: 'Relentless speed, lethal strikes, keen hearing, and scarce endurance.',
+      desc: 'Relentless speed, lethal strikes, scarce endurance, very short Mimic/Sneaky One reaction windows & instant-kill ambushes.',
       enemySpeed: 1.26, damageMult: 1.75, batteryDrain: 1.48, staminaDrain: 1.35, hearMult: 1.24,
+      ambushLethal: true, sneakyWindowMult: 0.56, mimicLimitMult: 0.52,
     },
     insanity: {
       id: 'insanity', label: 'INSANITY', rank: 5,
-      desc: 'Hell on earth — 1.5× Siren Head speed & hearing, 2× damage & battery drain, 1.5× stamina drain.',
+      desc: 'Hell on earth — 1.5× speed & hearing, 2× damage & battery drain, 1.5× stamina drain, near-instant Mimic/Sneaky One kills, no bandages.',
       enemySpeed: 1.5, damageMult: 2.0, batteryDrain: 2.0, staminaDrain: 1.5, hearMult: 1.5,
+      ambushLethal: true, sneakyWindowMult: 0.36, mimicLimitMult: 0.30, noBandages: true,
     },
   };
   function normalizeDifficulty(id) {
@@ -334,7 +339,7 @@ window.LO = window.LO || {};
   }
 
   // ---------- Gear Catalog & Progression Stats ----------
-  const GEAR_ORDER = ['nvg', 'silentBoots', 'motionTracker', 'tacticalPouch', 'highBeamTorch', 'adrenalineShot'];
+  const GEAR_ORDER = ['nvg', 'tacticalPouch', 'highBeamTorch', 'silentBoots', 'motionTracker', 'adrenalineShot', 'aegisCore'];
   const GEAR_CATALOG = [
     {
       id: 'nvg',
@@ -345,39 +350,46 @@ window.LO = window.LO || {};
       strictNvg: true,
     },
     {
-      id: 'silentBoots',
-      name: 'Silent Boots',
-      tag: 'PASSIVE',
-      effect: 'Reduces walking, crouching, and sprinting footstep noise by 45%.',
-      requirement: 'Standard mode: escape on Hard+ difficulty, or escape taking under 25 damage.',
-    },
-    {
-      id: 'motionTracker',
-      name: 'Motion Tracker',
-      tag: 'ACTIVE · [5]',
-      effect: 'Pings the nearest major threat bearing & distance for 3.5s (12s cooldown).',
-      requirement: 'Standard mode: complete 2 escapes on v2.9.2 or newer.',
-    },
-    {
       id: 'tacticalPouch',
       name: 'Tactical Pouch',
       tag: 'PASSIVE',
       effect: 'Carry +1 extra Battery (3), Bandage (3), Noise Flare (3), and Rock (4).',
-      requirement: 'Standard mode: escape on Normal+ after using at least 3 survival items in one run.',
+      requirement: 'Standard mode: escape on Hard+ after using at least 3 survival items in one run.',
     },
     {
       id: 'highBeamTorch',
       name: 'High-Beam Torch',
       tag: 'PASSIVE',
       effect: '+45% flashlight beam range, brighter illumination, and 28% slower battery drain.',
-      requirement: 'Standard mode: escape on Normal+ without battery hitting 0%, or escape on Hard+.',
+      requirement: 'Standard mode: escape on Hard+ without battery hitting 0%, or escape on Nightmare+.',
+    },
+    {
+      id: 'silentBoots',
+      name: 'Silent Boots',
+      tag: 'PASSIVE',
+      effect: 'Reduces walking, crouching, and sprinting footstep noise by 45%.',
+      requirement: 'Standard mode: escape on Nightmare+, or escape on Hard+ taking under 15 damage.',
+    },
+    {
+      id: 'motionTracker',
+      name: 'Motion Tracker',
+      tag: 'ACTIVE · [5]',
+      effect: 'Pings the nearest major threat bearing & distance for 3.5s (12s cooldown).',
+      requirement: 'Standard mode: escape on Nightmare+ on v2.9.2 or newer.',
     },
     {
       id: 'adrenalineShot',
       name: 'Adrenaline Shot',
       tag: 'ACTIVE · [6]',
       effect: 'Start each run with 1 emergency syringe that triggers an 8.5s speed & stamina surge.',
-      requirement: 'Standard mode: escape on Nightmare difficulty.',
+      requirement: 'Standard mode: escape on Insanity difficulty.',
+    },
+    {
+      id: 'aegisCore',
+      name: 'Aegis Core',
+      tag: 'INSANITY · PASSIVE',
+      effect: 'OP RELIC — +40% speed, infinite stamina & battery, -50% damage taken, and passive HP regeneration (+6 HP/s out of combat).',
+      requirement: 'Standard mode: survive and escape Insanity difficulty.',
     },
   ];
   const ACHIEVEMENT_CATALOG = [
@@ -392,7 +404,7 @@ window.LO = window.LO || {};
     { id: 'scavenger', name: 'Field Scavenger', tag: 'ITEMS', desc: 'Use 5 or more items during a single escape.' },
     { id: 'battery_saver', name: 'Conservationist', tag: 'POWER', desc: 'Escape on Normal+ without battery hitting 0%.' },
     { id: 'speed_runner', name: 'Against the Clock', tag: 'SPEED', desc: 'Escape Hollow Creek in under 6 minutes.' },
-    { id: 'gear_collector', name: 'Fully Equipped', tag: 'GEAR', desc: 'Unlock all 6 challenge gear items.' },
+    { id: 'gear_collector', name: 'Fully Equipped', tag: 'GEAR', desc: 'Unlock all 7 challenge gear items.' },
   ];
   function sanitizeMedals(raw) {
     const r = (raw && typeof raw === 'object') ? raw : {};
@@ -830,13 +842,13 @@ window.LO = window.LO || {};
   }
   function getGearProgressHint(id) {
     if (isGearUnlocked(id)) return 'Unlocked';
-    const st = S.stats || sanitizeStats(null);
     if (id === 'nvg') return 'Standard: beat v2.9.2+ once';
-    if (id === 'silentBoots') return st.highestDifficulty && DIFFICULTIES[st.highestDifficulty].rank >= 3 ? 'Unlocked' : 'Standard: Hard+ or <25 dmg';
-    if (id === 'motionTracker') return `Standard: ${Math.min(2, st.escapes || 0)}/2 escapes (v2.9.2+)`;
-    if (id === 'tacticalPouch') return 'Standard: use 3+ items & escape';
-    if (id === 'highBeamTorch') return 'Standard: Normal+ battery > 0%';
-    if (id === 'adrenalineShot') return 'Standard: escape Nightmare';
+    if (id === 'tacticalPouch') return 'Standard: Hard+ with 3+ items used';
+    if (id === 'highBeamTorch') return 'Standard: Hard+ (battery > 0%) or Nightmare+';
+    if (id === 'silentBoots') return 'Standard: Nightmare+ or Hard+ <15 dmg';
+    if (id === 'motionTracker') return 'Standard: escape Nightmare+ (v2.9.2+)';
+    if (id === 'adrenalineShot') return 'Standard: escape Insanity';
+    if (id === 'aegisCore') return 'Standard: escape Insanity';
     return '';
   }
   function recordRevive(mods) {
@@ -925,11 +937,12 @@ window.LO = window.LO || {};
             newUnlocks.push(id);
           }
         };
-        if (diffRank >= 3 || damageTaken < 25) grant('silentBoots');
-        if (verNum(verId) >= NVG_MIN_VER_NUM && st.escapes >= 2) grant('motionTracker');
-        if (diffRank >= 2 && itemsUsed >= 3) grant('tacticalPouch');
-        if ((diffRank >= 2 && !batteryDepleted) || diffRank >= 3) grant('highBeamTorch');
-        if (diffRank >= 4) grant('adrenalineShot');
+        if (diffRank >= 3 && itemsUsed >= 3) grant('tacticalPouch');
+        if ((diffRank >= 3 && !batteryDepleted) || diffRank >= 4) grant('highBeamTorch');
+        if (diffRank >= 4 || (diffRank >= 3 && damageTaken < 15)) grant('silentBoots');
+        if (verNum(verId) >= NVG_MIN_VER_NUM && diffRank >= 4) grant('motionTracker');
+        if (diffRank >= 5) grant('adrenalineShot');
+        if (diffRank >= 5) grant('aegisCore');
 
         // Evaluate achievements (Standard mode only)
         const earnAch = id => {
