@@ -212,7 +212,7 @@ window.LO = window.LO || {};
   }
 
   // ---------- Difficulties ----------
-  const DIFFICULTY_ORDER = ['easy', 'normal', 'hard', 'nightmare'];
+  const DIFFICULTY_ORDER = ['easy', 'normal', 'hard', 'nightmare', 'insanity'];
   const DIFFICULTIES = {
     easy: {
       id: 'easy', label: 'EASY', rank: 1,
@@ -233,6 +233,11 @@ window.LO = window.LO || {};
       id: 'nightmare', label: 'NIGHTMARE', rank: 4,
       desc: 'Relentless speed, lethal strikes, keen hearing, and scarce endurance.',
       enemySpeed: 1.26, damageMult: 1.75, batteryDrain: 1.48, staminaDrain: 1.35, hearMult: 1.24,
+    },
+    insanity: {
+      id: 'insanity', label: 'INSANITY', rank: 5,
+      desc: 'Hell on earth — 1.5× Siren Head speed & hearing, 2× damage & battery drain, 1.5× stamina drain.',
+      enemySpeed: 1.5, damageMult: 2.0, batteryDrain: 2.0, staminaDrain: 1.5, hearMult: 1.5,
     },
   };
   function normalizeDifficulty(id) {
@@ -382,7 +387,8 @@ window.LO = window.LO || {};
     { id: 'storm_survivor', name: 'Eye of the Storm', tag: 'WEATHER', desc: 'Escape after surviving a heavy rainstorm.' },
     { id: 'untouched', name: 'Ghost of Hollow Creek', tag: 'STEALTH', desc: 'Escape taking 0 damage in Standard mode.' },
     { id: 'hard_survivor', name: 'Iron Will', tag: 'TIER', desc: 'Escape on Hard difficulty or higher.' },
-    { id: 'nightmare_legend', name: 'Nightmare Legend', tag: 'TIER', desc: 'Escape on Nightmare difficulty.' },
+    { id: 'nightmare_legend', name: 'Nightmare Legend', tag: 'TIER', desc: 'Escape on Nightmare difficulty or higher.' },
+    { id: 'insanity_survivor', name: 'Hell on Earth', tag: 'TIER', desc: 'Escape on Insanity difficulty.' },
     { id: 'scavenger', name: 'Field Scavenger', tag: 'ITEMS', desc: 'Use 5 or more items during a single escape.' },
     { id: 'battery_saver', name: 'Conservationist', tag: 'POWER', desc: 'Escape on Normal+ without battery hitting 0%.' },
     { id: 'speed_runner', name: 'Against the Clock', tag: 'SPEED', desc: 'Escape Hollow Creek in under 6 minutes.' },
@@ -395,6 +401,7 @@ window.LO = window.LO || {};
       normal: !!r.normal,
       hard: !!r.hard,
       nightmare: !!r.nightmare,
+      insanity: !!r.insanity,
       secret: !!r.secret,
       trueEnd: !!r.trueEnd,
     };
@@ -938,6 +945,7 @@ window.LO = window.LO || {};
         if (damageTaken === 0) earnAch('untouched');
         if (diffRank >= 3) earnAch('hard_survivor');
         if (diffRank >= 4) earnAch('nightmare_legend');
+        if (diffRank >= 5) earnAch('insanity_survivor');
         if (itemsUsed >= 5) earnAch('scavenger');
         if (diffRank >= 2 && !batteryDepleted) earnAch('battery_saver');
         if (durationSec > 0 && durationSec <= 360) earnAch('speed_runner');

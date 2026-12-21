@@ -167,7 +167,7 @@
     return MOD_KEYS.some(k => !!mods[k]);
   }
   function normalizeDiffId(raw) {
-    return (LO.Settings && LO.Settings.normalizeDifficulty) ? LO.Settings.normalizeDifficulty(raw) : (['easy', 'normal', 'hard', 'nightmare'].includes(raw) ? raw : 'normal');
+    return (LO.Settings && LO.Settings.normalizeDifficulty) ? LO.Settings.normalizeDifficulty(raw) : (['easy', 'normal', 'hard', 'nightmare', 'insanity'].includes(raw) ? raw : 'normal');
   }
   function normalizeModifiers(raw) {
     const r = (raw && typeof raw === 'object') ? raw : {};
@@ -2525,7 +2525,9 @@
       document.body.classList.toggle('sub-large', S.subtitleSize === 'large');
       document.body.classList.toggle('sub-xl', S.subtitleSize === 'xl');
       document.body.classList.toggle('reduced-fx', !!S.reducedFlashShake);
-      renderer.toneMappingExposure = 1.15 * S.brightness;
+      renderer.toneMappingExposure = _nvgHemiSaved
+        ? Math.max(1.15 * S.brightness * 1.45, 1.6)
+        : 1.15 * S.brightness;
       if (camera) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); }
       if (scene && scene.fog && state !== 'ending') {
         scene.fog.density = getBaseFogDensity();
@@ -4245,6 +4247,7 @@
         ['normal', 'NORMAL', 'Neutral Ending'],
         ['hard', 'HARD', 'Neutral Ending'],
         ['nightmare', 'NIGHTMARE', 'Neutral Ending'],
+        ['insanity', 'INSANITY', 'Neutral Ending'],
         ['secret', 'OVERRIDE', 'Bad Ending'],
       ];
       medalsGrid.innerHTML = medalDefs.map(([id, label, sub]) =>
@@ -7762,13 +7765,17 @@
       const tensionDens = (noFog || fullbright) ? 0 : evFrac * 0.0022;
       const extraDens = (noFog || fullbright) ? 0 : (storm.rain * rainBoost + tensionDens);
       const flashClear = noFog ? 0 : Math.min(extraDens * 0.4 + 0.002, visFlash * 0.0032);
-      scene.fog.density = Math.max(0.0001, baseDens + extraDens - flashClear);
+      scene.fog.density = Math.max(0.0001, (baseDens + extraDens - flashClear) * (_nvgHemiSaved ? 0.6 : 1));
       scene.fog.color.copy(_stormFogBase).lerp(_stormFogRain, storm.rain * 0.65);
+      if (_nvgHemiSaved) {
+        scene.fog.color.setHex(0x133b1d);
+      }
       if (visFlash > 0.01 && !fullbright) {
         scene.fog.color.lerp(_stormFogFlash, Math.min(0.85, visFlash * 0.72));
       }
       if (scene.background && scene.background.isColor) {
-        scene.background.copy(_stormBgBase);
+        if (_nvgHemiSaved) scene.background.setHex(0x103318);
+        else scene.background.copy(_stormBgBase);
         if (visFlash > 0.01 && !fullbright) {
           scene.background.lerp(_stormBgFlash, Math.min(0.85, visFlash * 0.65));
         }
@@ -8251,11 +8258,28 @@
           intensity: world.hemi.intensity,
           colorHex: world.hemi.color.getHex(),
           groundHex: world.hemi.groundColor.getHex(),
+          moonIntensity: world.moonLight ? world.moonLight.intensity : null,
+          moonColorHex: world.moonLight ? world.moonLight.color.getHex() : null,
+          exposure: renderer ? renderer.toneMappingExposure : null,
         };
       }
-      world.hemi.color.setHex(0x88ff9d);
-      world.hemi.groundColor.setHex(0x143319);
-      world.hemi.intensity = Math.max(_nvgHemiSaved.intensity, 1.05);
+      world.hemi.color.setHex(0xc8ffd4);
+      world.hemi.groundColor.setHex(0x479e58);
+      world.hemi.intensity = Math.max(_nvgHemiSaved.intensity, 2.35);
+      if (world.moonLight) {
+        world.moonLight.color.setHex(0xb8ffca);
+        world.moonLight.intensity = Math.max(_nvgHemiSaved.moonIntensity || 0, 1.55);
+      }
+      if (renderer) {
+        renderer.toneMappingExposure = Math.max(1.15 * S.brightness * 1.45, 1.6);
+      }
+      if (scene && scene.fog) {
+        scene.fog.color.setHex(0x133b1d);
+        scene.fog.density = Math.max(0.0001, getBaseFogDensity() * 0.6);
+      }
+      if (scene && scene.background && scene.background.isColor) {
+        scene.background.setHex(0x103318);
+      }
     } else {
       restoreNvgLighting();
     }
@@ -8265,7 +8289,21 @@
     world.hemi.color.setHex(_nvgHemiSaved.colorHex);
     world.hemi.groundColor.setHex(_nvgHemiSaved.groundHex);
     world.hemi.intensity = _nvgHemiSaved.intensity;
+    if (world.moonLight && _nvgHemiSaved.moonIntensity !== null) {
+      world.moonLight.color.setHex(_nvgHemiSaved.moonColorHex);
+      world.moonLight.intensity = _nvgHemiSaved.moonIntensity;
+    }
+    if (renderer && _nvgHemiSaved.exposure !== null) {
+      renderer.toneMappingExposure = 1.15 * S.brightness;
+    }
     _nvgHemiSaved = null;
+    if (scene && scene.fog && state !== 'ending') {
+      scene.fog.color.copy(_stormFogBase);
+      scene.fog.density = getBaseFogDensity();
+    }
+    if (scene && scene.background && scene.background.isColor) {
+      scene.background.copy(_stormBgBase);
+    }
   }
   function hudEl(key, getter) { return _hud[key] || (_hud[key] = getter()); }
   function resetHudCache() {

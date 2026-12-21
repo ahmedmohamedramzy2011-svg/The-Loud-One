@@ -3602,31 +3602,31 @@ body.touch #downed-banner { bottom: calc(168px + env(safe-area-inset-bottom)); }
 #nvg-overlay .nvg-tint {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(16, 92, 34, 0.24), rgba(26, 148, 52, 0.20) 55%, rgba(8, 48, 18, 0.30));
+  background: linear-gradient(180deg, rgba(44, 198, 78, 0.20), rgba(62, 232, 98, 0.17) 55%, rgba(28, 138, 52, 0.22));
   mix-blend-mode: screen;
 }
 body.low-perf #nvg-overlay .nvg-tint,
 body.mobile-opt #nvg-overlay .nvg-tint {
   mix-blend-mode: normal;
-  background: linear-gradient(180deg, rgba(18, 118, 42, 0.20), rgba(28, 165, 58, 0.16) 55%, rgba(8, 62, 22, 0.24));
+  background: linear-gradient(180deg, rgba(36, 178, 68, 0.16), rgba(48, 212, 82, 0.14) 55%, rgba(20, 118, 42, 0.18));
 }
 #nvg-overlay .nvg-scan {
   position: absolute;
   inset: 0;
   background-image: repeating-linear-gradient(
     0deg,
-    rgba(0, 0, 0, 0.16) 0px,
-    rgba(0, 0, 0, 0.16) 1px,
-    rgba(60, 255, 100, 0.03) 1px,
-    rgba(60, 255, 100, 0.03) 3px
+    rgba(0, 0, 0, 0.08) 0px,
+    rgba(0, 0, 0, 0.08) 1px,
+    rgba(110, 255, 138, 0.04) 1px,
+    rgba(110, 255, 138, 0.04) 3px
   );
-  opacity: 0.72;
+  opacity: 0.45;
 }
 #nvg-overlay .nvg-mask {
   position: absolute;
   inset: 0;
-  background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 48%, rgba(4, 20, 8, 0.42) 74%, rgba(0, 6, 2, 0.88) 100%);
-  box-shadow: inset 0 0 90px rgba(32, 210, 74, 0.18);
+  background: radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 62%, rgba(6, 30, 12, 0.22) 84%, rgba(2, 12, 4, 0.50) 100%);
+  box-shadow: inset 0 0 70px rgba(72, 255, 112, 0.16);
 }
 #nvg-overlay .nvg-flash-bloom {
   position: absolute;
@@ -3691,13 +3691,13 @@ body.mobile-opt #nvg-overlay .nvg-tint {
 }
 body.mobile-opt #nvg-overlay .nvg-tint {
   mix-blend-mode: normal;
-  background: rgba(24, 138, 48, 0.18);
+  background: rgba(44, 196, 76, 0.14);
 }
 body.mobile-opt #nvg-overlay .nvg-scan {
   display: none;
 }
 body.nvg-on #vignette {
-  opacity: 0.25;
+  opacity: 0.05;
 }
 
 /* ---------- v2.9.2: Mobile Admin Panel Trigger ---------- */
@@ -4057,6 +4057,12 @@ body.mobile-opt #grain {
   border-color: rgba(245, 92, 92, 0.85);
   color: #ffe0e0;
 }
+.diff-seg button[data-diff="insanity"].active {
+  background: linear-gradient(135deg, rgba(168, 18, 56, 0.42), rgba(92, 14, 128, 0.42));
+  border-color: rgba(255, 78, 138, 0.92);
+  color: #fff0f5;
+  box-shadow: 0 0 12px rgba(255, 48, 108, 0.32);
+}
 
 .progress-panel,
 .bestiary-progress-panel,
@@ -4272,6 +4278,7 @@ body.mobile-opt #grain {
 #diff-hud-badge[data-diff="easy"] { color: #9de6b2; border-color: rgba(112, 212, 142, 0.48); }
 #diff-hud-badge[data-diff="hard"] { color: #f6b66f; border-color: rgba(242, 162, 76, 0.55); }
 #diff-hud-badge[data-diff="nightmare"] { color: #ff8e84; border-color: rgba(242, 92, 92, 0.65); }
+#diff-hud-badge[data-diff="insanity"] { color: #ff7ab0; border-color: rgba(255, 74, 142, 0.82); background: rgba(42, 8, 22, 0.86); }
 #unranked-hud-badge {
   color: #ffba6b;
   border-color: rgba(242, 152, 64, 0.58);
@@ -4379,7 +4386,7 @@ body.hud-high-contrast #storm-hud-badge {
 
 .prog-medals-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 18px;
 }
@@ -4403,6 +4410,7 @@ body.hud-high-contrast #storm-hud-badge {
 .prog-medal.earned.medal-normal { border-color: rgba(145, 195, 255, 0.55); background: rgba(24, 52, 86, 0.34); color: #9fcaff; }
 .prog-medal.earned.medal-hard { border-color: rgba(255, 184, 92, 0.6); background: rgba(88, 52, 16, 0.36); color: #ffc576; }
 .prog-medal.earned.medal-nightmare { border-color: rgba(255, 96, 96, 0.65); background: rgba(96, 18, 22, 0.4); color: #ff8e8e; }
+.prog-medal.earned.medal-insanity { border-color: rgba(255, 76, 146, 0.8); background: linear-gradient(135deg, rgba(110, 14, 42, 0.48), rgba(66, 14, 96, 0.46)); color: #ff9bc4; }
 .prog-medal.earned.medal-secret { border-color: rgba(190, 140, 255, 0.72); background: rgba(58, 26, 96, 0.42); color: #d8b5ff; }
 
 .prog-ach-grid {
