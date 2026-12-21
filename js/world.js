@@ -64,6 +64,9 @@
       debrisGroup: new THREE.Group(),
       fenceDebrisGroup: new THREE.Group(),
       barricades: [],
+      abandonedCars: [],
+      evAbandonedCars: [],
+      roadblockRoot: null,
       noisyObjects: [],
       trails: [],
       lookout: null,
@@ -867,11 +870,19 @@
         const c = Math.abs(Math.cos(ry || 0)), s2 = Math.abs(Math.sin(ry || 0));
         const hw = (2 * c + 4.5 * s2) / 2 + 0.1, hd = (2 * s2 + 4.5 * c) / 2 + 0.1;
         collider(x - hw, x + hw, z - hd, z + hd, 1.6);
-        addOccluder(body);
+        if (opts.keepDynamic) {
+          g.userData.keepDynamic = true;
+          const outOcc = [];
+          mergeSubtreeByMaterial(g, { target: g, ignoreRootKeepDynamic: true, occSet: new Set([body]), outOccluders: outOcc });
+          outOcc.forEach(addOccluder);
+        } else {
+          addOccluder(body);
+        }
       } else {
         // Merge standalone cutscene / evidence / parked cars internally by material (~35 -> ~9 draw calls)
         mergeSubtreeByMaterial(g, { target: g });
       }
+      if (opts.keepDynamic) g.userData.keepDynamic = true;
       return g;
     }
     W.car = car;
@@ -2617,7 +2628,8 @@
             const cry = R(0, 6.28);
             const [bx0, bx1, bz0, bz1] = rotBoxExtents(cx + ox, cz + oz, 2.0, 4.5, cry);
             if (canPlaceBox(bx0, bx1, bz0, bz1, 0.5)) {
-              car(cx + ox, cz + oz, cry, { flipped: rand() < 0.2 });
+              const abCar = car(cx + ox, cz + oz, cry, { flipped: rand() < 0.2, keepDynamic: true });
+              W.abandonedCars.push(abCar);
               reserveBox(bx0, bx1, bz0, bz1, 'car');
               break;
             }
@@ -3197,7 +3209,8 @@
         if (nearIntersection(cx0, cz0, 1.8)) continue;
         const [bx0, bx1, bz0, bz1] = rotBoxExtents(cx0, cz0, 2.0, 4.5, ry);
         if (!canPlaceBox(bx0, bx1, bz0, bz1, 0.65)) continue;
-        car(cx0, cz0, ry, { flipped: rand() < 0.15 });
+        const abCar = car(cx0, cz0, ry, { flipped: rand() < 0.15, keepDynamic: true });
+        W.abandonedCars.push(abCar);
         reserveBox(bx0, bx1, bz0, bz1, 'car');
         break;
       }
@@ -3690,6 +3703,7 @@
     {
       const barRoot = new THREE.Group();
       barRoot.userData.keepDynamic = true;
+      W.roadblockRoot = barRoot;
       W.root.add(barRoot);
       const rammedDebris = new THREE.Group();
       barRoot.add(rammedDebris);
@@ -7896,6 +7910,7 @@
         if (g && g.dispose) g.dispose();
       }
       W._evOwnedGeos.length = 0;
+      W.evAbandonedCars.length = 0;
       W.evGroup.clear();
       W.evColliders.length = 0; W.evOccluders.length = 0;
       W.evidence = [];
@@ -8018,11 +8033,13 @@
       {
         const sp = streetPoint(2.9);
         const ry = (sp.vertical ? 0 : Math.PI / 2) + (r() - 0.5) * 1.2;
-        const g = car(sp.x, sp.z, ry, { police: true, crushed: true, parent: W.evGroup, noCollide: true });
+        const g = car(sp.x, sp.z, ry, { police: true, crushed: true, parent: W.evGroup, noCollide: true, keepDynamic: true });
+        W.evAbandonedCars.push(g);
         evCol(sp.x - 2.4, sp.x + 2.4, sp.z - 2.4, sp.z + 2.4, 1.2);
-        rubblePile(sp.x, sp.z, 3.5, 5, W.evGroup);
+        const rubG = new THREE.Group(); rubG.userData.keepDynamic = true; W.evGroup.add(rubG);
+        rubblePile(sp.x, sp.z, 3.5, 5, rubG);
+        W.evAbandonedCars.push(rubG);
         W.evidence.push({ id: 'police', name: 'Crushed police cruiser', pos: new THREE.Vector3(sp.x, 0.6, sp.z), maxDist: 16, found: false, margin: 3 });
-        void g;
       }
       // 3. giant claw marks — outside on a wall, or inside a clean room
       {
@@ -8147,9 +8164,12 @@
       // 7. optional forest evidence — wrecked ranger truck & claw-scarred pole in the North Woodland Ring
       if (!LO.ver || LO.ver().forestRing) {
         const rx = -27, rz = 138;
-        car(rx, rz, 0.42, { crushed: true, paint: mat({ color: 0x2c4732, roughness: 0.5, metalness: 0.3 }), parent: W.evGroup, noCollide: true });
+        const g = car(rx, rz, 0.42, { crushed: true, paint: mat({ color: 0x2c4732, roughness: 0.5, metalness: 0.3 }), parent: W.evGroup, noCollide: true, keepDynamic: true });
+        W.evAbandonedCars.push(g);
         evCol(rx - 2.2, rx + 2.2, rz - 2.2, rz + 2.2, 1.3);
-        rubblePile(rx, rz, 3.2, 4, W.evGroup);
+        const rubG = new THREE.Group(); rubG.userData.keepDynamic = true; W.evGroup.add(rubG);
+        rubblePile(rx, rz, 3.2, 4, rubG);
+        W.evAbandonedCars.push(rubG);
         box(0.24, 3.2, 0.24, M.wood, rx + 2.4, 1.45, rz - 1.6, { ry: 0.35, rz: 0.42, parent: W.evGroup, cast: false });
         const gouge = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 2.2), decalMat(clawTex));
         gouge.position.set(rx + 2.32, 1.5, rz - 1.45);

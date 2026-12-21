@@ -1946,10 +1946,29 @@
       if (W.moonHalo) W.moonHalo.visible = origHaloVis;
       if (W.setStreetlightBlackout) W.setStreetlightBlackout(origBlackout);
       if (ctx.hazards && ctx.hazards.root) ctx.hazards.root.visible = origHazardsVis;
+      for (let i = 0; i < savedAbandonedVis.length; i++) {
+        savedAbandonedVis[i].obj.visible = savedAbandonedVis[i].vis;
+      }
       W._lastPineCullR = -1;
       for (let i = 0; i < disposeList.length; i++) { try { disposeList[i](); } catch (_) {} }
       W.root.remove(group);
     });
+
+    const savedAbandonedVis = [];
+    const seenAb = new Set();
+    const recordAb = obj => {
+      if (!obj || seenAb.has(obj)) return;
+      seenAb.add(obj);
+      savedAbandonedVis.push({ obj, vis: obj.visible });
+    };
+    if (Array.isArray(W.abandonedCars)) W.abandonedCars.forEach(recordAb);
+    if (Array.isArray(W.evAbandonedCars)) W.evAbandonedCars.forEach(recordAb);
+    if (W.roadblockRoot) recordAb(W.roadblockRoot);
+    const setAbandonedTownVis = vis => {
+      for (let i = 0; i < savedAbandonedVis.length; i++) {
+        savedAbandonedVis[i].obj.visible = vis ? savedAbandonedVis[i].vis : false;
+      }
+    };
 
     const origHazardsVis = (ctx.hazards && ctx.hazards.root) ? ctx.hazards.root.visible : true;
     if (ctx.hazards && ctx.hazards.root) ctx.hazards.root.visible = false;
@@ -2459,18 +2478,42 @@
     const happyTown = new THREE.Group();
     happyTown.visible = false;
     const civColors = [0xd6453a, 0x3b7ec2, 0xf2f0ea, 0xe8b93a, 0x4b9468, 0x7b8896, 0xe07655];
+    const civMats = civColors.map(col => trackRes(new THREE.MeshLambertMaterial({ color: col })));
     const civCars = [];
     const civDefs = [
-      { axis: 'z', lane: 3.1, start: -95, dir: 1, spd: 13.5, col: civColors[0] },
-      { axis: 'z', lane: -3.1, start: 85, dir: -1, spd: 12.0, col: civColors[1] },
-      { axis: 'z', lane: 3.1, start: -32, dir: 1, spd: 11.5, col: civColors[2] },
-      { axis: 'z', lane: -3.1, start: 18, dir: -1, spd: 14.0, col: civColors[3] },
-      { axis: 'x', lane: -52 + 3.0, start: -92, dir: 1, spd: 12.5, col: civColors[4] },
-      { axis: 'x', lane: -52 - 3.0, start: 92, dir: -1, spd: 13.0, col: civColors[5] },
-      { axis: 'x', lane: 0 + 3.0, start: -70, dir: 1, spd: 11.8, col: civColors[6] },
+      // Main Street (x = 0)
+      { axis: 'z', lane: 3.1, start: -94, dir: 1, spd: 13.5, ci: 0 },
+      { axis: 'z', lane: 3.1, start: -36, dir: 1, spd: 11.8, ci: 2 },
+      { axis: 'z', lane: 3.1, start: 26, dir: 1, spd: 12.6, ci: 4 },
+      { axis: 'z', lane: -3.1, start: 86, dir: -1, spd: 12.2, ci: 1 },
+      { axis: 'z', lane: -3.1, start: 20, dir: -1, spd: 13.8, ci: 3 },
+      { axis: 'z', lane: -3.1, start: -44, dir: -1, spd: 11.5, ci: 5 },
+      // West Avenue (x = -52)
+      { axis: 'z', lane: -52 + 3.1, start: -78, dir: 1, spd: 12.4, ci: 6 },
+      { axis: 'z', lane: -52 + 3.1, start: 18, dir: 1, spd: 13.1, ci: 1 },
+      { axis: 'z', lane: -52 - 3.1, start: 64, dir: -1, spd: 11.9, ci: 0 },
+      { axis: 'z', lane: -52 - 3.1, start: -24, dir: -1, spd: 12.8, ci: 2 },
+      // East Avenue (x = +52)
+      { axis: 'z', lane: 52 + 3.1, start: -62, dir: 1, spd: 12.7, ci: 3 },
+      { axis: 'z', lane: 52 + 3.1, start: 34, dir: 1, spd: 11.6, ci: 5 },
+      { axis: 'z', lane: 52 - 3.1, start: 72, dir: -1, spd: 13.3, ci: 4 },
+      { axis: 'z', lane: 52 - 3.1, start: -18, dir: -1, spd: 12.1, ci: 6 },
+      // Cross-street z = -52
+      { axis: 'x', lane: -52 + 3.0, start: -90, dir: 1, spd: 12.5, ci: 4 },
+      { axis: 'x', lane: -52 + 3.0, start: 12, dir: 1, spd: 11.7, ci: 6 },
+      { axis: 'x', lane: -52 - 3.0, start: 90, dir: -1, spd: 13.0, ci: 5 },
+      { axis: 'x', lane: -52 - 3.0, start: -16, dir: -1, spd: 12.3, ci: 2 },
+      // Cross-street z = 0
+      { axis: 'x', lane: 3.0, start: -72, dir: 1, spd: 11.8, ci: 6 },
+      { axis: 'x', lane: 3.0, start: 28, dir: 1, spd: 13.2, ci: 0 },
+      { axis: 'x', lane: -3.0, start: 68, dir: -1, spd: 12.6, ci: 3 },
+      { axis: 'x', lane: -3.0, start: -28, dir: -1, spd: 11.9, ci: 1 },
+      // Cross-street z = +52
+      { axis: 'x', lane: 52 + 3.0, start: -64, dir: 1, spd: 12.4, ci: 2 },
+      { axis: 'x', lane: 52 - 3.0, start: 62, dir: -1, spd: 12.9, ci: 5 },
     ];
     civDefs.forEach(d => {
-      const pMat = trackRes(new THREE.MeshLambertMaterial({ color: d.col }));
+      const pMat = civMats[d.ci % civMats.length];
       const cm = W.car(d.axis === 'z' ? d.lane : d.start, d.axis === 'z' ? d.start : d.lane,
         d.axis === 'z' ? (d.dir > 0 ? 0 : Math.PI) : (d.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5),
         { headlightsOn: false, noCollide: true, paint: pMat, parent: happyTown });
@@ -2483,24 +2526,67 @@
     });
     const people = [];
     const coatCols = [0xc94f3d, 0x2f6cb0, 0xd8a832, 0x4b9464, 0x8b5ca8, 0xd97d3b, 0xe8e4d8, 0x3b8c9e];
+    const coatMats = coatCols.map(col => trackRes(new THREE.MeshLambertMaterial({ color: col })));
     const skinMat = trackRes(new THREE.MeshLambertMaterial({ color: 0xebd0b3 }));
     const pantMat = trackRes(new THREE.MeshLambertMaterial({ color: 0x363b45 }));
-    for (let i = 0; i < 16; i++) {
-      const pg = new THREE.Group();
-      const coatMat = trackRes(new THREE.MeshLambertMaterial({ color: coatCols[i % coatCols.length] }));
-      const legL = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.18, 0.72, 0.18)), pantMat); legL.position.set(-0.11, 0.36, 0);
-      const legR = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.18, 0.72, 0.18)), pantMat); legR.position.set(0.11, 0.36, 0);
-      const torso = new THREE.Mesh(trackRes(new THREE.BoxGeometry(0.46, 0.68, 0.28)), coatMat); torso.position.y = 1.06;
-      const head = new THREE.Mesh(trackRes(new THREE.SphereGeometry(0.20, 8, 8)), skinMat); head.position.y = 1.62;
-      pg.add(legL, legR, torso, head);
-      const side = i % 2 === 0 ? -7.2 : 7.2;
-      const z0 = -80 + (i * 10.5);
-      const dir = i % 4 < 2 ? 1 : -1;
-      pg.position.set(side + (Math.random() - 0.5) * 1.1, 0.14, z0);
-      pg.rotation.y = dir > 0 ? 0 : Math.PI;
-      happyTown.add(pg);
-      people.push({ g: pg, legL, legR, side: pg.position.x, z: z0, dir, spd: 1.55 + (i % 3) * 0.35, phase: i * 1.2 });
+    const legGeo = trackRes(new THREE.BoxGeometry(0.18, 0.72, 0.18));
+    const torsoGeo = trackRes(new THREE.BoxGeometry(0.46, 0.68, 0.28));
+    const headGeo = trackRes(new THREE.SphereGeometry(0.20, 8, 8));
+    const armGeo = trackRes(new THREE.BoxGeometry(0.15, 0.46, 0.15));
+    const handGeo = trackRes(new THREE.BoxGeometry(0.13, 0.13, 0.13));
+    const pedSpecs = [];
+    // Main Street sidewalks (14 residents)
+    for (let i = 0; i < 14; i++) {
+      pedSpecs.push({ axis: 'z', lane: i % 2 === 0 ? -7.2 : 7.2, pos: -80 + i * 12.2, dir: i % 4 < 2 ? 1 : -1 });
     }
+    // Cross-street z = -52 sidewalks (8 residents)
+    for (let i = 0; i < 8; i++) {
+      pedSpecs.push({ axis: 'x', lane: -52 + (i % 2 === 0 ? -7.2 : 7.2), pos: -84 + i * 24, dir: i % 4 < 2 ? 1 : -1 });
+    }
+    // Cross-street z = 0 sidewalks (8 residents)
+    for (let i = 0; i < 8; i++) {
+      pedSpecs.push({ axis: 'x', lane: i % 2 === 0 ? -7.2 : 7.2, pos: -76 + i * 22, dir: i % 4 < 2 ? -1 : 1 });
+    }
+    // Cross-street z = +52 sidewalks (6 residents)
+    for (let i = 0; i < 6; i++) {
+      pedSpecs.push({ axis: 'x', lane: 52 + (i % 2 === 0 ? -7.2 : 7.2), pos: -70 + i * 28, dir: i % 2 === 0 ? 1 : -1 });
+    }
+    // West Avenue x = -52 sidewalks (6 residents)
+    for (let i = 0; i < 6; i++) {
+      pedSpecs.push({ axis: 'z', lane: -52 + (i % 2 === 0 ? -7.2 : 7.2), pos: -72 + i * 28, dir: i % 2 === 0 ? 1 : -1 });
+    }
+    // East Avenue x = +52 sidewalks (6 residents)
+    for (let i = 0; i < 6; i++) {
+      pedSpecs.push({ axis: 'z', lane: 52 + (i % 2 === 0 ? -7.2 : 7.2), pos: -68 + i * 27, dir: i % 2 === 0 ? -1 : 1 });
+    }
+    pedSpecs.forEach((sp, i) => {
+      const pg = new THREE.Group();
+      const coatMat = coatMats[i % coatMats.length];
+      const legL = new THREE.Mesh(legGeo, pantMat); legL.position.set(-0.11, 0.36, 0);
+      const legR = new THREE.Mesh(legGeo, pantMat); legR.position.set(0.11, 0.36, 0);
+      const torso = new THREE.Mesh(torsoGeo, coatMat); torso.position.y = 1.06;
+      const head = new THREE.Mesh(headGeo, skinMat); head.position.y = 1.62;
+      const armL = new THREE.Group(); armL.position.set(-0.31, 1.36, 0);
+      const armLM = new THREE.Mesh(armGeo, coatMat); armLM.position.y = -0.20;
+      const handL = new THREE.Mesh(handGeo, skinMat); handL.position.y = -0.47;
+      armL.add(armLM, handL);
+      const armR = new THREE.Group(); armR.position.set(0.31, 1.36, 0);
+      const armRM = new THREE.Mesh(armGeo, coatMat); armRM.position.y = -0.20;
+      const handR = new THREE.Mesh(handGeo, skinMat); handR.position.y = -0.47;
+      armR.add(armRM, handR);
+      pg.add(legL, legR, torso, head, armL, armR);
+      const jitter = ((i * 7) % 11 - 5) * 0.11;
+      const lanePos = sp.lane + jitter;
+      if (sp.axis === 'z') {
+        pg.position.set(lanePos, 0.14, sp.pos);
+        pg.rotation.y = sp.dir > 0 ? 0 : Math.PI;
+      } else {
+        pg.position.set(sp.pos, 0.14, lanePos);
+        pg.rotation.y = sp.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      }
+      happyTown.add(pg);
+      people.push({ g: pg, legL, legR, armL, armR, axis: sp.axis, pos: sp.pos, dir: sp.dir, spd: 1.50 + (i % 3) * 0.35, phase: i * 1.15 });
+    });
     const birds = [];
     const birdMat = trackRes(new THREE.MeshBasicMaterial({ color: 0x3b4450, side: THREE.DoubleSide }));
     for (let i = 0; i < 10; i++) {
@@ -2647,6 +2733,7 @@
         fbMimic.visible = false; fbSneaky.visible = false; fbFast.visible = false; fbHound.visible = false; fbMoth.visible = false;
       } else if (stage === 'aftermath') {
         applyGoldenMorning();
+        setAbandonedTownVis(false);
         happyTown.visible = true;
         peaceBeacon.visible = true;
         forceNoCull(happyTown);
@@ -2657,7 +2744,8 @@
         renderer.render(sc, cam);
         if (gl && gl.finish) gl.finish();
         restoreCull();
-        // Restore clean start state
+        // Restore clean start state (abandoned town stays visible during Acts 1-5 twilight)
+        setAbandonedTownVis(true);
         domeMesh.visible = false; domeMat.opacity = 0; domeMesh.scale.set(1, 1, 1);
         ringMesh.visible = false; ringMat.opacity = 0; ringMesh.scale.set(1, 1, 1);
         vertRingMesh.visible = false; vertRingMat.opacity = 0; vertRingMesh.scale.set(1, 1, 1);
@@ -2869,6 +2957,7 @@
         fbMimic.visible = false; fbSneaky.visible = false; fbFast.visible = false; fbHound.visible = false; fbMoth.visible = false;
         peaceBeacon.visible = true;
         happyTown.visible = true;
+        setAbandonedTownVis(false);
         if (ctx.hazards && ctx.hazards.root) ctx.hazards.root.visible = false;
         if (rb) rb.intensity = 0;
         if (rf) rf.intensity = 0;
@@ -3259,12 +3348,15 @@
         });
         for (let i = 0; i < people.length; i++) {
           const p = people[i];
-          p.z += p.dir * p.spd * dt;
-          if (p.dir > 0 && p.z > 88) p.z = -88;
-          if (p.dir < 0 && p.z < -88) p.z = 88;
-          p.g.position.z = p.z;
+          p.pos += p.dir * p.spd * dt;
+          const lim = p.axis === 'z' ? 88 : 92;
+          if (p.dir > 0 && p.pos > lim) p.pos = -lim;
+          if (p.dir < 0 && p.pos < -lim) p.pos = lim;
+          if (p.axis === 'z') p.g.position.z = p.pos;
+          else p.g.position.x = p.pos;
           const sw = Math.sin(t * 5.2 + p.phase) * 0.42;
           p.legL.rotation.x = sw; p.legR.rotation.x = -sw;
+          p.armL.rotation.x = -sw * 0.85; p.armR.rotation.x = sw * 0.85;
         }
         for (let i = 0; i < birds.length; i++) {
           const b = birds[i];
