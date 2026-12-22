@@ -423,9 +423,9 @@ window.LO = window.LO || {};
     { id: 'speed_runner', name: 'Against the Clock', tag: 'SPEED', desc: 'Escape Hollow Creek in under 6 minutes.' },
     { id: 'gear_collector', name: 'Fully Equipped', tag: 'GEAR', desc: 'Unlock all 7 challenge gear items.' },
   ];
-  function sanitizeMedals(raw) {
+  function sanitizeMedals(raw, minRank) {
     const r = (raw && typeof raw === 'object') ? raw : {};
-    return {
+    const out = {
       easy: !!r.easy,
       normal: !!r.normal,
       hard: !!r.hard,
@@ -435,6 +435,22 @@ window.LO = window.LO || {};
       secret: !!r.secret,
       trueEnd: !!r.trueEnd,
     };
+    let maxRank = Number(minRank) || 0;
+    for (let i = 0; i < DIFFICULTY_ORDER.length; i++) {
+      const id = DIFFICULTY_ORDER[i];
+      if (out[id] && DIFFICULTIES[id] && DIFFICULTIES[id].rank > maxRank) {
+        maxRank = DIFFICULTIES[id].rank;
+      }
+    }
+    if (maxRank > 0) {
+      for (let i = 0; i < DIFFICULTY_ORDER.length; i++) {
+        const id = DIFFICULTY_ORDER[i];
+        if (DIFFICULTIES[id] && DIFFICULTIES[id].rank <= maxRank) {
+          out[id] = true;
+        }
+      }
+    }
+    return out;
   }
   function sanitizeStats(raw) {
     const r = (raw && typeof raw === 'object') ? raw : {};
@@ -445,6 +461,8 @@ window.LO = window.LO || {};
         if (r.achievements[k]) ach[k] = Number(r.achievements[k]) || 1;
       }
     }
+    const highestDifficulty = DIFFICULTIES[r.highestDifficulty] ? r.highestDifficulty : '';
+    const bestRank = highestDifficulty ? DIFFICULTIES[highestDifficulty].rank : 0;
     return {
       totalRuns: Math.max(0, Math.floor(Number(r.totalRuns) || 0)),
       escapes: Math.max(0, Math.floor(Number(r.escapes) || 0)),
@@ -452,11 +470,11 @@ window.LO = window.LO || {};
       secretEscapes: Math.max(0, Math.floor(Number(r.secretEscapes) || 0)),
       trueEscapes: Math.max(0, Math.floor(Number(r.trueEscapes) || 0)),
       bestEscapeSec: numOrNull(r.bestEscapeSec),
-      highestDifficulty: DIFFICULTIES[r.highestDifficulty] ? r.highestDifficulty : '',
+      highestDifficulty,
       totalItemsUsed: Math.max(0, Math.floor(Number(r.totalItemsUsed) || 0)),
       totalRevives: Math.max(0, Math.floor(Number(r.totalRevives) || 0)),
       lowestDamageEscape: numOrNull(r.lowestDamageEscape),
-      difficultyMedals: sanitizeMedals(r.difficultyMedals),
+      difficultyMedals: sanitizeMedals(r.difficultyMedals, bestRank),
       achievements: ach,
       lastRunSummary: (r.lastRunSummary && typeof r.lastRunSummary === 'object') ? r.lastRunSummary : null,
     };
@@ -920,9 +938,12 @@ window.LO = window.LO || {};
         st.escapes++;
         if (endingType === 'secret_override') st.secretEscapes = (st.secretEscapes || 0) + 1;
         if (endingType === 'signal_stabilized') st.trueEscapes = (st.trueEscapes || 0) + 1;
-        if (!st.difficultyMedals[diffId]) {
-          st.difficultyMedals[diffId] = true;
-          newMedals.push(`${DIFFICULTIES[diffId].label} MEDAL`);
+        for (let i = 0; i < DIFFICULTY_ORDER.length; i++) {
+          const id = DIFFICULTY_ORDER[i];
+          if (DIFFICULTIES[id] && DIFFICULTIES[id].rank <= diffRank && !st.difficultyMedals[id]) {
+            st.difficultyMedals[id] = true;
+            newMedals.push(`${DIFFICULTIES[id].label} MEDAL`);
+          }
         }
         if (endingType === 'secret_override' && !st.difficultyMedals.secret) {
           st.difficultyMedals.secret = true;
