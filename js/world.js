@@ -4845,10 +4845,9 @@
               const stairEnts = bmtEnts.filter(e => e.building && e.building.stairInfo);
               const stairNonLeft = stairEnts.filter(e => e !== W.spawnLeftBuilding);
               const otherEnts = bmtEnts.filter(e => !(e.building && e.building.stairInfo));
-              const orderedBmt = []
-                .concat(shuffleArr(stairNonLeft))
-                .concat(shuffleArr(stairEnts.filter(e => e === W.spawnLeftBuilding)))
-                .concat(shuffleArr(otherEnts));
+              const orderedBmt = stairNonLeft.length
+                ? shuffleArr(stairNonLeft)
+                : (stairEnts.length ? shuffleArr(stairEnts) : shuffleArr(otherEnts));
 
               const scoreDoorSpot = (e, cand) => {
                 const f = e.F;
@@ -4858,9 +4857,11 @@
                 const wallT = e.t || 0.35;
                 const pb = (e.pb !== undefined) ? e.pb : halfD;
                 const gapA = (e.gapA !== undefined) ? e.gapA : 0;
-                // Keep door frame clear of side wall corners
-                if (cand.db !== 0 && Math.abs(cand.a) + 1.05 > halfL - wallT) return 999;
-                if (cand.da !== 0 && (cand.b - 1.05 < -halfD + wallT || cand.b + 1.05 > pb - wallT)) return 999;
+                // Keep non-under-stairs doors clear of side wall corners
+                if (!cand.underStairs) {
+                  if (cand.db !== 0 && Math.abs(cand.a) + 1.05 > halfL - wallT) return 999;
+                  if (cand.da !== 0 && (cand.b - 1.05 < -halfD + wallT || cand.b + 1.05 > pb - wallT)) return 999;
+                }
                 // Check headroom if under a staircase
                 if (cand.underStairs && bld && bld.stairInfo) {
                   const si = bld.stairInfo;
@@ -4871,28 +4872,46 @@
                 }
                 const ta = -cand.db, tb = cand.da;
                 let hits = 0;
-                // Check full door width (-0.85..+0.85) and full outward swing zone (0.35..1.75m into room)
-                for (let s = -1; s <= 1; s++) {
-                  for (let dOut = 0.35; dOut <= 1.75; dOut += 0.7) {
-                    const cp = f.point(cand.a + ta * s * 0.85 + cand.da * dOut, cand.b + tb * s * 0.85 + cand.db * dOut);
-                    for (let k = 0; k < W.colliders.length; k++) {
-                      const c = W.colliders[k];
-                      if (c.disabled || c.minY >= 2.8 || c.maxY <= 0.05) continue;
-                      if (cp.x + 0.36 > c.minX && cp.x - 0.36 < c.maxX && cp.z + 0.36 > c.minZ && cp.z - 0.36 < c.maxZ) hits++;
-                    }
-                    for (let k = 0; k < W.evColliders.length; k++) {
-                      const c = W.evColliders[k];
-                      if (cp.x + 0.36 > c.minX && cp.x - 0.36 < c.maxX && cp.z + 0.36 > c.minZ && cp.z - 0.36 < c.maxZ) hits++;
+                if (cand.underStairs) {
+                  // Under-stairs bay is framed tight between exterior wall and stInnerA — only check open room clearance straight out in front of the door
+                  for (let s = -1; s <= 1; s++) {
+                    for (let dOut = 0.70; dOut <= 2.10; dOut += 0.70) {
+                      const cp = f.point(cand.a + ta * s * 0.48 + cand.da * dOut, cand.b + tb * s * 0.48 + cand.db * dOut);
+                      for (let k = 0; k < W.colliders.length; k++) {
+                        const c = W.colliders[k];
+                        if (c.disabled || c.minY >= 2.6 || c.maxY <= 0.18) continue;
+                        if (cp.x + 0.24 > c.minX && cp.x - 0.24 < c.maxX && cp.z + 0.24 > c.minZ && cp.z - 0.24 < c.maxZ) hits++;
+                      }
+                      for (let k = 0; k < W.evColliders.length; k++) {
+                        const c = W.evColliders[k];
+                        if (cp.x + 0.24 > c.minX && cp.x - 0.24 < c.maxX && cp.z + 0.24 > c.minZ && cp.z - 0.24 < c.maxZ) hits++;
+                      }
                     }
                   }
-                }
-                // Also ensure no cross-wall intersects the doorway face itself
-                for (let s = -1; s <= 1; s += 2) {
-                  const ep = f.point(cand.a + ta * s * 0.85 + cand.da * 0.25, cand.b + tb * s * 0.85 + cand.db * 0.25);
-                  for (let k = 0; k < W.colliders.length; k++) {
-                    const c = W.colliders[k];
-                    if (c.disabled || c.minY >= 2.6 || c.maxY <= 0.18) continue;
-                    if (ep.x + 0.18 > c.minX && ep.x - 0.18 < c.maxX && ep.z + 0.18 > c.minZ && ep.z - 0.18 < c.maxZ) hits += 3;
+                } else {
+                  // Check full door width (-0.85..+0.85) and full outward swing zone (0.35..1.75m into room)
+                  for (let s = -1; s <= 1; s++) {
+                    for (let dOut = 0.35; dOut <= 1.75; dOut += 0.7) {
+                      const cp = f.point(cand.a + ta * s * 0.85 + cand.da * dOut, cand.b + tb * s * 0.85 + cand.db * dOut);
+                      for (let k = 0; k < W.colliders.length; k++) {
+                        const c = W.colliders[k];
+                        if (c.disabled || c.minY >= 2.8 || c.maxY <= 0.05) continue;
+                        if (cp.x + 0.36 > c.minX && cp.x - 0.36 < c.maxX && cp.z + 0.36 > c.minZ && cp.z - 0.36 < c.maxZ) hits++;
+                      }
+                      for (let k = 0; k < W.evColliders.length; k++) {
+                        const c = W.evColliders[k];
+                        if (cp.x + 0.36 > c.minX && cp.x - 0.36 < c.maxX && cp.z + 0.36 > c.minZ && cp.z - 0.36 < c.maxZ) hits++;
+                      }
+                    }
+                  }
+                  // Also ensure no cross-wall intersects the doorway face itself
+                  for (let s = -1; s <= 1; s += 2) {
+                    const ep = f.point(cand.a + ta * s * 0.85 + cand.da * 0.25, cand.b + tb * s * 0.85 + cand.db * 0.25);
+                    for (let k = 0; k < W.colliders.length; k++) {
+                      const c = W.colliders[k];
+                      if (c.disabled || c.minY >= 2.6 || c.maxY <= 0.18) continue;
+                      if (ep.x + 0.18 > c.minX && ep.x - 0.18 < c.maxX && ep.z + 0.18 > c.minZ && ep.z - 0.18 < c.maxZ) hits += 3;
+                    }
                   }
                 }
                 const dpChk = f.point(cand.a, cand.b);
@@ -4996,7 +5015,7 @@
                 return t;
               };
 
-              const buildBulkhead = (label, sub, accentHex, addPadlock, showFakeRecess) => {
+              const buildBulkhead = (label, sub, accentHex, addPadlock, showFakeRecess, hingeRight) => {
                 const dg = new THREE.Group();
                 dg.userData.keepDynamic = true;
                 dg.userData.noBatch = true;
@@ -5035,20 +5054,23 @@
                 const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.68, 0.42), new THREE.MeshBasicMaterial({ map: signTex }));
                 sign.position.set(0, 2.66, 0.12);
                 dg.add(sign);
-                // Hinged steel door leaf
+                // Hinged steel door leaf (hinge placed on exterior wall side so it swings 90° flat out of the doorway)
+                const hSign = hingeRight ? 1 : -1;
                 const pivot = new THREE.Group();
-                pivot.position.set(-0.74, 0, 0.12);
+                pivot.position.set(hSign * 0.74, 0, 0.12);
+                const leafOffX = -hSign * 0.74;
+                const handleX = -hSign * 1.22;
                 const leaf = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.22, 0.08), leafMat);
-                leaf.position.set(0.74, 1.14, 0);
+                leaf.position.set(leafOffX, 1.14, 0);
                 pivot.add(leaf);
                 // Steel reinforcement ribs & handle wheel
                 [0.42, 1.14, 1.86].forEach(ry => {
                   const rib = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.09, 0.04), frameMat);
-                  rib.position.set(0.74, ry, 0.05);
+                  rib.position.set(leafOffX, ry, 0.05);
                   pivot.add(rib);
                 });
                 const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.022, 6, 14), stripMat);
-                wheel.position.set(1.22, 1.14, 0.09);
+                wheel.position.set(handleX, 1.14, 0.09);
                 pivot.add(wheel);
                 // Padlock (upstairs only, hidden on unlock)
                 let padlock = null;
@@ -5058,20 +5080,26 @@
                   const pShackle = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.015, 6, 10, Math.PI), mat({ color: 0xc2c8cf, roughness: 0.3, metalness: 0.88 }));
                   pShackle.position.y = 0.09;
                   padlock.add(pBody, pShackle);
-                  padlock.position.set(1.22, 0.90, 0.12);
+                  padlock.position.set(handleX, 0.90, 0.12);
                   pivot.add(padlock);
                 }
                 dg.add(pivot);
                 // LED status lamp
                 const ledMat = new THREE.MeshBasicMaterial({ color: addPadlock ? 0xff3224 : 0x2cffc8 });
                 const led = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, 0.08), ledMat);
-                led.position.set(0.88, 1.48, 0.19);
+                led.position.set(-hSign * 0.88, 1.48, 0.19);
                 dg.add(led);
-                return { group: dg, pivot, padlock, ledMat, portalGlow, accentHex };
+                return { group: dg, pivot, padlock, ledMat, portalGlow, accentHex, swingSign: hSign };
               };
 
               const bSi = (pickSpot.underStairs && bEnt.building && bEnt.building.stairInfo) ? bEnt.building.stairInfo : null;
-              const upDoor = buildBulkhead('SUB-LEVEL B1', 'RESTRICTED ACCESS', '#e0a42b', true, !bSi);
+              let bmtHingeRight = false;
+              if (bSi) {
+                const extP = bF.point(bSi.stairSide > 0 ? bSi.stA1 : bSi.stA0, bSi.stTopB);
+                const doorRightX = Math.cos(doorYaw), doorRightZ = -Math.sin(doorYaw);
+                bmtHingeRight = ((extP.x - dp.x) * doorRightX + (extP.z - dp.z) * doorRightZ) > 0;
+              }
+              const upDoor = buildBulkhead('SUB-LEVEL B1', 'RESTRICTED ACCESS', '#e0a42b', true, !bSi, bmtHingeRight);
               upDoor.group.position.set(dp.x, 0.14, dp.z);
               upDoor.group.rotation.y = doorYaw;
               W.root.add(upDoor.group);
@@ -5980,6 +6008,9 @@
                 doorYaw,
                 doorPivot: upDoor.pivot,
                 doorCollider: bmtDoorCollider,
+                hasRealStairs: !!bSi,
+                swingSign: upDoor.swingSign || -1,
+                openAngle: bSi ? 1.57 : 1.48,
                 padlock: upDoor.padlock,
                 ledMat: upDoor.ledMat,
                 portalGlow: upDoor.portalGlow,
@@ -7725,7 +7756,7 @@
         const targetOpen = sb.locked ? 0 : 1;
         if (Math.abs(sb.openT - targetOpen) > 0.002) {
           sb.openT += (targetOpen - sb.openT) * Math.min(1, dt * 4.5);
-          if (sb.doorPivot) sb.doorPivot.rotation.y = -sb.openT * 1.48;
+          if (sb.doorPivot) sb.doorPivot.rotation.y = sb.openT * (sb.swingSign || -1) * (sb.openAngle || 1.57);
         }
         if (pPos && (pPos.y < -0.15 || (sb.openT > 0.2 && Math.hypot(pPos.x - sb.doorPos.x, pPos.z - sb.doorPos.z) < 8.5))) {
           const stabActive = !(W.signalStabilizer && W.signalStabilizer.taken);

@@ -2580,7 +2580,8 @@
 
   Player.prototype.nearestBasementDoor = function () {
     const sb = this.world && this.world.secretBasement;
-    if (!sb || !sb.locked || this.hidden || this.onLadder || this.onZipline) return null;
+    if (!sb || this.hidden || this.onLadder || this.onZipline) return null;
+    if (sb.hasRealStairs && !sb.locked) return null;
     if (Math.abs(this.pos.y) > 1.8) return null;
     const dx = sb.doorPos.x - this.pos.x, dz = sb.doorPos.z - this.pos.z;
     const d2 = dx * dx + dz * dz;

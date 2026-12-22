@@ -3102,6 +3102,11 @@
           A.click && A.click(false);
           showHint('Locked.', 2200);
         }
+        return;
+      }
+      if (!sb.hasRealStairs) {
+        A.hideDoor && A.hideDoor();
+        transitionBasement(true);
       }
     };
     player.onStabilizerPickup = st => {
