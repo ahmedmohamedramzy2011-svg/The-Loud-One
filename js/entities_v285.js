@@ -1724,6 +1724,7 @@ window.LO = window.LO || {};
       h.group.visible = false;
     }
     this._releaseAmbush('trailhound', false);
+    if (player) player.houndChasing = false;
     LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
     const m = this.mimic;
     if (m && m.state !== 'cooldown') {
@@ -2035,6 +2036,7 @@ window.LO = window.LO || {};
         }
       }
     }
+    player.houndChasing = !!(h && !adm.noTrailhound && !ending && (h.state === 'scent_lock' || h.state === 'lunge'));
 
     // ---- 2. THE MIMIC (Phenomenon-255) ----
     const m = this.mimic;

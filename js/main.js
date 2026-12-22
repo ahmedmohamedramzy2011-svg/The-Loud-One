@@ -8726,6 +8726,28 @@
         if (sFill && _hc.rootPct !== sPct) { _hc.rootPct = sPct; sFill.style.width = sPct; }
       }
     }
+    const mimicObj = (verNow.v285 && entitiesV285) ? entitiesV285.mimic : null;
+    const mimicPull = !!(mimicObj && mimicObj.state === 'gaze_lock' && !player.hidden && !player.hideAnim && player.alive && !player.downed);
+    const mimicEl = hudEl('mimicPrompt', () => $('mimic-pull-prompt'));
+    if (mimicEl) {
+      if (_hc.mimicPull !== mimicPull) { _hc.mimicPull = mimicPull; mimicEl.classList.toggle('show', mimicPull); }
+      if (mimicPull) {
+        const mTxtEl = hudEl('mimicPromptText', () => $('mimic-pull-text'));
+        let mTxt = '';
+        if (!verNow.v292) {
+          mTxt = 'SPAM [F] TO DISPEL';
+        } else if (player.hasNvg && (player.nvgFlashCd || 0) <= 0) {
+          mTxt = player.nvgOn
+            ? '[V] NVG FLASH TO DISPEL · [F] PAUSE'
+            : '[4] + [V] NVG FLASH TO DISPEL · [F] PAUSE';
+        } else if (player.hasNvg && (player.nvgFlashCd || 0) > 0) {
+          mTxt = `[F] PAUSE GAZE · NVG FLASH ${player.nvgFlashCd.toFixed(1)}s`;
+        } else {
+          mTxt = '[F] PAUSE GAZE · FIND NVG CRATE FOR [V] FLASH';
+        }
+        if (mTxtEl && _hc.mimicText !== mTxt) { _hc.mimicText = mTxt; mTxtEl.textContent = mTxt; }
+      }
+    }
     const crowEl = hudEl('crowStatic', () => $('crow-static'));
     if (crowEl) {
       if (verNow.v285 && player.crowStaticTimer > 0) {
@@ -11532,9 +11554,45 @@
         return syncUI;
       };
 
-      const bindDifficultyControls = (segIds, hintId, getState, setState) => {
+      const formatDiffStatsHtml = (d) => {
+        if (!d) return '';
+        const spd = Number(d.enemySpeed || 1).toFixed(2).replace(/\.?0+$/, '') + '×';
+        const hear = Number(d.hearMult || 1).toFixed(2).replace(/\.?0+$/, '') + '×';
+        const dmg = Number(d.damageMult || 1).toFixed(2).replace(/\.?0+$/, '') + '×';
+        const bat = Number(d.batteryDrain || 1).toFixed(2).replace(/\.?0+$/, '') + '×';
+        const stam = Number(d.staminaDrain || 1).toFixed(2).replace(/\.?0+$/, '') + '×';
+        const snOn = (typeof d.sneakyWindowOn === 'number') ? d.sneakyWindowOn : 2.5 * (d.sneakyWindowMult || 1);
+        const snOff = (typeof d.sneakyWindowOff === 'number') ? d.sneakyWindowOff : 3.5 * (d.sneakyWindowMult || 1);
+        const mimLim = (4.0 * (d.mimicLimitMult || 1)).toFixed(2) + 's';
+        const mimPull = Math.round(((typeof d.mimicPullMult === 'number') ? d.mimicPullMult : 0.5) * 100) + '%';
+        const hMin = (typeof d.houndMinT === 'number' ? d.houndMinT : 90) / 60;
+        const hMax = (typeof d.houndMaxT === 'number' ? d.houndMaxT : 300) / 60;
+        const hRange = (Number.isInteger(hMin) ? hMin : hMin.toFixed(1)) + '–' + (Number.isInteger(hMax) ? hMax : hMax.toFixed(1)) + 'm';
+        const cells = [
+          ['SPEED', spd],
+          ['HEARING', hear],
+          ['DAMAGE', dmg],
+          ['BATTERY', bat],
+          ['SPRINT', stam],
+          ['SNEAKY', `${snOn.toFixed(2)}/${snOff.toFixed(2)}s`],
+          ['MIMIC', `${mimLim} · ${mimPull}`],
+          ['HOUND CD', hRange],
+        ];
+        const tags = [];
+        if (d.ambushLethal === false) tags.push('NON-LETHAL AMBUSHES');
+        if (d.noBandages) tags.push('NO BANDAGES');
+        if (typeof d.houndStaminaDrain === 'number') tags.push(`${Number(d.houndStaminaDrain).toFixed(1)}× VS HOUND`);
+        if (d.angryKick) tags.push('ANGRY KICK');
+        const cellsHtml = cells.map(([k, v]) => `<div class="diff-stat-cell"><span>${k}</span><strong>${v}</strong></div>`).join('');
+        const tagsHtml = tags.length ? `<div class="diff-stat-tags">${tags.map(t => `<span class="diff-stat-tag${t === 'ANGRY KICK' ? ' danger' : ''}">${t}</span>`).join('')}</div>` : '';
+        return cellsHtml + tagsHtml;
+      };
+
+      const bindDifficultyControls = (segIds, hintId, getState, setState, statsIds, warnIds) => {
         const segEls = (Array.isArray(segIds) ? segIds : [segIds]).map(id => $(id)).filter(Boolean);
         const hintEl = $(hintId);
+        const statsEls = (Array.isArray(statsIds) ? statsIds : (statsIds ? [statsIds] : [])).map(id => $(id)).filter(Boolean);
+        const warnEls = (Array.isArray(warnIds) ? warnIds : (warnIds ? [warnIds] : [])).map(id => $(id)).filter(Boolean);
         const syncUI = () => {
           const cur = normalizeModifiers(getState());
           if (!isDiffUnlocked(cur.difficulty)) {
@@ -11556,6 +11614,13 @@
             hintEl.textContent = d.desc || '';
             hintEl.dataset.diff = cur.difficulty;
           }
+          const statsHtml = formatDiffStatsHtml(d);
+          statsEls.forEach(el => {
+            el.innerHTML = statsHtml;
+            el.dataset.diff = cur.difficulty;
+          });
+          const showUnfairWarn = !!d.angryKick;
+          warnEls.forEach(el => { el.hidden = !showUnfairWarn; });
         };
         segEls.forEach(segEl => {
           segEl.querySelectorAll('button[data-diff]').forEach(btn => {
@@ -11580,8 +11645,22 @@
         syncUI();
         return syncUI;
       };
-      const syncSoloDiffUI = bindDifficultyControls(['solo-diff-seg', 'solo-mod-diff-seg'], 'solo-diff-hint', () => soloModifiers, next => { soloModifiers = next; });
-      const syncHostDiffUI = bindDifficultyControls(['coop-host-diff-seg', 'coop-host-mod-diff-seg'], 'coop-host-diff-hint', () => hostModifiers, next => { hostModifiers = next; });
+      const syncSoloDiffUI = bindDifficultyControls(
+        ['solo-diff-seg', 'solo-mod-diff-seg'],
+        'solo-diff-hint',
+        () => soloModifiers,
+        next => { soloModifiers = next; },
+        ['solo-diff-stats', 'solo-mod-diff-stats'],
+        ['solo-unfair-warn', 'solo-mod-unfair-warn']
+      );
+      const syncHostDiffUI = bindDifficultyControls(
+        ['coop-host-diff-seg', 'coop-host-mod-diff-seg'],
+        'coop-host-diff-hint',
+        () => hostModifiers,
+        next => { hostModifiers = next; },
+        ['coop-host-diff-stats', 'coop-host-mod-diff-stats'],
+        ['coop-host-unfair-warn', 'coop-host-mod-unfair-warn']
+      );
       if (LO.events && typeof LO.events.addEventListener === 'function') {
         LO.events.addEventListener('progression-updated', () => { syncSoloDiffUI(); syncHostDiffUI(); });
       }

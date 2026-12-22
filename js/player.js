@@ -126,6 +126,7 @@
     this.maxStamina = 100;
     this.stamina = 100;
     this.exhausted = false;
+    this.houndChasing = false;
     this.panting = 0;
     LO.audio && LO.audio.setBreathing && LO.audio.setBreathing(0);
     this.battery = 100;
@@ -975,7 +976,10 @@
           this.stamina = maxStam;
         } else {
           const Vst = LO.ver ? LO.ver() : { staminaBuff: true };
-          const dStam = activeDiff().staminaDrain || 1;
+          const diffS = activeDiff();
+          const dStam = (this.houndChasing && typeof diffS.houndStaminaDrain === 'number')
+            ? diffS.houndStaminaDrain
+            : (diffS.staminaDrain || 1);
           const baseDrain = (Vst.staminaBuff ? (this.evacSpeedBoost ? 8.0 : 10.5) : 21) * dStam;
           this.stamina -= (this.adrenaline > 0 ? 4.5 : baseDrain) * dt;
           if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; this.panting = 1; }

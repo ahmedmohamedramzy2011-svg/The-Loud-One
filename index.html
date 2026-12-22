@@ -6,7 +6,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.9.46">
+<link rel="stylesheet" href="css/style.css?v=2.9.47">
 </head>
 <body>
 
@@ -107,6 +107,8 @@
               <button type="button" data-diff="unfair">UNFAIR</button>
             </div>
             <div id="solo-diff-hint" class="mp-field-hint">Classic Hollow Creek balance — standard enemy speed, damage, and resource drain.</div>
+            <div id="solo-diff-stats" class="diff-stats-grid" aria-label="Difficulty multipliers and timings"></div>
+            <div id="solo-unfair-warn" class="diff-unfair-warn" role="alert" hidden><strong>UNFAIR WARNING — INSTANT KICK:</strong> Angering Siren Head triggers an immediate 0.1s timeout kick. Never push it into berserk.</div>
           </div>
           <div class="mod-ranked-banner">
             <strong>RANKED · STANDARD RULES</strong> — No modifiers active. Escapes, win rate, personal records, and all challenge gear unlocks are enabled.
@@ -140,6 +142,8 @@
               <button type="button" data-diff="insanity">INSANITY</button>
               <button type="button" data-diff="unfair">UNFAIR</button>
             </div>
+            <div id="solo-mod-diff-stats" class="diff-stats-grid" aria-label="Difficulty multipliers and timings"></div>
+            <div id="solo-mod-unfair-warn" class="diff-unfair-warn" role="alert" hidden><strong>UNFAIR WARNING — INSTANT KICK:</strong> Angering Siren Head triggers an immediate 0.1s timeout kick. Never push it into berserk.</div>
           </div>
           <div class="mp-field">
             <div class="coop-label">QUICK PRESETS</div>
@@ -262,6 +266,8 @@
               <button type="button" data-diff="unfair">UNFAIR</button>
             </div>
             <div id="coop-host-diff-hint" class="mp-field-hint">Classic Hollow Creek balance — standard enemy speed, damage, and resource drain.</div>
+            <div id="coop-host-diff-stats" class="diff-stats-grid" aria-label="Difficulty multipliers and timings"></div>
+            <div id="coop-host-unfair-warn" class="diff-unfair-warn" role="alert" hidden><strong>UNFAIR WARNING — INSTANT KICK:</strong> Angering Siren Head triggers an immediate 0.1s timeout kick. Never push it into berserk.</div>
           </div>
           <div class="mod-ranked-banner">
             <strong>RANKED · STANDARD RULES</strong> — No modifiers active. Escapes, win rate, revives, records, and all challenge gear unlocks are enabled.
@@ -282,6 +288,8 @@
               <button type="button" data-diff="insanity">INSANITY</button>
               <button type="button" data-diff="unfair">UNFAIR</button>
             </div>
+            <div id="coop-host-mod-diff-stats" class="diff-stats-grid" aria-label="Difficulty multipliers and timings"></div>
+            <div id="coop-host-mod-unfair-warn" class="diff-unfair-warn" role="alert" hidden><strong>UNFAIR WARNING — INSTANT KICK:</strong> Angering Siren Head triggers an immediate 0.1s timeout kick. Never push it into berserk.</div>
           </div>
           <div class="mp-field">
             <div class="coop-label">QUICK PRESETS</div>
@@ -732,6 +740,10 @@
     <div class="snare-label">PINNED BY ROOT-SNARE — TAP [SPACE] TO STRUGGLE FREE</div>
     <div class="snare-track"><div id="root-snare-fill"></div></div>
   </div>
+  <div id="mimic-pull-prompt" role="status" aria-live="polite">
+    <span class="mimic-prompt-kicker">GAZE LOCK</span>
+    <span id="mimic-pull-text">[4] + [V] NVG FLASH TO DISPEL · [F] PAUSE</span>
+  </div>
   <div id="upload-panel" role="status" aria-live="polite">
     <div class="upload-title">CELL TOWER UPLINK <span id="upload-pct">0%</span></div>
     <div class="upload-track"><div id="upload-fill"></div></div>
@@ -1127,28 +1139,28 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.9.46"></script>
-<script src="js/net.js?v=2.9.46"></script>
-<script src="js/remoteplayer.js?v=2.9.46"></script>
-<script src="audio/sounds.js?v=2.9.46"></script>
-<script src="audio/voice.js?v=2.9.46"></script>
-<script src="js/audio.js?v=2.9.46"></script>
-<script src="js/textures.js?v=2.9.46"></script>
-<script src="js/world.js?v=2.9.46"></script>
-<script src="js/sirenhead.js?v=2.9.46"></script>
-<script src="js/player.js?v=2.9.46"></script>
-<script src="js/moths.js?v=2.9.46"></script>
-<script src="js/deathroom.js?v=2.9.46"></script>
-<script src="js/sneaky.js?v=2.9.46"></script>
-<script src="js/fastone.js?v=2.9.46"></script>
-<script src="js/cutscenes.js?v=2.9.46"></script>
-<script src="js/tvfx.js?v=2.9.46"></script>
-<script src="js/admin.js?v=2.9.46"></script>
-<script src="js/map.js?v=2.9.46"></script>
-<script src="js/hazards.js?v=2.9.46"></script>
-<script src="js/entities_v285.js?v=2.9.46"></script>
-<script src="js/main.js?v=2.9.46"></script>
-<script src="js/touch.js?v=2.9.46"></script>
-<script src="js/autoupdate.js?v=2.9.46"></script>
+<script src="js/settings.js?v=2.9.47"></script>
+<script src="js/net.js?v=2.9.47"></script>
+<script src="js/remoteplayer.js?v=2.9.47"></script>
+<script src="audio/sounds.js?v=2.9.47"></script>
+<script src="audio/voice.js?v=2.9.47"></script>
+<script src="js/audio.js?v=2.9.47"></script>
+<script src="js/textures.js?v=2.9.47"></script>
+<script src="js/world.js?v=2.9.47"></script>
+<script src="js/sirenhead.js?v=2.9.47"></script>
+<script src="js/player.js?v=2.9.47"></script>
+<script src="js/moths.js?v=2.9.47"></script>
+<script src="js/deathroom.js?v=2.9.47"></script>
+<script src="js/sneaky.js?v=2.9.47"></script>
+<script src="js/fastone.js?v=2.9.47"></script>
+<script src="js/cutscenes.js?v=2.9.47"></script>
+<script src="js/tvfx.js?v=2.9.47"></script>
+<script src="js/admin.js?v=2.9.47"></script>
+<script src="js/map.js?v=2.9.47"></script>
+<script src="js/hazards.js?v=2.9.47"></script>
+<script src="js/entities_v285.js?v=2.9.47"></script>
+<script src="js/main.js?v=2.9.47"></script>
+<script src="js/touch.js?v=2.9.47"></script>
+<script src="js/autoupdate.js?v=2.9.47"></script>
 </body>
 </html>
