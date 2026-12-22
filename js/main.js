@@ -4263,7 +4263,6 @@
       gearGrid.innerHTML = (LO.Settings.GEAR_CATALOG || []).map(g => {
         const unlocked = LO.Settings.isGearUnlocked(g.id);
         const enabled = LO.Settings.isGearEnabled(g.id);
-        const hint = LO.Settings.getGearProgressHint ? LO.Settings.getGearProgressHint(g.id) : '';
         return `<div class="prog-gear-card ${unlocked ? 'unlocked' : 'locked'}">
           <div class="prog-gear-top">
             <div>
@@ -4275,7 +4274,7 @@
               : `<span class="prog-gear-lock">LOCKED</span>`}
           </div>
           <div class="prog-gear-eff">${escHtml(g.effect)}</div>
-          <div class="prog-gear-req">${unlocked ? 'Challenge completed' : escHtml(g.requirement + (hint && hint !== 'Unlocked' ? ' · ' + hint : ''))}</div>
+          <div class="prog-gear-req">${unlocked ? 'Unlocked' : escHtml(g.requirement)}</div>
         </div>`;
       }).join('');
       gearGrid.querySelectorAll('button[data-gear-toggle]').forEach(btn => {

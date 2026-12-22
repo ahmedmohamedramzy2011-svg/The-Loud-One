@@ -352,7 +352,7 @@ window.LO = window.LO || {};
       name: 'Night Vision Goggles',
       tag: 'CRATE · [4]',
       effect: 'Green-tint vision, quieter than flashlight, hides Moths, and includes FLASH [V] to dispel The Mimic (10s CD).',
-      requirement: 'Escape Hollow Creek in Standard mode (no modifiers) on v2.9.2 or newer.',
+      requirement: 'Escape on v2.9.2 or newer.',
       strictNvg: true,
     },
     {
@@ -360,42 +360,42 @@ window.LO = window.LO || {};
       name: 'Tactical Pouch',
       tag: 'PASSIVE',
       effect: 'Carry +1 extra Battery (3), Bandage (3), Noise Flare (3), and Rock (4).',
-      requirement: 'Standard mode: escape on Hard+ after using at least 3 survival items in one run.',
+      requirement: 'Escape on Hard+ after using 3+ items in one run.',
     },
     {
       id: 'highBeamTorch',
       name: 'High-Beam Torch',
       tag: 'PASSIVE',
       effect: '+45% flashlight beam range, brighter illumination, and 28% slower battery drain.',
-      requirement: 'Standard mode: escape on Hard+ without battery hitting 0%, or escape on Nightmare+.',
+      requirement: 'Escape on Hard+ without hitting 0% battery or escape on Nightmare+.',
     },
     {
       id: 'silentBoots',
       name: 'Silent Boots',
       tag: 'PASSIVE',
       effect: 'Reduces walking, crouching, and sprinting footstep noise by 45%.',
-      requirement: 'Standard mode: escape on Nightmare+, or escape on Hard+ taking under 15 damage.',
+      requirement: 'Escape on Hard+ taking under 15 damage or escape on Nightmare+.',
     },
     {
       id: 'motionTracker',
       name: 'Motion Tracker',
       tag: 'ACTIVE · [5]',
       effect: 'Pings the nearest major threat bearing & distance for 3.5s (12s cooldown).',
-      requirement: 'Standard mode: escape on Nightmare+ on v2.9.2 or newer.',
+      requirement: 'Escape on Nightmare+ (v2.9.2 or newer).',
     },
     {
       id: 'adrenalineShot',
       name: 'Adrenaline Shot',
       tag: 'INSANITY · [6]',
       effect: 'Start each run with 3 emergency syringes: each triggers a 12s speed & stamina surge, restores +30 HP, and clears traps/exhaustion.',
-      requirement: 'Standard mode: escape on Insanity difficulty.',
+      requirement: 'Escape on Insanity.',
     },
     {
       id: 'aegisCore',
       name: 'Aegis Core',
       tag: 'UNFAIR · PASSIVE',
       effect: 'OP RELIC — +40% speed, infinite stamina & battery, -50% damage taken, and passive HP regeneration (+6 HP/s out of combat).',
-      requirement: 'Standard mode: survive and escape Unfair difficulty.',
+      requirement: 'Escape on Unfair.',
     },
   ];
   const ACHIEVEMENT_CATALOG = [
@@ -850,13 +850,13 @@ window.LO = window.LO || {};
   }
   function getGearProgressHint(id) {
     if (isGearUnlocked(id)) return 'Unlocked';
-    if (id === 'nvg') return 'Standard: beat v2.9.2+ once';
-    if (id === 'tacticalPouch') return 'Standard: Hard+ with 3+ items used';
-    if (id === 'highBeamTorch') return 'Standard: Hard+ (battery > 0%) or Nightmare+';
-    if (id === 'silentBoots') return 'Standard: Nightmare+ or Hard+ <15 dmg';
-    if (id === 'motionTracker') return 'Standard: escape Nightmare+ (v2.9.2+)';
-    if (id === 'adrenalineShot') return 'Standard: escape Insanity';
-    if (id === 'aegisCore') return 'Standard: escape Unfair';
+    if (id === 'nvg') return 'Escape on v2.9.2 or newer';
+    if (id === 'tacticalPouch') return 'Escape on Hard+ with 3+ items used';
+    if (id === 'highBeamTorch') return 'Escape on Hard+ (battery > 0%) or Nightmare+';
+    if (id === 'silentBoots') return 'Escape on Hard+ (<15 dmg) or Nightmare+';
+    if (id === 'motionTracker') return 'Escape on Nightmare+ (v2.9.2 or newer)';
+    if (id === 'adrenalineShot') return 'Escape on Insanity';
+    if (id === 'aegisCore') return 'Escape on Unfair';
     return '';
   }
   function recordRevive(mods) {
