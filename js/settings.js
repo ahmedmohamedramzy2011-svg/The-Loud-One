@@ -248,7 +248,7 @@ window.LO = window.LO || {};
       id: 'unfair', label: 'UNFAIR', rank: 6,
       desc: 'Unfair by design — 1.65× speed & hearing, 2.5× damage & battery drain, 1.5× stamina drain, tighter Sneaky One window, no bandages, and angering Siren Head triggers an instant 0.1s timeout kick.',
       enemySpeed: 1.65, damageMult: 2.5, batteryDrain: 2.5, staminaDrain: 1.5, hearMult: 1.65,
-      ambushLethal: true, sneakyWindowMult: 0.28, mimicLimitMult: 0.55, mimicPullMult: 1.0, noBandages: true, angryKick: true,
+      ambushLethal: true, sneakyWindowMult: 0.30, sneakyWindowOn: 0.75, sneakyWindowOff: 1.0, mimicLimitMult: 0.55, mimicPullMult: 1.0, noBandages: true, angryKick: true,
     },
   };
   function normalizeDifficulty(id) {

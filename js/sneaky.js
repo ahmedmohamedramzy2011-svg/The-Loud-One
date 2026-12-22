@@ -108,8 +108,11 @@
     this.root.visible = true;
     player.flickerForce = true;
     this.lightWasOff = !player.flashOn;
-    const dWin = ((LO.getActiveDifficulty && LO.getActiveDifficulty().sneakyWindowMult) || 1);
-    this.window = (this.lightWasOff ? WINDOW + 1 : WINDOW) * dWin;
+    const dCfg = (LO.getActiveDifficulty && LO.getActiveDifficulty()) || null;
+    const dWin = (dCfg && dCfg.sneakyWindowMult) || 1;
+    this.window = this.lightWasOff
+      ? ((dCfg && typeof dCfg.sneakyWindowOff === 'number') ? dCfg.sneakyWindowOff : (WINDOW + 1) * dWin)
+      : ((dCfg && typeof dCfg.sneakyWindowOn === 'number') ? dCfg.sneakyWindowOn : WINDOW * dWin);
     this._stepCd = 0.22;
     if (this.breath) { this.breath.stop(); this.breath = null; }
     this.breath = LO.audio.sneakyBreath(this.root.position);
@@ -162,8 +165,11 @@
       player.flickerForce = true;
       // without the flashlight up you get an extra second to react (scaled by difficulty)
       this.lightWasOff = !player.flashOn;
-      const dWin = ((LO.getActiveDifficulty && LO.getActiveDifficulty().sneakyWindowMult) || 1);
-      this.window = (this.lightWasOff ? WINDOW + 1 : WINDOW) * dWin;
+      const dCfg = (LO.getActiveDifficulty && LO.getActiveDifficulty()) || null;
+      const dWin = (dCfg && dCfg.sneakyWindowMult) || 1;
+      this.window = this.lightWasOff
+        ? ((dCfg && typeof dCfg.sneakyWindowOff === 'number') ? dCfg.sneakyWindowOff : (WINDOW + 1) * dWin)
+        : ((dCfg && typeof dCfg.sneakyWindowOn === 'number') ? dCfg.sneakyWindowOn : WINDOW * dWin);
       this._stepCd = 0.22;
       this.breath = LO.audio.sneakyBreath(this.root.position);
       this.onAttack && this.onAttack(this.lightWasOff);
