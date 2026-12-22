@@ -963,6 +963,15 @@
         }
         this.collide();
       }
+      // Seamlessly detect walking down into / back up out of Sub-Level B1 on the real stairs
+      if (!adm.noclip) {
+        const sbAuto = this.world && this.world.secretBasement;
+        const nowInBmt = !!(sbAuto && this.pos.y < -0.05 && sbAuto.containsXZ && sbAuto.containsXZ(this.pos.x, this.pos.z));
+        if (nowInBmt !== !!this.inBasement) {
+          this.inBasement = nowInBmt;
+          this.onBasementStateChange && this.onBasementStateChange(nowInBmt);
+        }
+      }
 
       // stamina
       const hasInfStam = hasInfStamina();
@@ -2571,12 +2580,7 @@
 
   Player.prototype.nearestBasementDoor = function () {
     const sb = this.world && this.world.secretBasement;
-    if (!sb || this.hidden || this.onLadder || this.onZipline) return null;
-    if (this.inBasement || this.pos.y < -6) {
-      const dx = sb.exitDoorPos.x - this.pos.x, dz = sb.exitDoorPos.z - this.pos.z;
-      const dy = Math.abs(sb.exitDoorPos.y - this.pos.y);
-      return (dy <= 2.4 && (dx * dx + dz * dz) <= 2.6 * 2.6) ? { kind: 'exit', sb } : null;
-    }
+    if (!sb || !sb.locked || this.hidden || this.onLadder || this.onZipline) return null;
     if (Math.abs(this.pos.y) > 1.8) return null;
     const dx = sb.doorPos.x - this.pos.x, dz = sb.doorPos.z - this.pos.z;
     const d2 = dx * dx + dz * dz;
@@ -2589,7 +2593,7 @@
 
   Player.prototype.nearestSignalStabilizer = function () {
     const st = this.world && this.world.signalStabilizer;
-    if (!st || st.taken || this.hidden || (!this.inBasement && this.pos.y > -6)) return null;
+    if (!st || st.taken || this.hidden || (!this.inBasement && this.pos.y > -0.2)) return null;
     const dx = st.pos.x - this.pos.x, dz = st.pos.z - this.pos.z;
     const d2 = dx * dx + dz * dz;
     if (d2 > 2.85 * 2.85) return null;

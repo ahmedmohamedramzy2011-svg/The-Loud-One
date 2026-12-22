@@ -3070,29 +3070,39 @@
       if (Net && Net.isClient()) Net.sendToHost({ type: 'bmt_key_pickup' });
       else if (Net && Net.isHost()) broadcastMissionSync();
     };
+    player.onBasementStateChange = entering => {
+      if (entering) {
+        if (sneaky && sneaky.pause) sneaky.pause();
+        A.setTrailhoundSniff && A.setTrailhoundSniff(false);
+        A.setMimicPull && A.setMimicPull(false);
+        if (world && world.hemi && _savedBmtHemi === null) {
+          _savedBmtHemi = world.hemi.intensity;
+          world.hemi.intensity = 0.22;
+        }
+      } else {
+        if (sneaky) sneaky.lastReal = performance.now();
+        if (world && world.hemi && _savedBmtHemi !== null) {
+          world.hemi.intensity = _savedBmtHemi;
+          _savedBmtHemi = null;
+        }
+      }
+    };
     player.onBasementDoorUse = info => {
       if (!info || !info.sb) return;
       const sb = info.sb;
-      if (info.kind === 'exit') {
-        A.hideDoor && A.hideDoor();
-        transitionBasement(false);
-        return;
-      }
       if (sb.locked) {
         if (player && player.hasBasementKey) {
           applyBasementUnlocked(true);
+          A.hideDoor && A.hideDoor();
           A.playDoorUnlock && A.playDoorUnlock();
-          A.say && A.say('player', 'That unlocked it. What is down here?');
+          A.say && A.say('player', 'That unlocked it. Wait... stairs going down?');
           if (Net && Net.isClient()) Net.sendToHost({ type: 'bmt_unlock' });
           else if (Net && Net.isHost()) broadcastMissionSync();
         } else {
           A.click && A.click(false);
           showHint('Locked.', 2200);
         }
-        return;
       }
-      A.hideDoor && A.hideDoor();
-      transitionBasement(true);
     };
     player.onStabilizerPickup = st => {
       if (!st || st.taken) return;
