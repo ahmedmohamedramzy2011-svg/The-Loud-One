@@ -75,6 +75,13 @@ window.LO = window.LO || {};
     return AMBUSH_MIN_T + this._rand() * (AMBUSH_MAX_T - AMBUSH_MIN_T);
   };
 
+  EntitiesV285.prototype._nextHoundTime = function () {
+    const d = (LO.getActiveDifficulty && LO.getActiveDifficulty()) || null;
+    const minT = (d && typeof d.houndMinT === 'number') ? d.houndMinT : AMBUSH_MIN_T;
+    const maxT = (d && typeof d.houndMaxT === 'number') ? d.houndMaxT : AMBUSH_MAX_T;
+    return minT + this._rand() * (maxT - minT);
+  };
+
   EntitiesV285.prototype._canStartAmbush = function () {
     const amb = LO.ambush;
     if (!amb) return true;
@@ -1090,7 +1097,7 @@ window.LO = window.LO || {};
     const h = this.hound;
     if (h) {
       h.state = 'cooldown';
-      h.timer = this._nextAmbushTime();
+      h.timer = this._nextHoundTime();
       h.scentLeft = 0;
       h.backtrack = 0;
       h.touchCd = 0;
@@ -1537,7 +1544,7 @@ window.LO = window.LO || {};
     const h = this.hound;
     if (!h) return false;
     h.state = 'cooldown';
-    h.timer = this._nextAmbushTime();
+    h.timer = this._nextHoundTime();
     h.backtrack = 0;
     h.touchCd = 0;
     h.group.visible = false;
@@ -1713,7 +1720,7 @@ window.LO = window.LO || {};
       h.scentLeft = 0;
       h.backtrack = 0;
       h.touchCd = 0;
-      h.timer = Math.max(h.timer || 0, this._nextAmbushTime());
+      h.timer = Math.max(h.timer || 0, this._nextHoundTime());
       h.group.visible = false;
     }
     this._releaseAmbush('trailhound', false);
@@ -1954,7 +1961,7 @@ window.LO = window.LO || {};
             player.shake = Math.max(player.shake, 0.8);
             player.damage(36, 'trailhound');
             h.state = 'cooldown';
-            h.timer = this._nextAmbushTime();
+            h.timer = this._nextHoundTime();
             h.scentLeft = 0;
             h.backtrack = 0;
             h.group.visible = false;
@@ -1966,7 +1973,7 @@ window.LO = window.LO || {};
             if (!V.v291) LO.audio.trailhoundCue && LO.audio.trailhoundCue(h.pos);
           } else if (h.scentLeft <= 0 || (V.v291 && player.hidden)) {
             h.state = 'cooldown';
-            h.timer = this._nextAmbushTime();
+            h.timer = this._nextHoundTime();
             h.group.visible = false;
             if (h.head) h.head.rotation.x = 0;
             LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
@@ -1995,7 +2002,7 @@ window.LO = window.LO || {};
             player.shake = Math.max(player.shake, 0.78);
             player.damage(V.v291 ? 36 : 34, 'trailhound');
             h.state = 'cooldown';
-            h.timer = this._nextAmbushTime();
+            h.timer = this._nextHoundTime();
             h.scentLeft = 0;
             h.backtrack = 0;
             h.group.visible = false;
@@ -2003,7 +2010,7 @@ window.LO = window.LO || {};
             this._releaseAmbush('trailhound', true);
           } else if (h.timer <= 0 || player.hidden) {
             h.state = 'cooldown';
-            h.timer = this._nextAmbushTime();
+            h.timer = this._nextHoundTime();
             h.group.visible = false;
             if (h.head) h.head.rotation.x = 0;
             LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);
@@ -2022,7 +2029,7 @@ window.LO = window.LO || {};
         }
         if (h.timer <= 0) {
           h.state = 'cooldown';
-          h.timer = this._nextAmbushTime();
+          h.timer = this._nextHoundTime();
           h.group.visible = false;
           this._releaseAmbush('trailhound', true);
         }
