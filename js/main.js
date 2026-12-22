@@ -8884,7 +8884,7 @@
         slA.hidden = !adrOnGear;
         slA.classList.toggle('empty', adrN <= 0);
       }
-      if (ctA) ctA.textContent = `${adrN}/1`;
+      if (ctA) ctA.textContent = `${adrN}/3`;
     }
     const curDiff = (LO.activeRunMods && LO.activeRunMods.difficulty) || 'normal';
     if (curDiff !== _hc.diffBadge) {

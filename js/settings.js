@@ -386,16 +386,16 @@ window.LO = window.LO || {};
     {
       id: 'adrenalineShot',
       name: 'Adrenaline Shot',
-      tag: 'ACTIVE · [6]',
-      effect: 'Start each run with 1 emergency syringe that triggers an 8.5s speed & stamina surge.',
+      tag: 'INSANITY · [6]',
+      effect: 'Start each run with 3 emergency syringes: each triggers a 12s speed & stamina surge, restores +30 HP, and clears traps/exhaustion.',
       requirement: 'Standard mode: escape on Insanity difficulty.',
     },
     {
       id: 'aegisCore',
       name: 'Aegis Core',
-      tag: 'INSANITY · PASSIVE',
+      tag: 'UNFAIR · PASSIVE',
       effect: 'OP RELIC — +40% speed, infinite stamina & battery, -50% damage taken, and passive HP regeneration (+6 HP/s out of combat).',
-      requirement: 'Standard mode: survive and escape Insanity difficulty.',
+      requirement: 'Standard mode: survive and escape Unfair difficulty.',
     },
   ];
   const ACHIEVEMENT_CATALOG = [
@@ -856,7 +856,7 @@ window.LO = window.LO || {};
     if (id === 'silentBoots') return 'Standard: Nightmare+ or Hard+ <15 dmg';
     if (id === 'motionTracker') return 'Standard: escape Nightmare+ (v2.9.2+)';
     if (id === 'adrenalineShot') return 'Standard: escape Insanity';
-    if (id === 'aegisCore') return 'Standard: escape Insanity';
+    if (id === 'aegisCore') return 'Standard: escape Unfair';
     return '';
   }
   function recordRevive(mods) {
@@ -950,7 +950,7 @@ window.LO = window.LO || {};
         if (diffRank >= 4 || (diffRank >= 3 && damageTaken < 15)) grant('silentBoots');
         if (verNum(verId) >= NVG_MIN_VER_NUM && diffRank >= 4) grant('motionTracker');
         if (diffRank >= 5) grant('adrenalineShot');
-        if (diffRank >= 5) grant('aegisCore');
+        if (diffRank >= 6) grant('aegisCore');
 
         // Evaluate achievements (Standard mode only)
         const earnAch = id => {

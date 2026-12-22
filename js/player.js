@@ -137,7 +137,7 @@
     this.refreshGearCache();
     this.trackerPulseT = 0;
     this.trackerCd = 0;
-    this.adrenalineShots = this._gearAdrenaline ? 1 : 0;
+    this.adrenalineShots = this._gearAdrenaline ? 3 : 0;
     this.sprintToggled = false;
     this.crouchToggled = false;
     this.runItemsUsed = 0;
@@ -585,12 +585,15 @@
     this.runItemsUsed = (this.runItemsUsed || 0) + 1;
     // Bypass long cooldown so emergency syringe always fires
     this.adrenalineCooldown = 0;
-    this.triggerAdrenaline(8.5);
+    this.triggerAdrenaline(12.0);
     this.exhausted = false;
     this.windedTimer = 0;
+    this.trapSlowTimer = 0;
+    this.rootPinTimer = 0;
     this.stamina = this.maxStamina || 100;
+    if (typeof this.health === 'number') this.health = Math.min(100, this.health + 30);
     LO.audio.adrenalineInject && LO.audio.adrenalineInject();
-    this.hint && this.hint('Adrenaline Shot injected — 8.5s speed & stamina surge!', 2600);
+    this.hint && this.hint('Adrenaline Shot injected — 12s surge, +30 HP & traps cleared!', 2800);
     this.onAdrenalineUsed && this.onAdrenalineUsed();
     return true;
   };
