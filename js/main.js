@@ -8726,16 +8726,38 @@
         if (sFill && _hc.rootPct !== sPct) { _hc.rootPct = sPct; sFill.style.width = sPct; }
       }
     }
+    const diffHud = (LO.getActiveDifficulty && LO.getActiveDifficulty()) || null;
+    const diffBadgeEl = hudEl('diffBadge', () => $('hud-diff-badge'));
+    if (diffBadgeEl) {
+      const dId = (diffHud && diffHud.id) || 'normal';
+      const dLbl = (diffHud && diffHud.label) || 'NORMAL';
+      if (_hc.diffBadgeId !== dId) {
+        _hc.diffBadgeId = dId;
+        diffBadgeEl.dataset.diff = dId;
+        diffBadgeEl.textContent = dLbl;
+      }
+    }
     const mimicObj = (verNow.v285 && entitiesV285) ? entitiesV285.mimic : null;
     const mimicPull = !!(mimicObj && mimicObj.state === 'gaze_lock' && !player.hidden && !player.hideAnim && player.alive && !player.downed);
     const mimicEl = hudEl('mimicPrompt', () => $('mimic-pull-prompt'));
     if (mimicEl) {
       if (_hc.mimicPull !== mimicPull) { _hc.mimicPull = mimicPull; mimicEl.classList.toggle('show', mimicPull); }
       if (mimicPull) {
+        const lim = mimicObj.enrageLimit || 4.0;
+        const pct = Math.max(0, Math.min(100, ((mimicObj.gazeTime || 0) / lim) * 100));
+        const paused = (mimicObj.flickerDisrupt || 0) > 0;
+        const danger = !paused && pct >= 68;
+        if (_hc.mimicPaused !== paused) { _hc.mimicPaused = paused; mimicEl.classList.toggle('paused', paused); }
+        if (_hc.mimicDanger !== danger) { _hc.mimicDanger = danger; mimicEl.classList.toggle('danger', danger); }
+        const gFill = hudEl('mimicGazeFill', () => $('mimic-gaze-fill'));
+        const pctStr = pct.toFixed(1) + '%';
+        if (gFill && _hc.mimicPct !== pctStr) { _hc.mimicPct = pctStr; gFill.style.width = pctStr; }
         const mTxtEl = hudEl('mimicPromptText', () => $('mimic-pull-text'));
         let mTxt = '';
         if (!verNow.v292) {
           mTxt = 'SPAM [F] TO DISPEL';
+        } else if (paused) {
+          mTxt = 'GAZE PAUSED · ' + (player.hasNvg && (player.nvgFlashCd || 0) <= 0 ? (player.nvgOn ? '[V] NVG FLASH TO DISPEL' : '[4]+[V] NVG FLASH TO DISPEL') : 'KEEP FLICKERING [F]');
         } else if (player.hasNvg && (player.nvgFlashCd || 0) <= 0) {
           mTxt = player.nvgOn
             ? '[V] NVG FLASH TO DISPEL · [F] PAUSE'
@@ -8796,17 +8818,21 @@
         }
       }
     }
-    if (bndN !== _hc.bndCnt || bndUrg !== _hc.bndUrg) {
+    const bndDisabled = !!(diffHud && diffHud.noBandages);
+    if (bndN !== _hc.bndCnt || bndUrg !== _hc.bndUrg || bndDisabled !== _hc.bndDis) {
       const prevBnd = _hc.bndCnt;
-      _hc.bndCnt = bndN; _hc.bndUrg = bndUrg;
+      _hc.bndCnt = bndN; _hc.bndUrg = bndUrg; _hc.bndDis = bndDisabled;
       const sl = hudEl('slotBnd', () => $('slot-bnd'));
       const ct = hudEl('cntBnd', () => $('item-count-bnd'));
       const dl = hudEl('delBnd', () => $('item-delta-bnd'));
-      if (ct) ct.textContent = `${bndN}/${caps.bandages}`;
+      if (ct) ct.textContent = bndDisabled ? 'OFF' : `${bndN}/${caps.bandages}`;
       if (sl) {
-        sl.classList.toggle('empty', bndN <= 0);
-        sl.classList.toggle('urgent', bndUrg);
-        if (prevBnd >= 0 && bndN !== prevBnd) {
+        sl.classList.toggle('slot-disabled', bndDisabled);
+        sl.classList.toggle('empty', bndDisabled || bndN <= 0);
+        sl.classList.toggle('urgent', !bndDisabled && bndUrg);
+        if (bndDisabled) sl.title = 'Bandages disabled on this difficulty';
+        else sl.title = 'Equip / Apply Field Bandage [2]';
+        if (!bndDisabled && prevBnd >= 0 && bndN !== prevBnd) {
           triggerItemSlotAnim(sl, dl, bndN > prevBnd ? 'pickup' : 'consume', bndN > prevBnd ? `+${bndN - prevBnd}` : '+40 HP');
         }
       }

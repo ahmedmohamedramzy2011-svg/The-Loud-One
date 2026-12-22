@@ -2816,9 +2816,10 @@ body.replaying #touch {
   left: 50%;
   transform: translateX(-50%) translateY(6px);
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 14px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 6px 14px 7px;
   background: rgba(12, 8, 16, 0.72);
   border: 1px solid rgba(220, 198, 255, 0.34);
   box-shadow: 0 0 18px rgba(130, 80, 190, 0.18);
@@ -2828,13 +2829,24 @@ body.replaying #touch {
   letter-spacing: 0.09em;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.15s ease;
   z-index: 25;
   white-space: nowrap;
 }
 #mimic-pull-prompt.show {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
+}
+#mimic-pull-prompt.paused {
+  border-color: rgba(155, 224, 255, 0.56);
+}
+#mimic-pull-prompt.danger {
+  border-color: rgba(255, 86, 112, 0.62);
+}
+.mimic-prompt-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .mimic-prompt-kicker {
   font-family: var(--font-title);
@@ -2844,14 +2856,54 @@ body.replaying #touch {
   border-right: 1px solid rgba(220, 198, 255, 0.26);
   padding-right: 10px;
 }
+#mimic-pull-prompt.paused .mimic-prompt-kicker {
+  color: #9be0ff;
+}
+#mimic-pull-prompt.danger .mimic-prompt-kicker {
+  color: #ff7a92;
+}
+.mimic-gaze-track {
+  width: 100%;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+#mimic-gaze-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #b88cff 0%, #ff9d5c 62%, #ff3e5e 100%);
+  transition: width 0.06s linear;
+}
+#hud-diff-badge {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 2px 7px;
+  font-family: 'Special Elite', monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  color: rgba(210, 218, 232, 0.64);
+  background: rgba(6, 8, 12, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+  user-select: none;
+}
+#hud-diff-badge[data-diff="easy"] { color: rgba(162, 228, 182, 0.72); border-color: rgba(120, 200, 145, 0.26); }
+#hud-diff-badge[data-diff="normal"] { color: rgba(182, 212, 246, 0.64); border-color: rgba(130, 175, 225, 0.22); }
+#hud-diff-badge[data-diff="hard"] { color: rgba(250, 198, 128, 0.76); border-color: rgba(235, 170, 82, 0.30); }
+#hud-diff-badge[data-diff="nightmare"] { color: rgba(255, 146, 138, 0.80); border-color: rgba(235, 92, 84, 0.34); }
+#hud-diff-badge[data-diff="insanity"] { color: rgba(255, 112, 96, 0.88); border-color: rgba(255, 64, 52, 0.42); background: rgba(28, 4, 4, 0.52); }
+#hud-diff-badge[data-diff="unfair"] { color: rgba(255, 168, 212, 0.90); border-color: rgba(255, 48, 120, 0.48); background: rgba(26, 2, 16, 0.56); }
 @media (max-width: 640px) {
   #mimic-pull-prompt {
     bottom: 148px;
     font-size: 10px;
-    padding: 5px 10px;
+    padding: 5px 10px 6px;
     max-width: 92vw;
     white-space: normal;
     text-align: center;
+  }
+  .mimic-prompt-row {
+    justify-content: center;
   }
 }
 
@@ -3190,6 +3242,23 @@ body.berserk-evac #hud::after {
 .item-slot.empty {
   opacity: 0.42;
   cursor: default;
+}
+.item-slot.slot-disabled {
+  position: relative;
+  opacity: 0.28;
+  cursor: not-allowed;
+  border-style: dashed;
+  border-color: rgba(255, 92, 92, 0.36);
+}
+.item-slot.slot-disabled::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, transparent 47%, rgba(255, 84, 84, 0.62) 49%, rgba(255, 84, 84, 0.62) 51%, transparent 53%);
+  pointer-events: none;
+}
+.item-slot.slot-disabled .item-count {
+  color: rgba(255, 132, 132, 0.85);
 }
 .item-slot.urgent {
   border-color: rgba(255, 84, 72, 0.85);
