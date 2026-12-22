@@ -212,7 +212,7 @@ window.LO = window.LO || {};
   }
 
   // ---------- Difficulties ----------
-  const DIFFICULTY_ORDER = ['easy', 'normal', 'hard', 'nightmare', 'insanity'];
+  const DIFFICULTY_ORDER = ['easy', 'normal', 'hard', 'nightmare', 'insanity', 'unfair'];
   const DIFFICULTIES = {
     easy: {
       id: 'easy', label: 'EASY', rank: 1,
@@ -230,19 +230,25 @@ window.LO = window.LO || {};
       id: 'hard', label: 'HARD', rank: 3,
       desc: 'Faster predators, heavier hits, sharper hearing, tighter Mimic/Sneaky One reaction windows & instant-kill ambushes.',
       enemySpeed: 1.14, damageMult: 1.35, batteryDrain: 1.25, staminaDrain: 1.18, hearMult: 1.12,
-      ambushLethal: true, sneakyWindowMult: 0.76, mimicLimitMult: 0.73,
+      ambushLethal: true, sneakyWindowMult: 0.76, mimicLimitMult: 0.82,
     },
     nightmare: {
       id: 'nightmare', label: 'NIGHTMARE', rank: 4,
       desc: 'Relentless speed, lethal strikes, scarce endurance, very short Mimic/Sneaky One reaction windows & instant-kill ambushes.',
       enemySpeed: 1.26, damageMult: 1.75, batteryDrain: 1.48, staminaDrain: 1.35, hearMult: 1.24,
-      ambushLethal: true, sneakyWindowMult: 0.56, mimicLimitMult: 0.52,
+      ambushLethal: true, sneakyWindowMult: 0.56, mimicLimitMult: 0.68,
     },
     insanity: {
       id: 'insanity', label: 'INSANITY', rank: 5,
-      desc: 'Hell on earth — 1.5× speed & hearing, 2× damage & battery drain, 1.5× stamina drain, near-instant Mimic/Sneaky One kills, no bandages.',
+      desc: 'Hell on earth — 1.5× speed & hearing, 2× damage & battery drain, 1.5× stamina drain, brutal Mimic/Sneaky One windows, no bandages.',
       enemySpeed: 1.5, damageMult: 2.0, batteryDrain: 2.0, staminaDrain: 1.5, hearMult: 1.5,
-      ambushLethal: true, sneakyWindowMult: 0.36, mimicLimitMult: 0.30, noBandages: true,
+      ambushLethal: true, sneakyWindowMult: 0.36, mimicLimitMult: 0.55, noBandages: true,
+    },
+    unfair: {
+      id: 'unfair', label: 'UNFAIR', rank: 6,
+      desc: 'Unfair by design — 1.65× speed & hearing, 2.5× damage & battery drain, 1.5× stamina drain, tighter Sneaky One window, no bandages, and angering Siren Head triggers an instant 0.1s timeout kick.',
+      enemySpeed: 1.65, damageMult: 2.5, batteryDrain: 2.5, staminaDrain: 1.5, hearMult: 1.65,
+      ambushLethal: true, sneakyWindowMult: 0.28, mimicLimitMult: 0.55, noBandages: true, angryKick: true,
     },
   };
   function normalizeDifficulty(id) {
@@ -401,6 +407,7 @@ window.LO = window.LO || {};
     { id: 'hard_survivor', name: 'Iron Will', tag: 'TIER', desc: 'Escape on Hard difficulty or higher.' },
     { id: 'nightmare_legend', name: 'Nightmare Legend', tag: 'TIER', desc: 'Escape on Nightmare difficulty or higher.' },
     { id: 'insanity_survivor', name: 'Hell on Earth', tag: 'TIER', desc: 'Escape on Insanity difficulty.' },
+    { id: 'unfair_survivor', name: 'Beyond Unfair', tag: 'TIER', desc: 'Escape on Unfair difficulty without ever angering Siren Head.' },
     { id: 'scavenger', name: 'Field Scavenger', tag: 'ITEMS', desc: 'Use 5 or more items during a single escape.' },
     { id: 'battery_saver', name: 'Conservationist', tag: 'POWER', desc: 'Escape on Normal+ without battery hitting 0%.' },
     { id: 'speed_runner', name: 'Against the Clock', tag: 'SPEED', desc: 'Escape Hollow Creek in under 6 minutes.' },
@@ -414,6 +421,7 @@ window.LO = window.LO || {};
       hard: !!r.hard,
       nightmare: !!r.nightmare,
       insanity: !!r.insanity,
+      unfair: !!r.unfair,
       secret: !!r.secret,
       trueEnd: !!r.trueEnd,
     };
@@ -959,6 +967,7 @@ window.LO = window.LO || {};
         if (diffRank >= 3) earnAch('hard_survivor');
         if (diffRank >= 4) earnAch('nightmare_legend');
         if (diffRank >= 5) earnAch('insanity_survivor');
+        if (diffRank >= 6) earnAch('unfair_survivor');
         if (itemsUsed >= 5) earnAch('scavenger');
         if (diffRank >= 2 && !batteryDepleted) earnAch('battery_saver');
         if (durationSec > 0 && durationSec <= 360) earnAch('speed_runner');

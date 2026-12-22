@@ -167,7 +167,7 @@
     return MOD_KEYS.some(k => !!mods[k]);
   }
   function normalizeDiffId(raw) {
-    return (LO.Settings && LO.Settings.normalizeDifficulty) ? LO.Settings.normalizeDifficulty(raw) : (['easy', 'normal', 'hard', 'nightmare', 'insanity'].includes(raw) ? raw : 'normal');
+    return (LO.Settings && LO.Settings.normalizeDifficulty) ? LO.Settings.normalizeDifficulty(raw) : (['easy', 'normal', 'hard', 'nightmare', 'insanity', 'unfair'].includes(raw) ? raw : 'normal');
   }
   function normalizeModifiers(raw) {
     const r = (raw && typeof raw === 'object') ? raw : {};
@@ -4248,6 +4248,7 @@
         ['hard', 'HARD', 'Neutral Ending'],
         ['nightmare', 'NIGHTMARE', 'Neutral Ending'],
         ['insanity', 'INSANITY', 'Neutral Ending'],
+        ['unfair', 'UNFAIR', 'Neutral Ending'],
         ['secret', 'OVERRIDE', 'Bad Ending'],
       ];
       medalsGrid.innerHTML = medalDefs.map(([id, label, sub]) =>
@@ -9377,6 +9378,11 @@
           const d = siren.distToPlayer || 999;
           const near = Math.max(0, 1 - d / 70);
           if (d < 48 || (siren.state !== 'wander' && d < 85)) unlockEntityDossier('siren');
+          const _curDiff = LO.getActiveDifficulty ? LO.getActiveDifficulty() : null;
+          if (_curDiff && _curDiff.angryKick && siren && siren.state === 'hunt' && !siren.berserk && !siren.scripted && !siren.catchDisabled && mission.phase !== 'evacuate' && (!Net || !Net.isClient())) {
+            triggerBerserkTimeout(false);
+            return;
+          }
           if (siren.state === 'hunt' && d < 95) _invState.sirenHunted = true;
           else if (_invState.sirenHunted && siren.state !== 'hunt' && player.alive !== false) {
             _invState.sirenHunted = false;

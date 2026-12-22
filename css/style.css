@@ -4052,6 +4052,26 @@ body.mobile-opt #grain {
     border-color: #ff6248;
   }
 }
+@keyframes unfairPulse {
+  0%, 100% {
+    box-shadow: 0 0 12px rgba(185, 0, 120, 0.58), 0 0 26px rgba(255, 0, 40, 0.32), inset 0 0 14px rgba(255, 255, 255, 0.14);
+    border-color: #f4d8ff;
+    text-shadow: 0 0 10px rgba(255, 40, 120, 0.92), 0 0 3px #000;
+  }
+  47% {
+    box-shadow: 0 0 20px rgba(255, 0, 60, 0.88), 0 0 38px rgba(140, 0, 180, 0.55), inset 0 0 18px rgba(255, 20, 90, 0.38);
+    border-color: #ff2468;
+    text-shadow: -1px 0 rgba(255, 0, 80, 0.95), 1px 0 rgba(220, 140, 255, 0.85), 0 0 12px rgba(255, 0, 60, 0.9);
+  }
+  50% {
+    box-shadow: 0 0 22px rgba(255, 255, 255, 0.5), inset 0 0 20px rgba(255, 0, 40, 0.55);
+    border-color: #ffffff;
+  }
+  53% {
+    box-shadow: 0 0 14px rgba(170, 0, 110, 0.65), inset 0 0 14px rgba(255, 0, 60, 0.28);
+    border-color: #e6c6ff;
+  }
+}
 
 .diff-seg button {
   transition: border-color 0.16s, background 0.16s, color 0.16s, box-shadow 0.18s, text-shadow 0.18s, transform 0.12s;
@@ -4077,6 +4097,12 @@ body.mobile-opt #grain {
   border-color: rgba(255, 46, 30, 0.82);
   color: #ff6f5c;
   text-shadow: 0 0 8px rgba(255, 28, 18, 0.55);
+}
+.diff-seg button[data-diff="unfair"]:hover {
+  background: linear-gradient(180deg, rgba(24, 2, 22, 0.92), rgba(8, 0, 6, 0.98));
+  border-color: rgba(255, 42, 112, 0.88);
+  color: #ffe8f6;
+  text-shadow: 0 0 9px rgba(255, 24, 96, 0.72);
 }
 
 .diff-seg button[data-diff="easy"].active {
@@ -4113,8 +4139,18 @@ body.mobile-opt #grain {
   box-shadow: 0 0 14px rgba(232, 18, 18, 0.68), 0 0 28px rgba(120, 4, 8, 0.45), inset 0 0 14px rgba(255, 36, 20, 0.32);
   animation: insanityPulse 2.1s ease-in-out infinite;
 }
-body.reduced-fx .diff-seg button[data-diff="insanity"].active {
+body.reduced-fx .diff-seg button[data-diff="insanity"].active,
+body.reduced-fx .diff-seg button[data-diff="unfair"].active {
   animation: none;
+}
+.diff-seg button[data-diff="unfair"].active {
+  background: linear-gradient(135deg, #070006 0%, #2a0018 46%, #4a0016 74%, #050004 100%);
+  border-color: #f4d8ff;
+  color: #fff5fc;
+  letter-spacing: 2.2px;
+  text-shadow: 0 0 10px rgba(255, 24, 96, 0.95), 0 0 2px #000;
+  box-shadow: 0 0 16px rgba(255, 0, 72, 0.62), 0 0 32px rgba(130, 0, 140, 0.44), inset 0 0 16px rgba(255, 40, 110, 0.3);
+  animation: unfairPulse 2.4s ease-in-out infinite;
 }
 
 #solo-diff-hint[data-diff="easy"],
@@ -4129,6 +4165,11 @@ body.reduced-fx .diff-seg button[data-diff="insanity"].active {
 #coop-host-diff-hint[data-diff="insanity"] {
   color: #ff6958;
   text-shadow: 0 0 8px rgba(190, 14, 14, 0.45);
+}
+#solo-diff-hint[data-diff="unfair"],
+#coop-host-diff-hint[data-diff="unfair"] {
+  color: #ff94c2;
+  text-shadow: 0 0 10px rgba(200, 0, 90, 0.58);
 }
 
 .progress-panel,
@@ -4353,6 +4394,13 @@ body.reduced-fx .diff-seg button[data-diff="insanity"].active {
   box-shadow: 0 0 10px rgba(220, 18, 18, 0.55);
   text-shadow: 0 0 6px rgba(255, 28, 18, 0.75);
 }
+#diff-hud-badge[data-diff="unfair"] {
+  color: #fff2fb;
+  border-color: #f4d8ff;
+  background: linear-gradient(135deg, #070006, #32001c 60%, #050004);
+  box-shadow: 0 0 12px rgba(255, 0, 88, 0.6), 0 0 22px rgba(130, 0, 150, 0.38);
+  text-shadow: 0 0 7px rgba(255, 24, 96, 0.85);
+}
 #unranked-hud-badge {
   color: #ffba6b;
   border-color: rgba(242, 152, 64, 0.58);
@@ -4460,7 +4508,7 @@ body.hud-high-contrast #storm-hud-badge {
 
 .prog-medals-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 18px;
 }
@@ -4490,6 +4538,13 @@ body.hud-high-contrast #storm-hud-badge {
   color: #ff4a38;
   box-shadow: 0 0 12px rgba(232, 18, 18, 0.45), inset 0 0 12px rgba(255, 36, 20, 0.24);
   text-shadow: 0 0 8px rgba(255, 28, 18, 0.7);
+}
+.prog-medal.earned.medal-unfair {
+  border-color: #f4d8ff;
+  background: linear-gradient(135deg, #070006 0%, #34001e 55%, #050004 100%);
+  color: #fff2fb;
+  box-shadow: 0 0 14px rgba(255, 0, 88, 0.56), inset 0 0 14px rgba(255, 30, 110, 0.28);
+  text-shadow: 0 0 9px rgba(255, 24, 96, 0.85);
 }
 .prog-medal.earned.medal-secret { border-color: rgba(190, 140, 255, 0.72); background: rgba(58, 26, 96, 0.42); color: #d8b5ff; }
 

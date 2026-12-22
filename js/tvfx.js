@@ -296,42 +296,111 @@
       });
     },
     sneaky(g, s, k) {
-      const chomp = Math.abs(Math.sin(k * 28)) * s * 0.028;
-      // pitch-black shadow head mass framing the glowing visage
-      g.fillStyle = 'rgba(4,0,0,0.97)';
-      g.beginPath(); g.ellipse(0, 0, s * 0.44, s * 0.46, 0, 0, 7); g.fill();
-      // deep crimson inner maw cavity behind the teeth
-      g.fillStyle = 'rgba(135,8,12,0.95)';
-      g.beginPath();
-      g.moveTo(-s * 0.34, s * 0.01);
-      g.quadraticCurveTo(0, s * 0.38 + chomp, s * 0.34, s * 0.01);
-      g.quadraticCurveTo(0, s * 0.14 - chomp * 0.4, -s * 0.34, s * 0.01);
-      g.fill();
-      // glowing golden-cream arched eyes + vertical feline slit pupils
-      g.shadowColor = 'rgba(255,215,110,0.92)'; g.shadowBlur = s * 0.045;
-      g.fillStyle = 'rgba(255,245,195,0.98)';
-      [-1, 1].forEach(d => {
-        g.beginPath(); g.ellipse(d * s * 0.15, -s * 0.14, s * 0.082, s * 0.034, d * -0.14, 0, 7); g.fill();
-      });
-      g.shadowBlur = 0;
-      g.fillStyle = 'rgba(25,5,0,0.96)';
-      [-1, 1].forEach(d => {
-        g.beginPath(); g.ellipse(d * s * 0.15, -s * 0.14, s * 0.015, s * 0.03, 0, 0, 7); g.fill();
-      });
-      // jagged glowing upper & lower fang rows stretched cheek-to-cheek
-      g.shadowColor = 'rgba(255,235,175,0.85)'; g.shadowBlur = s * 0.03;
-      g.fillStyle = 'rgba(255,248,225,0.98)';
-      for (let i = -5; i <= 5; i++) {
-        const u = i / 5;
-        const tx = u * s * 0.3;
-        const baseU = s * (0.035 + (1 - u * u) * 0.08 - chomp * 0.35);
-        const hU = s * (0.055 + (1 - Math.abs(u)) * 0.035);
-        g.beginPath(); g.moveTo(tx - s * 0.022, baseU); g.lineTo(tx, baseU + hU); g.lineTo(tx + s * 0.022, baseU); g.fill();
-        const baseL = s * (0.14 + (1 - u * u) * 0.17 + chomp);
-        const hL = s * (0.048 + (1 - Math.abs(u)) * 0.03);
-        g.beginPath(); g.moveTo(tx - s * 0.02, baseL); g.lineTo(tx, baseL - hL); g.lineTo(tx + s * 0.02, baseL); g.fill();
-      }
-      g.shadowBlur = 0;
+      const chomp = Math.abs(Math.sin(k * 28)) * s * 0.032;
+      const twitchX = Math.sin(k * 43) * s * 0.008;
+      const twitchY = Math.cos(k * 37) * s * 0.006;
+      const tilt = Math.sin(k * 19) * 0.045;
+      const blink = (Math.sin(k * 23) > 0.94) ? 0.18 : 1.0;
+
+      const drawFace = (ox, oy, alpha, eyeCol, teethCol, glowCol, shadowScale) => {
+        g.save();
+        g.globalAlpha *= alpha;
+        g.translate(ox, oy);
+        g.rotate(tilt);
+
+        // Two eerie floating arched eyes with narrow vertical slit pupils
+        g.shadowColor = glowCol;
+        g.shadowBlur = s * 0.055 * shadowScale;
+        g.fillStyle = eyeCol;
+        [-1, 1].forEach(d => {
+          g.beginPath();
+          g.ellipse(d * s * 0.175, -s * 0.16, s * 0.095, s * 0.036 * blink, d * -0.18, 0, 7);
+          g.fill();
+        });
+        g.shadowBlur = 0;
+        if (blink > 0.5) {
+          g.fillStyle = 'rgba(12,0,0,0.96)';
+          [-1, 1].forEach(d => {
+            g.beginPath();
+            g.ellipse(d * s * 0.175, -s * 0.16, s * 0.015, s * 0.031, d * 0.06, 0, 7);
+            g.fill();
+          });
+        }
+
+        // Impossibly wide floating crescent grin stretched cheek-to-cheek (no head behind it)
+        const lw = -s * 0.40, rw = s * 0.40;
+        const cornerY = -s * 0.03;
+        const upperMidY = s * 0.15 - chomp * 0.35;
+        const lowerMidY = s * 0.38 + chomp * 1.15;
+
+        // Subtle dark gap strictly inside the grin mouth opening so teeth read cleanly
+        g.fillStyle = 'rgba(18,0,2,0.88)';
+        g.beginPath();
+        g.moveTo(lw, cornerY);
+        g.quadraticCurveTo(0, lowerMidY + s * 0.02, rw, cornerY);
+        g.quadraticCurveTo(0, upperMidY - s * 0.01, lw, cornerY);
+        g.closePath();
+        g.fill();
+
+        // Glowing upper & lower lip arcs forming the floating smile
+        g.shadowColor = glowCol;
+        g.shadowBlur = s * 0.045 * shadowScale;
+        g.strokeStyle = teethCol;
+        g.lineWidth = s * 0.022;
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(lw, cornerY);
+        g.quadraticCurveTo(0, upperMidY, rw, cornerY);
+        g.stroke();
+        g.lineWidth = s * 0.018;
+        g.beginPath();
+        g.moveTo(lw, cornerY);
+        g.quadraticCurveTo(0, lowerMidY, rw, cornerY);
+        g.stroke();
+
+        // Sharp glowing jagged upper & lower fang rows floating inside the smile
+        g.fillStyle = teethCol;
+        const count = 6;
+        for (let i = -count; i <= count; i++) {
+          const u = i / count;
+          const t = (u + 1) * 0.5;
+          const omt = 1 - t;
+          const tx = u * s * 0.34;
+          const yU = omt * omt * cornerY + 2 * omt * t * upperMidY + t * t * cornerY;
+          const yL = omt * omt * cornerY + 2 * omt * t * lowerMidY + t * t * cornerY;
+          const span = Math.max(0, yL - yU);
+          if (span < s * 0.03) continue;
+          const hU = Math.min(span * 0.52, s * (0.042 + (1 - Math.abs(u)) * 0.04));
+          const hL = Math.min(span * 0.46, s * (0.036 + (1 - Math.abs(u)) * 0.034));
+          const tw = s * (0.017 + (1 - Math.abs(u)) * 0.008);
+          g.beginPath();
+          g.moveTo(tx - tw, yU - s * 0.004);
+          g.lineTo(tx, yU + hU);
+          g.lineTo(tx + tw, yU - s * 0.004);
+          g.closePath();
+          g.fill();
+          g.beginPath();
+          g.moveTo(tx - tw * 0.9, yL + s * 0.004);
+          g.lineTo(tx, yL - hL);
+          g.lineTo(tx + tw * 0.9, yL + s * 0.004);
+          g.closePath();
+          g.fill();
+        }
+        g.shadowBlur = 0;
+        g.restore();
+      };
+
+      // Faint feathered dark halo haze (NOT a head) so the floating smile pops over the red flood
+      const haze = g.createRadialGradient(0, s * 0.02, s * 0.06, 0, s * 0.02, s * 0.54);
+      haze.addColorStop(0, 'rgba(6,0,0,0.42)');
+      haze.addColorStop(0.55, 'rgba(6,0,0,0.16)');
+      haze.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = haze;
+      g.fillRect(-s * 0.65, -s * 0.55, s * 1.3, s * 1.15);
+
+      // Subtle offset eerie double-vision echoes
+      drawFace(-twitchX * 3 - s * 0.018, twitchY * 2, 0.24, 'rgba(255,90,60,0.9)', 'rgba(255,140,100,0.85)', 'rgba(255,40,20,0.7)', 0.7);
+      drawFace(twitchX, twitchY, 1.0, 'rgba(255,246,198,0.98)', 'rgba(255,250,232,0.98)', 'rgba(255,220,120,0.95)', 1.0);
     },
     exposure(g, s, k) {
       const jitter = Math.sin(k * 44) * s * 0.024;

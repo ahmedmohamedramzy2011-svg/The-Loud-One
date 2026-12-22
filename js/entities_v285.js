@@ -471,7 +471,7 @@ window.LO = window.LO || {};
       decoyCd: 0,
       reveal: 0,
       gazeTime: 0,
-      enrageLimit: 3.3,
+      enrageLimit: 4.0,
       flickerCount: 0,
       flickerTarget: 6,
       flickerDisrupt: 0,
@@ -1365,7 +1365,7 @@ window.LO = window.LO || {};
     const V = LO.ver ? LO.ver() : { v292: true };
     if (V.v292) {
       // On v2.9.2+, regular flashlight flickering cannot dispel The Mimic — NVG FLASH is required
-      m.flickerDisrupt = Math.max(m.flickerDisrupt || 0, 0.08);
+      m.flickerDisrupt = Math.max(m.flickerDisrupt || 0, 0.14);
       if (this.onHint && !m._nvgHintShown) {
         m._nvgHintShown = true;
         if (player && player.hasNvg) {
@@ -1457,7 +1457,7 @@ window.LO = window.LO || {};
       m.reveal = 0;
       m.gazeTime = 0;
       const diffF = (LO.getActiveDifficulty && LO.getActiveDifficulty()) || null;
-      m.enrageLimit = 3.3 * (diffF && diffF.mimicLimitMult ? diffF.mimicLimitMult : 1);
+      m.enrageLimit = 4.0 * (diffF && diffF.mimicLimitMult ? diffF.mimicLimitMult : 1);
       m.flickerCount = 0;
       m.flickerTarget = 6;
       m.flickerDisrupt = 0;
@@ -2065,7 +2065,7 @@ window.LO = window.LO || {};
             m.reveal = 0;
             m.gazeTime = 0;
             const diffS = (LO.getActiveDifficulty && LO.getActiveDifficulty()) || null;
-            m.enrageLimit = 3.3 * (diffS && diffS.mimicLimitMult ? diffS.mimicLimitMult : 1);
+            m.enrageLimit = 4.0 * (diffS && diffS.mimicLimitMult ? diffS.mimicLimitMult : 1);
             m.flickerCount = 0;
             m.flickerTarget = 6;
             m.flickerDisrupt = 0;
@@ -2118,7 +2118,7 @@ window.LO = window.LO || {};
           const mimicHeadY = m.disguised ? 1.56 : (1.84 + floatOff);
           const dy = (m.pos.y + mimicHeadY) - eyeY;
           const distH = Math.hypot(dx, dz) || 1;
-          const enrageFrac = Math.max(0, Math.min(1, (m.gazeTime || 0) / (m.enrageLimit || 3.3)));
+          const enrageFrac = Math.max(0, Math.min(1, (m.gazeTime || 0) / (m.enrageLimit || 4.0)));
 
           m.yaw = Math.atan2(-dx, -dz);
           m.group.rotation.y = m.yaw;
@@ -2195,12 +2195,12 @@ window.LO = window.LO || {};
           const gazeDot = (dx * lx + dy * ly + dz * lz) / d3;
 
           if (gazeDot > 0.84) {
-            m.gazeTime += dt;
+            if (!(m.flickerDisrupt > 0)) m.gazeTime += dt;
           } else {
-            m.gazeTime = Math.max(0, m.gazeTime - dt * 0.35);
+            m.gazeTime = Math.max(0, m.gazeTime - dt * 0.45);
           }
 
-          if (m.gazeTime >= (m.enrageLimit || 3.3)) {
+          if (m.gazeTime >= (m.enrageLimit || 4.0)) {
             LO.audio.setMimicPull && LO.audio.setMimicPull(false);
             LO.audio.mimicScreech && LO.audio.mimicScreech(m.pos);
             LO.audio.mimicNeckSnap && LO.audio.mimicNeckSnap();
