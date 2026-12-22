@@ -2134,6 +2134,7 @@
               u1: axis === 'z' ? topP.z : topP.x,
               y0: 0.14, y1: floor2Y,
             });
+            b.stairInfo = { stA0, stA1, stBotB, stTopB, stairSide, stInnerA, floor2Y };
           },
           addF2SlabsAndRails(stA0, stA1, stBotB, stTopB, stairSide) {
             const addFloorSlab = (a0, a1, b0, b1) => {
@@ -4827,15 +4828,26 @@
               };
             }
 
-            // (B) Secret Basement Door hidden inside one random non-sheriff accessible building
+            // (B) Secret Basement Door hidden under the stairs of a random non-sheriff 2-floor building
             const bmtEnts = W.enterables.filter(e => !e.sheriff && e.building && !e.building.smashed && e.F);
             if (bmtEnts.length) {
-              // Shuffle all eligible buildings so if one room is crowded we try another instead of clipping
-              const shuffledBmt = bmtEnts.slice();
-              for (let si = shuffledBmt.length - 1; si > 0; si--) {
-                const sj = (rand() * (si + 1)) | 0;
-                const tmp = shuffledBmt[si]; shuffledBmt[si] = shuffledBmt[sj]; shuffledBmt[sj] = tmp;
-              }
+              const shuffleArr = (arr) => {
+                const out = arr.slice();
+                for (let si = out.length - 1; si > 0; si--) {
+                  const sj = (rand() * (si + 1)) | 0;
+                  const tmp = out[si]; out[si] = out[sj]; out[sj] = tmp;
+                }
+                return out;
+              };
+              // Prefer 2-floor buildings with a staircase (skipping spawnLeftBuilding when possible)
+              const stairEnts = bmtEnts.filter(e => e.building && e.building.stairInfo);
+              const stairNonLeft = stairEnts.filter(e => e !== W.spawnLeftBuilding);
+              const otherEnts = bmtEnts.filter(e => !(e.building && e.building.stairInfo));
+              const orderedBmt = []
+                .concat(shuffleArr(stairNonLeft))
+                .concat(shuffleArr(stairEnts.filter(e => e === W.spawnLeftBuilding)))
+                .concat(shuffleArr(otherEnts));
+
               const scoreDoorSpot = (e, cand) => {
                 const f = e.F;
                 const bld = e.building;
@@ -4847,7 +4859,15 @@
                 // Keep door frame clear of side wall corners
                 if (cand.db !== 0 && Math.abs(cand.a) + 1.05 > halfL - wallT) return 999;
                 if (cand.da !== 0 && (cand.b - 1.05 < -halfD + wallT || cand.b + 1.05 > pb - wallT)) return 999;
-                // Right-axis tangent along wall
+                // Check headroom if under a staircase
+                if (cand.underStairs && bld && bld.stairInfo) {
+                  const si = bld.stairInfo;
+                  const span = si.stBotB - si.stTopB;
+                  const lowB = Math.max(cand.b - 0.78, cand.b + 0.78);
+                  const stairFrac = span > 0.1 ? (si.stBotB - lowB) / span : 1;
+                  const headY = 0.14 + (si.floor2Y - 0.14) * stairFrac;
+                  if (headY < 2.25) return 999;
+                }
                 const ta = -cand.db, tb = cand.da;
                 let hits = 0;
                 // Check full door width (-0.85..+0.85) and full outward swing zone (0.35..1.75m into room)
@@ -4865,12 +4885,19 @@
                     }
                   }
                 }
+                // Also ensure no cross-wall intersects the doorway face itself
+                for (let s = -1; s <= 1; s += 2) {
+                  const ep = f.point(cand.a + ta * s * 0.85 + cand.da * 0.25, cand.b + tb * s * 0.85 + cand.db * 0.25);
+                  for (let k = 0; k < W.colliders.length; k++) {
+                    const c = W.colliders[k];
+                    if (c.disabled || c.minY >= 2.6 || c.maxY <= 0.18) continue;
+                    if (ep.x + 0.18 > c.minX && ep.x - 0.18 < c.maxX && ep.z + 0.18 > c.minZ && ep.z - 0.18 < c.maxZ) hits += 3;
+                  }
+                }
                 const dpChk = f.point(cand.a, cand.b);
                 const spChk = f.point(cand.a + cand.da * 1.45, cand.b + cand.db * 1.45);
-                // Avoid front entrance gap
                 const entP = f.point(gapA, pb);
                 if (Math.hypot(dpChk.x - entP.x, dpChk.z - entP.z) < 2.6) hits += 5;
-                // Avoid hiding spots (lockers/dumpsters)
                 if (W.hidingSpots && W.hidingSpots.length) {
                   for (let k = 0; k < W.hidingSpots.length; k++) {
                     const hs = W.hidingSpots[k];
@@ -4878,7 +4905,6 @@
                     if (Math.hypot(dpChk.x - hs.pos.x, dpChk.z - hs.pos.z) < 2.3 || Math.hypot(spChk.x - hs.pos.x, spChk.z - hs.pos.z) < 1.9) hits += 4;
                   }
                 }
-                // Avoid pre-reserved spots where CCTV desk, wall decals, or Town Map spawn later
                 const checkSpotList = (list, distDoor, distStand, weight) => {
                   if (!list || !list.length) return;
                   for (let k = 0; k < list.length; k++) {
@@ -4894,7 +4920,6 @@
                   checkSpotList(bld.safeWallSpots, 2.6, 2.1, 6);
                   checkSpotList(bld.mapWallSpots, 2.2, 1.8, 6);
                 }
-                // Avoid generators or other noisy interactive props if already placed
                 if (W.generators && W.generators.length) {
                   for (let k = 0; k < W.generators.length; k++) {
                     const gn = W.generators[k];
@@ -4908,6 +4933,22 @@
                 const halfL = e.hl || 7.5;
                 const halfD = e.hd || 7.0;
                 const wallT = e.t || 0.35;
+                const si = e.building && e.building.stairInfo;
+                if (si) {
+                  // Under-the-stairs wall facing inward into the ground-floor room
+                  const faceA = si.stairSide > 0 ? -1 : 1;
+                  const wallA = si.stInnerA + faceA * 0.10;
+                  const under = [
+                    { a: wallA, b: si.stTopB + 0.85, da: faceA, db: 0, underStairs: true },
+                    { a: wallA, b: si.stTopB + 0.55, da: faceA, db: 0, underStairs: true },
+                    { a: wallA, b: si.stTopB + 1.15, da: faceA, db: 0, underStairs: true },
+                    { a: wallA, b: si.stTopB + 1.45, da: faceA, db: 0, underStairs: true },
+                    { a: wallA, b: si.stTopB + 0.25, da: faceA, db: 0, underStairs: true },
+                    // Back-room end of the stair wall just past the landing
+                    { a: wallA, b: si.stTopB - 0.95, da: faceA, db: 0, underStairs: true },
+                  ];
+                  return under;
+                }
                 return [
                   { a: -2.6, b: -halfD + wallT + 0.06, da: 0, db: 1 },
                   { a: 2.6, b: -halfD + wallT + 0.06, da: 0, db: 1 },
@@ -4922,12 +4963,12 @@
                   { a: Math.max(0, halfL - 2.2), b: -halfD + wallT + 0.06, da: 0, db: 1 },
                 ];
               };
-              let bEnt = shuffledBmt[0];
+              let bEnt = orderedBmt[0];
               let pickSpot = buildDoorCandidates(bEnt)[0];
               let bestHits = 9999;
               outerDoor:
-              for (let bi = 0; bi < shuffledBmt.length; bi++) {
-                const e = shuffledBmt[bi];
+              for (let bi = 0; bi < orderedBmt.length; bi++) {
+                const e = orderedBmt[bi];
                 const cands = buildDoorCandidates(e);
                 for (let ci = 0; ci < cands.length; ci++) {
                   const cand = cands[ci];
@@ -5276,16 +5317,26 @@
               const warmLampMat = new THREE.MeshBasicMaterial({ color: 0xffe4ad });
               const redBeaconMat = new THREE.MeshBasicMaterial({ color: 0xff3b2c });
 
-              // 2) Floor, Ceiling & 4 Textured Walls
+              // 2) Floor, Ceiling & 4 Textured Walls (South wall split for descending stairwell entrance)
+              const stairW = 2.4;
+              const stairHalf = stairW * 0.5;
+              const stairZ0 = bz + bd * 0.5;       // bottom of stairs entering lab
+              const stairZ1 = bz + bd * 0.5 + 5.6; // top of stairs (5.6m run)
+              const stairLandZ1 = stairZ1 + 2.0;   // upper landing back wall
+              const stairRise = 3.5;               // vertical drop into lab
+              const stairTopY = by + stairRise;
               const flr = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.25, bd), concFloorMat);
               flr.position.set(bx, by - 0.125, bz);
               const clg = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.4, 0.3, bd + 0.4), ceilMat);
               clg.position.set(bx, by + bh + 0.15, bz);
               const wN = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.4, bh, 0.3), concWallMat); wN.position.set(bx, by + bh * 0.5, bz - bd * 0.5 - 0.15);
-              const wS = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.4, bh, 0.3), concWallMat); wS.position.set(bx, by + bh * 0.5, bz + bd * 0.5 + 0.15);
+              const sSideW = (bw + 0.4 - stairW) * 0.5;
+              const wSL = new THREE.Mesh(new THREE.BoxGeometry(sSideW, bh, 0.3), concWallMat); wSL.position.set(bx - stairHalf - sSideW * 0.5, by + bh * 0.5, stairZ0 + 0.15);
+              const wSR = new THREE.Mesh(new THREE.BoxGeometry(sSideW, bh, 0.3), concWallMat); wSR.position.set(bx + stairHalf + sSideW * 0.5, by + bh * 0.5, stairZ0 + 0.15);
+              const wSTop = new THREE.Mesh(new THREE.BoxGeometry(stairW, Math.max(0.2, bh - 3.05), 0.3), concWallMat); wSTop.position.set(bx, by + 3.05 + Math.max(0.2, bh - 3.05) * 0.5, stairZ0 + 0.15);
               const wW = new THREE.Mesh(new THREE.BoxGeometry(0.3, bh, bd + 0.4), concWallMat); wW.position.set(bx - bw * 0.5 - 0.15, by + bh * 0.5, bz);
               const wE = new THREE.Mesh(new THREE.BoxGeometry(0.3, bh, bd + 0.4), concWallMat); wE.position.set(bx + bw * 0.5 + 0.15, by + bh * 0.5, bz);
-              bunker.add(flr, clg, wN, wS, wW, wE);
+              bunker.add(flr, clg, wN, wSL, wSR, wSTop, wW, wE);
 
               // Structural concrete pilasters & overhead steel I-beam rib frames
               [-3.6, 0, 3.6].forEach(ox => {
@@ -5365,25 +5416,87 @@
                 lampHalos.push(halo);
               });
 
-              // 3) Return-upstairs steel bulkhead on South wall (+Z) + pulsing emergency beacon & door mat
+              // 3) Subterranean concrete staircase shaft leading down from the under-stairs B1 door into the lab
+              const shaftLen = stairLandZ1 - stairZ0;
+              const shaftMidZ = (stairZ0 + stairLandZ1) * 0.5;
+              const shaftH = stairRise + 3.1;
+              const shW = new THREE.Mesh(new THREE.BoxGeometry(0.3, shaftH, shaftLen + 0.4), concWallMat);
+              shW.position.set(bx - stairHalf - 0.15, by + shaftH * 0.5, shaftMidZ);
+              const shE = new THREE.Mesh(new THREE.BoxGeometry(0.3, shaftH, shaftLen + 0.4), concWallMat);
+              shE.position.set(bx + stairHalf + 0.15, by + shaftH * 0.5, shaftMidZ);
+              const shS = new THREE.Mesh(new THREE.BoxGeometry(stairW + 0.6, 3.3, 0.3), concWallMat);
+              shS.position.set(bx, stairTopY + 1.55, stairLandZ1 + 0.15);
+              const shLand = new THREE.Mesh(new THREE.BoxGeometry(stairW + 0.4, 0.25, 2.2), concFloorMat);
+              shLand.position.set(bx, stairTopY - 0.125, stairZ1 + 1.0);
+              const shCeilLand = new THREE.Mesh(new THREE.BoxGeometry(stairW + 0.6, 0.28, 2.4), ceilMat);
+              shCeilLand.position.set(bx, stairTopY + 2.95, stairZ1 + 1.0);
+              const shCeilSlope = new THREE.Mesh(new THREE.BoxGeometry(stairW + 0.6, 0.28, 6.8), ceilMat);
+              shCeilSlope.position.set(bx, by + 4.80, (stairZ0 + stairZ1) * 0.5);
+              shCeilSlope.rotation.x = -Math.atan2(stairRise, stairZ1 - stairZ0);
+              bunker.add(shW, shE, shS, shLand, shCeilLand, shCeilSlope);
+              // 14 real concrete/steel treads with glowing cyan leading-edge strips & handrails
+              const nLabSteps = 14;
+              const labStepRun = (stairZ1 - stairZ0) / nLabSteps;
+              const labStepRise = stairRise / nLabSteps;
+              for (let si = 0; si < nLabSteps; si++) {
+                const sz = stairZ0 + (si + 0.5) * labStepRun;
+                const syTop = by + (si + 1) * labStepRise;
+                const tread = new THREE.Mesh(new THREE.BoxGeometry(stairW - 0.04, syTop - by + 0.1, labStepRun + 0.05), darkSteelMat);
+                tread.position.set(bx, by + (syTop - by) * 0.5 - 0.05, sz);
+                const nose = new THREE.Mesh(new THREE.BoxGeometry(stairW - 0.16, 0.03, 0.04), trimCyanMat);
+                nose.position.set(bx, syTop + 0.008, sz - labStepRun * 0.45);
+                bunker.add(tread, nose);
+              }
+              [-1, 1].forEach(side => {
+                const rx = bx + side * (stairHalf - 0.12);
+                const railBar = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 6.8, 8), steelMat);
+                railBar.rotation.x = Math.PI * 0.5 - Math.atan2(stairRise, stairZ1 - stairZ0);
+                railBar.position.set(rx, by + stairRise * 0.5 + 0.92, (stairZ0 + stairZ1) * 0.5);
+                bunker.add(railBar);
+                [0.12, 0.5, 0.88].forEach(f => {
+                  const pz = stairZ0 + (stairZ1 - stairZ0) * f;
+                  const pyBase = by + stairRise * f;
+                  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.92, 6), darkSteelMat);
+                  post.position.set(rx, pyBase + 0.46, pz);
+                  bunker.add(post);
+                });
+              });
+              // Overhead stairwell bulkhead lights
+              [0.25, 0.78].forEach(f => {
+                const lz = stairZ0 + (stairLandZ1 - stairZ0) * f;
+                const ly = by + stairRise * Math.min(1, f * 1.05) + 2.68;
+                const lShade = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.08, 0.22), darkSteelMat);
+                lShade.position.set(bx, ly, lz);
+                const lTube = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.04, 0.10), warmLampMat);
+                lTube.position.set(bx, ly - 0.04, lz);
+                const lHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+                  map: glowTex('rgba(255, 224, 165, 0.34)'),
+                  depthWrite: false, transparent: true,
+                }));
+                lHalo.scale.set(2.2, 1.3, 1);
+                lHalo.position.set(bx, ly - 0.18, lz);
+                bunker.add(lShade, lTube, lHalo);
+              });
+
+              // Return-upstairs steel bulkhead at top of the subterranean stairs + emergency beacon & mat
               const exitDoor = buildBulkhead('SURFACE EXIT', 'RETURN UPSTAIRS', '#40e0ff', false);
-              exitDoor.group.position.set(bx, by, bz + bd * 0.5 - 0.05);
+              exitDoor.group.position.set(bx, stairTopY, stairLandZ1 - 0.06);
               exitDoor.group.rotation.y = Math.PI;
               bunker.add(exitDoor.group);
               const exitBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), redBeaconMat);
-              exitBeacon.position.set(bx, by + 3.12, bz + bd * 0.5 - 0.20);
+              exitBeacon.position.set(bx, stairTopY + 2.82, stairLandZ1 - 0.20);
               const exitBeaconBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.15, 0.08, 10), darkSteelMat);
-              exitBeaconBase.position.set(bx, by + 3.04, bz + bd * 0.5 - 0.20);
+              exitBeaconBase.position.set(bx, stairTopY + 2.74, stairLandZ1 - 0.20);
               const exitGlow = new THREE.Sprite(new THREE.SpriteMaterial({
                 map: glowTex('rgba(255, 62, 48, 0.55)'),
                 depthWrite: false, transparent: true,
               }));
               exitGlow.scale.set(1.25, 1.25, 1);
-              exitGlow.position.set(bx, by + 3.12, bz + bd * 0.5 - 0.25);
+              exitGlow.position.set(bx, stairTopY + 2.82, stairLandZ1 - 0.25);
               bunker.add(exitBeaconBase, exitBeacon, exitGlow);
-              // Safety rubber mat inside the exit door
+              // Safety rubber mat at bottom threshold entering the lab
               const doorMat = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.025, 0.95), mat({ color: 0x181a1e, roughness: 0.95 }));
-              doorMat.position.set(bx, by + 0.0125, bz + bd * 0.5 - 0.72);
+              doorMat.position.set(bx, by + 0.0125, stairZ0 - 0.55);
               bunker.add(doorMat);
 
               // Caution sign beside North rack
@@ -5725,13 +5838,23 @@
 
               W.root.add(bunker);
 
-              // Register underground walk surface & perimeter/prop colliders
-              W.walkSurfaces.push({ type: 'flat', minX: bx - bw * 0.5, maxX: bx + bw * 0.5, minZ: bz - bd * 0.5, maxZ: bz + bd * 0.5, y: by });
+              // Register underground walk surfaces (lab floor + descending stair ramp + top landing) & colliders
+              W.walkSurfaces.push(
+                { type: 'flat', minX: bx - bw * 0.5, maxX: bx + bw * 0.5, minZ: bz - bd * 0.5, maxZ: stairZ0 + 0.12, y: by },
+                { type: 'ramp', minX: bx - stairHalf, maxX: bx + stairHalf, minZ: stairZ0 - 0.15, maxZ: stairZ1 + 0.15, axis: 'z', u0: stairZ0, u1: stairZ1, y0: by, y1: stairTopY },
+                { type: 'flat', minX: bx - stairHalf, maxX: bx + stairHalf, minZ: stairZ1 - 0.1, maxZ: stairLandZ1 + 0.1, y: stairTopY }
+              );
               W.colliders.push(
                 { minX: bx - bw * 0.5 - 0.4, maxX: bx + bw * 0.5 + 0.4, minZ: bz - bd * 0.5 - 0.4, maxZ: bz - bd * 0.5 + 0.15, minY: by - 0.2, maxY: by + bh },
-                { minX: bx - bw * 0.5 - 0.4, maxX: bx + bw * 0.5 + 0.4, minZ: bz + bd * 0.5 - 0.15, maxZ: bz + bd * 0.5 + 0.4, minY: by - 0.2, maxY: by + bh },
+                // South wall split around staircase opening
+                { minX: bx - bw * 0.5 - 0.4, maxX: bx - stairHalf, minZ: stairZ0 - 0.15, maxZ: stairZ0 + 0.4, minY: by - 0.2, maxY: by + bh },
+                { minX: bx + stairHalf, maxX: bx + bw * 0.5 + 0.4, minZ: stairZ0 - 0.15, maxZ: stairZ0 + 0.4, minY: by - 0.2, maxY: by + bh },
                 { minX: bx - bw * 0.5 - 0.4, maxX: bx - bw * 0.5 + 0.15, minZ: bz - bd * 0.5, maxZ: bz + bd * 0.5, minY: by - 0.2, maxY: by + bh },
                 { minX: bx + bw * 0.5 - 0.15, maxX: bx + bw * 0.5 + 0.4, minZ: bz - bd * 0.5, maxZ: bz + bd * 0.5, minY: by - 0.2, maxY: by + bh },
+                // Stairwell shaft side & back walls
+                { minX: bx - stairHalf - 0.4, maxX: bx - stairHalf, minZ: stairZ0, maxZ: stairLandZ1 + 0.35, minY: by - 0.2, maxY: stairTopY + 3.4 },
+                { minX: bx + stairHalf, maxX: bx + stairHalf + 0.4, minZ: stairZ0, maxZ: stairLandZ1 + 0.35, minY: by - 0.2, maxY: stairTopY + 3.4 },
+                { minX: bx - stairHalf - 0.4, maxX: bx + stairHalf + 0.4, minZ: stairLandZ1, maxZ: stairLandZ1 + 0.4, minY: by - 0.2, maxY: stairTopY + 3.4 },
                 // Central dais & pedestal
                 { minX: bx - 1.05, maxX: bx + 1.05, minZ: bz - 1.38, maxZ: bz + 0.68, minY: by - 0.1, maxY: by + 2.2 },
                 // North rack & console desk
@@ -5775,10 +5898,10 @@
                 openT: 0,
                 floorY: by,
                 minX: bx - bw * 0.5, maxX: bx + bw * 0.5,
-                minZ: bz - bd * 0.5, maxZ: bz + bd * 0.5,
-                entryPos: new THREE.Vector3(bx, by, bz + bd * 0.5 - 1.45),
+                minZ: bz - bd * 0.5, maxZ: stairLandZ1,
+                entryPos: new THREE.Vector3(bx, stairTopY, stairZ1 + 0.85),
                 entryYaw: 0,
-                exitDoorPos: new THREE.Vector3(bx, by, bz + bd * 0.5 - 0.05),
+                exitDoorPos: new THREE.Vector3(bx, stairTopY, stairLandZ1 - 0.06),
                 blinkLeds,
                 haloGroup,
                 daisGlowMat,
@@ -6176,13 +6299,13 @@
       return false;
     };
     W.floorHeightAt = function (x, z, curY) {
-      if ((curY || 0) < -6 && W.secretBasement) return W.secretBasement.floorY;
+      const inSub = ((curY || 0) < -6 && W.secretBasement);
       const ct = W.cellTower && W.cellTower.pos;
       const inTower = !!(ct && x >= ct.x - 6 && x <= ct.x + 6 && z >= ct.z - 6 && z <= ct.z + 6);
-      const inExt = (x > 130 && x < 146 && z > 23 && z < 31) || inTower;
+      const inExt = (x > 130 && x < 146 && z > 23 && z < 31) || inTower || inSub;
       if ((Math.abs(x) > HALF + 2 || Math.abs(z) > HALF + 2) && !inExt) return 0;
       const maxStep = (curY || 0) + 0.72;
-      let best = 0;
+      let best = inSub ? W.secretBasement.floorY : 0;
       for (let i = 0; i < W.walkSurfaces.length; i++) {
         const s = W.walkSurfaces[i];
         if (s.disabled) continue;
@@ -6195,6 +6318,8 @@
         } else {
           h = s.y;
         }
+        if (inSub && h > -6) continue;
+        if (!inSub && h < -6) continue;
         if (h <= maxStep && h > best) best = h;
       }
       return best;
@@ -6290,7 +6415,8 @@
       pad = pad === undefined ? 1.8 : pad;
       for (let i = 0; i < W.buildings.length; i++) {
         const b = W.buildings[i];
-        if (!b.hasEvidence) continue;
+        const guardBasement = !!(W.secretBasement && b === W.secretBasement.building);
+        if (!b.hasEvidence && !guardBasement) continue;
         if (W.segmentHitsBox(from.x, from.z, to.x, to.z, b.minX, b.maxX, b.minZ, b.maxZ, pad)) return b;
       }
       return null;
@@ -6300,7 +6426,8 @@
       pad = pad === undefined ? 1.5 : pad;
       for (let i = 0; i < W.buildings.length; i++) {
         const b = W.buildings[i];
-        if (b.hasEvidence && x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad) return b;
+        const guardBasement = !!(W.secretBasement && b === W.secretBasement.building);
+        if ((b.hasEvidence || guardBasement) && x > b.minX - pad && x < b.maxX + pad && z > b.minZ - pad && z < b.maxZ + pad) return b;
       }
       return null;
     };
@@ -6468,7 +6595,9 @@
         const b = W.buildings[i];
         if (b.smashed) continue;
         const guardMap = !!(b.hasMap && W.wallMap && !W.wallMap.taken);
-        if (!forceAll && (b.hasEvidence || guardMap || b.outskirt)) continue;
+        const guardDish = !!(W.satelliteDish && !W.satelliteDish.taken && b === W.satelliteDish.building);
+        const guardBasement = !!(W.secretBasement && b === W.secretBasement.building);
+        if (!forceAll && (b.hasEvidence || guardMap || guardDish || guardBasement || b.outskirt)) continue;
         const nx = Math.max(b.minX, Math.min(x, b.maxX));
         const nz = Math.max(b.minZ, Math.min(z, b.maxZ));
         const dx = x - nx, dz = z - nz;

@@ -428,10 +428,13 @@
         player.inBasement = true;
         player.pos.copy(sb.entryPos);
         player.yaw = sb.entryYaw;
-        player.pitch = 0;
+        player.pitch = -0.18;
         player.vel.set(0, 0, 0);
         player.onGround = true;
         player.fallPeakY = sb.entryPos.y;
+        if (sneaky && sneaky.pause) sneaky.pause();
+        A.setTrailhoundSniff && A.setTrailhoundSniff(false);
+        A.setMimicPull && A.setMimicPull(false);
         if (world.hemi && _savedBmtHemi === null) {
           _savedBmtHemi = world.hemi.intensity;
           world.hemi.intensity = 0.22;
@@ -444,6 +447,7 @@
         player.vel.set(0, 0, 0);
         player.onGround = true;
         player.fallPeakY = sb.doorStandPos.y;
+        if (sneaky) sneaky.lastReal = performance.now();
         if (world.hemi && _savedBmtHemi !== null) {
           world.hemi.intensity = _savedBmtHemi;
           _savedBmtHemi = null;
@@ -9346,7 +9350,7 @@
         } else {
           if (adm && adm.chaosMode && siren) siren.anger = 100;
           const activeTarget = isCoop ? _coopPlayers.filter(p => !p.inBasement) : (inBmt ? null : player);
-          siren.update(simDt, activeTarget, gameTime);
+          if (isCoop ? activeTarget.length > 0 : !inBmt) siren.update(simDt, activeTarget, gameTime);
           if (state === 'play' && !entLock && !(adm && adm.freezeAllEntities) && (isCoop ? activeTarget.length > 0 : !inBmt)) moths.update(simDt, activeTarget, camera, gameTime);
         }
 

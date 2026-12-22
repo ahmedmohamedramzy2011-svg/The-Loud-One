@@ -1070,7 +1070,7 @@
     const Vs = LO.ver ? LO.ver() : { silent: true, silentDamage: SILENT_DAMAGE, rocks: true, exposure: true };
     const extLock = !!(LO.entityLockout);
     if (!Vs.silent || extLock || n > 0 || this.noSilent || this.onZipline || admB.noSilent || this.calm || this.downed) { this.silentTime = 0; this.silentTick = 0; }
-    else {
+    else if (!this.inBasement) {
       this.silentTime += dt;
       if (this.silentTime >= SILENT_ATTACK) {
         this.silentTick -= dt;
@@ -1266,8 +1266,8 @@
     // ---------- THE EXPOSURE ----------
     // it lives in the lens: the longer the camera is up, the closer it gets
     if (!Vs.exposure || extLock || admB.noExposure || this.calm) this.exposure = 0;
-    else if (this.zoom > 0.5) this.exposure += dt;
-    else this.exposure = Math.max(0, this.exposure - dt * EXPO.DECAY);
+    else if (!this.inBasement && this.zoom > 0.5) this.exposure += dt;
+    else if (!this.inBasement) this.exposure = Math.max(0, this.exposure - dt * EXPO.DECAY);
     if (Vs.exposure && !extLock && !admB.noExposure && this.exposure >= EXPO.LUNGE) {
       this.exposure = 0;
       this.cameraUp = false;
@@ -2574,7 +2574,8 @@
     if (!sb || this.hidden || this.onLadder || this.onZipline) return null;
     if (this.inBasement || this.pos.y < -6) {
       const dx = sb.exitDoorPos.x - this.pos.x, dz = sb.exitDoorPos.z - this.pos.z;
-      return (dx * dx + dz * dz) <= 2.6 * 2.6 ? { kind: 'exit', sb } : null;
+      const dy = Math.abs(sb.exitDoorPos.y - this.pos.y);
+      return (dy <= 2.4 && (dx * dx + dz * dz) <= 2.6 * 2.6) ? { kind: 'exit', sb } : null;
     }
     if (Math.abs(this.pos.y) > 1.8) return null;
     const dx = sb.doorPos.x - this.pos.x, dz = sb.doorPos.z - this.pos.z;
