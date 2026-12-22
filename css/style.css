@@ -4171,6 +4171,29 @@ body.reduced-fx .diff-seg button[data-diff="unfair"].active {
   color: #ff94c2;
   text-shadow: 0 0 10px rgba(200, 0, 90, 0.58);
 }
+#solo-diff-hint[data-diff="locked"],
+#coop-host-diff-hint[data-diff="locked"] {
+  color: rgba(235, 210, 170, 0.78);
+}
+.diff-seg button.locked,
+.diff-seg button.locked:hover {
+  opacity: 0.42;
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(8, 8, 10, 0.55);
+  color: rgba(220, 215, 208, 0.55);
+  text-shadow: none;
+  box-shadow: none;
+  cursor: not-allowed;
+  animation: none;
+}
+.diff-seg button.locked::after {
+  content: ' [LOCKED]';
+  font-family: 'Special Elite', monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+}
 
 .progress-panel,
 .bestiary-progress-panel,

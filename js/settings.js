@@ -218,42 +218,52 @@ window.LO = window.LO || {};
       id: 'easy', label: 'EASY', rank: 1,
       desc: 'Forgiving patrols, slower enemies, lower damage & longer battery life. Mimic & Sneaky One deal heavy damage only.',
       enemySpeed: 0.86, damageMult: 0.7, batteryDrain: 0.72, staminaDrain: 0.78, hearMult: 0.88,
-      ambushLethal: false, sneakyWindowMult: 1.0, mimicLimitMult: 1.0,
+      ambushLethal: false, sneakyWindowMult: 1.0, mimicLimitMult: 1.0, mimicPullMult: 0.35,
     },
     normal: {
       id: 'normal', label: 'NORMAL', rank: 2,
       desc: 'Classic Hollow Creek balance — Mimic & Sneaky One instant-kill if they catch you.',
       enemySpeed: 1.0, damageMult: 1.0, batteryDrain: 1.0, staminaDrain: 1.0, hearMult: 1.0,
-      ambushLethal: true, sneakyWindowMult: 1.0, mimicLimitMult: 1.0,
+      ambushLethal: true, sneakyWindowMult: 1.0, mimicLimitMult: 1.0, mimicPullMult: 0.50,
     },
     hard: {
       id: 'hard', label: 'HARD', rank: 3,
       desc: 'Faster predators, heavier hits, sharper hearing, tighter Mimic/Sneaky One reaction windows & instant-kill ambushes.',
       enemySpeed: 1.14, damageMult: 1.35, batteryDrain: 1.25, staminaDrain: 1.18, hearMult: 1.12,
-      ambushLethal: true, sneakyWindowMult: 0.76, mimicLimitMult: 0.82,
+      ambushLethal: true, sneakyWindowMult: 0.76, mimicLimitMult: 0.82, mimicPullMult: 0.65,
     },
     nightmare: {
       id: 'nightmare', label: 'NIGHTMARE', rank: 4,
       desc: 'Relentless speed, lethal strikes, scarce endurance, very short Mimic/Sneaky One reaction windows & instant-kill ambushes.',
       enemySpeed: 1.26, damageMult: 1.75, batteryDrain: 1.48, staminaDrain: 1.35, hearMult: 1.24,
-      ambushLethal: true, sneakyWindowMult: 0.56, mimicLimitMult: 0.68,
+      ambushLethal: true, sneakyWindowMult: 0.56, mimicLimitMult: 0.68, mimicPullMult: 0.80,
     },
     insanity: {
       id: 'insanity', label: 'INSANITY', rank: 5,
       desc: 'Hell on earth — 1.5× speed & hearing, 2× damage & battery drain, 1.5× stamina drain, brutal Mimic/Sneaky One windows, no bandages.',
       enemySpeed: 1.5, damageMult: 2.0, batteryDrain: 2.0, staminaDrain: 1.5, hearMult: 1.5,
-      ambushLethal: true, sneakyWindowMult: 0.36, mimicLimitMult: 0.55, noBandages: true,
+      ambushLethal: true, sneakyWindowMult: 0.36, mimicLimitMult: 0.55, mimicPullMult: 0.90, noBandages: true,
     },
     unfair: {
       id: 'unfair', label: 'UNFAIR', rank: 6,
       desc: 'Unfair by design — 1.65× speed & hearing, 2.5× damage & battery drain, 1.5× stamina drain, tighter Sneaky One window, no bandages, and angering Siren Head triggers an instant 0.1s timeout kick.',
       enemySpeed: 1.65, damageMult: 2.5, batteryDrain: 2.5, staminaDrain: 1.5, hearMult: 1.65,
-      ambushLethal: true, sneakyWindowMult: 0.28, mimicLimitMult: 0.55, noBandages: true, angryKick: true,
+      ambushLethal: true, sneakyWindowMult: 0.28, mimicLimitMult: 0.55, mimicPullMult: 1.0, noBandages: true, angryKick: true,
     },
   };
   function normalizeDifficulty(id) {
     const clean = String(id || 'normal').toLowerCase();
     return Object.prototype.hasOwnProperty.call(DIFFICULTIES, clean) ? clean : 'normal';
+  }
+  function isDifficultyUnlocked(id) {
+    const clean = normalizeDifficulty(id);
+    const d = DIFFICULTIES[clean];
+    if (!d || d.rank < 5) return true;
+    const st = sanitizeStats(S.stats);
+    const bestRank = st.highestDifficulty && DIFFICULTIES[st.highestDifficulty] ? DIFFICULTIES[st.highestDifficulty].rank : 0;
+    if (bestRank >= 2) return true;
+    const m = st.difficultyMedals || {};
+    return !!(m.normal || m.hard || m.nightmare || m.insanity || m.unfair);
   }
   function getActiveDifficulty() {
     const id = (LO.activeRunMods && LO.activeRunMods.difficulty) ? normalizeDifficulty(LO.activeRunMods.difficulty) : 'normal';
@@ -1200,6 +1210,7 @@ window.LO = window.LO || {};
     DIFFICULTIES,
     DIFFICULTY_ORDER,
     normalizeDifficulty,
+    isDifficultyUnlocked,
     getActiveDifficulty,
     DEFAULT_KEYBINDS,
     KEYBIND_ACTIONS,

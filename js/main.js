@@ -209,11 +209,19 @@
   let hostModeTab = 'standard';
   let soloModifiers = normalizeModifiers(null);
   let hostModifiers = normalizeModifiers(null);
+  function isDiffUnlocked(id) {
+    const clean = normalizeDiffId(id);
+    return (LO.Settings && LO.Settings.isDifficultyUnlocked) ? LO.Settings.isDifficultyUnlocked(clean) : (clean !== 'insanity' && clean !== 'unfair');
+  }
   function getEffectiveSoloModifiers() {
-    return soloModeTab === 'modifiers' ? normalizeModifiers(soloModifiers) : stripModifiers(soloModifiers);
+    const out = soloModeTab === 'modifiers' ? normalizeModifiers(soloModifiers) : stripModifiers(soloModifiers);
+    if (!isDiffUnlocked(out.difficulty)) out.difficulty = 'normal';
+    return out;
   }
   function getEffectiveHostModifiers() {
-    return hostModeTab === 'modifiers' ? normalizeModifiers(hostModifiers) : stripModifiers(hostModifiers);
+    const out = hostModeTab === 'modifiers' ? normalizeModifiers(hostModifiers) : stripModifiers(hostModifiers);
+    if (!isDiffUnlocked(out.difficulty)) out.difficulty = 'normal';
+    return out;
   }
   LO.activeRunMods = normalizeModifiers(null);
   let gateQuietTime = 0;
@@ -11529,10 +11537,19 @@
         const hintEl = $(hintId);
         const syncUI = () => {
           const cur = normalizeModifiers(getState());
+          if (!isDiffUnlocked(cur.difficulty)) {
+            cur.difficulty = 'normal';
+            setState(normalizeModifiers(cur));
+          }
           const d = (LO.DIFFICULTIES && LO.DIFFICULTIES[cur.difficulty]) || { label: 'NORMAL', desc: '' };
           segEls.forEach(segEl => {
             segEl.querySelectorAll('button[data-diff]').forEach(btn => {
-              btn.classList.toggle('active', btn.dataset.diff === cur.difficulty);
+              const unlocked = isDiffUnlocked(btn.dataset.diff);
+              btn.classList.toggle('locked', !unlocked);
+              btn.classList.toggle('active', unlocked && btn.dataset.diff === cur.difficulty);
+              btn.setAttribute('aria-disabled', unlocked ? 'false' : 'true');
+              if (!unlocked) btn.title = 'Locked — escape on Normal or harder to unlock.';
+              else btn.removeAttribute('title');
             });
           });
           if (hintEl) {
@@ -11543,9 +11560,18 @@
         segEls.forEach(segEl => {
           segEl.querySelectorAll('button[data-diff]').forEach(btn => {
             btn.addEventListener('click', () => {
+              const target = normalizeDiffId(btn.dataset.diff);
+              if (!isDiffUnlocked(target)) {
+                A.click && A.click(false);
+                if (hintEl) {
+                  hintEl.textContent = 'Locked — escape on Normal or harder once to unlock.';
+                  hintEl.dataset.diff = 'locked';
+                }
+                return;
+              }
               A.click && A.click(true);
               const prev = normalizeModifiers(getState());
-              prev.difficulty = normalizeDiffId(btn.dataset.diff);
+              prev.difficulty = target;
               setState(normalizeModifiers(prev));
               syncUI();
             });
@@ -11554,8 +11580,11 @@
         syncUI();
         return syncUI;
       };
-      bindDifficultyControls(['solo-diff-seg', 'solo-mod-diff-seg'], 'solo-diff-hint', () => soloModifiers, next => { soloModifiers = next; });
-      bindDifficultyControls(['coop-host-diff-seg', 'coop-host-mod-diff-seg'], 'coop-host-diff-hint', () => hostModifiers, next => { hostModifiers = next; });
+      const syncSoloDiffUI = bindDifficultyControls(['solo-diff-seg', 'solo-mod-diff-seg'], 'solo-diff-hint', () => soloModifiers, next => { soloModifiers = next; });
+      const syncHostDiffUI = bindDifficultyControls(['coop-host-diff-seg', 'coop-host-mod-diff-seg'], 'coop-host-diff-hint', () => hostModifiers, next => { hostModifiers = next; });
+      if (LO.events && typeof LO.events.addEventListener === 'function') {
+        LO.events.addEventListener('progression-updated', () => { syncSoloDiffUI(); syncHostDiffUI(); });
+      }
 
       bindModifierControls(
         'solo-mod-presets',

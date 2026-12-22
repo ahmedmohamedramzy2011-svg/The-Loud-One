@@ -2175,7 +2175,9 @@ window.LO = window.LO || {};
           const dYaw = Math.atan2(Math.sin(targetYaw - player.yaw), Math.cos(targetYaw - player.yaw));
           const dPitch = targetPitch - player.pitch;
           if (m.flickerDisrupt <= 0) {
-            const pull = Math.min(1, dt * (3.8 + enrageFrac * 5.0));
+            const diffP = (LO.getActiveDifficulty && LO.getActiveDifficulty()) || null;
+            const pullMult = (diffP && typeof diffP.mimicPullMult === 'number') ? diffP.mimicPullMult : 0.5;
+            const pull = Math.min(1, dt * (3.8 + enrageFrac * 5.0) * pullMult);
             player.yaw += dYaw * pull;
             player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch + dPitch * pull));
             if (camera && camera.rotation) {
