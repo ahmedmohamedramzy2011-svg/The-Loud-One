@@ -4830,34 +4830,120 @@
             // (B) Secret Basement Door hidden inside one random non-sheriff accessible building
             const bmtEnts = W.enterables.filter(e => !e.sheriff && e.building && !e.building.smashed && e.F);
             if (bmtEnts.length) {
-              const bEnt = bmtEnts[(rand() * bmtEnts.length) | 0];
+              // Shuffle all eligible buildings so if one room is crowded we try another instead of clipping
+              const shuffledBmt = bmtEnts.slice();
+              for (let si = shuffledBmt.length - 1; si > 0; si--) {
+                const sj = (rand() * (si + 1)) | 0;
+                const tmp = shuffledBmt[si]; shuffledBmt[si] = shuffledBmt[sj]; shuffledBmt[sj] = tmp;
+              }
+              const scoreDoorSpot = (e, cand) => {
+                const f = e.F;
+                const bld = e.building;
+                const halfL = e.hl || 7.5;
+                const halfD = e.hd || 7.0;
+                const wallT = e.t || 0.35;
+                const pb = (e.pb !== undefined) ? e.pb : halfD;
+                const gapA = (e.gapA !== undefined) ? e.gapA : 0;
+                // Keep door frame clear of side wall corners
+                if (cand.db !== 0 && Math.abs(cand.a) + 1.05 > halfL - wallT) return 999;
+                if (cand.da !== 0 && (cand.b - 1.05 < -halfD + wallT || cand.b + 1.05 > pb - wallT)) return 999;
+                // Right-axis tangent along wall
+                const ta = -cand.db, tb = cand.da;
+                let hits = 0;
+                // Check full door width (-0.85..+0.85) and full outward swing zone (0.35..1.75m into room)
+                for (let s = -1; s <= 1; s++) {
+                  for (let dOut = 0.35; dOut <= 1.75; dOut += 0.7) {
+                    const cp = f.point(cand.a + ta * s * 0.85 + cand.da * dOut, cand.b + tb * s * 0.85 + cand.db * dOut);
+                    for (let k = 0; k < W.colliders.length; k++) {
+                      const c = W.colliders[k];
+                      if (c.disabled || c.minY >= 2.8 || c.maxY <= 0.05) continue;
+                      if (cp.x + 0.36 > c.minX && cp.x - 0.36 < c.maxX && cp.z + 0.36 > c.minZ && cp.z - 0.36 < c.maxZ) hits++;
+                    }
+                    for (let k = 0; k < W.evColliders.length; k++) {
+                      const c = W.evColliders[k];
+                      if (cp.x + 0.36 > c.minX && cp.x - 0.36 < c.maxX && cp.z + 0.36 > c.minZ && cp.z - 0.36 < c.maxZ) hits++;
+                    }
+                  }
+                }
+                const dpChk = f.point(cand.a, cand.b);
+                const spChk = f.point(cand.a + cand.da * 1.45, cand.b + cand.db * 1.45);
+                // Avoid front entrance gap
+                const entP = f.point(gapA, pb);
+                if (Math.hypot(dpChk.x - entP.x, dpChk.z - entP.z) < 2.6) hits += 5;
+                // Avoid hiding spots (lockers/dumpsters)
+                if (W.hidingSpots && W.hidingSpots.length) {
+                  for (let k = 0; k < W.hidingSpots.length; k++) {
+                    const hs = W.hidingSpots[k];
+                    if (!hs || !hs.pos) continue;
+                    if (Math.hypot(dpChk.x - hs.pos.x, dpChk.z - hs.pos.z) < 2.3 || Math.hypot(spChk.x - hs.pos.x, spChk.z - hs.pos.z) < 1.9) hits += 4;
+                  }
+                }
+                // Avoid pre-reserved spots where CCTV desk, wall decals, or Town Map spawn later
+                const checkSpotList = (list, distDoor, distStand, weight) => {
+                  if (!list || !list.length) return;
+                  for (let k = 0; k < list.length; k++) {
+                    const s = list[k];
+                    if (!s || !s.p) continue;
+                    const sy = (s.y !== undefined ? s.y : 0.14);
+                    if (sy > 2.4) continue;
+                    if (Math.hypot(dpChk.x - s.p.x, dpChk.z - s.p.z) < distDoor || Math.hypot(spChk.x - s.p.x, spChk.z - s.p.z) < distStand) hits += weight;
+                  }
+                };
+                if (bld) {
+                  checkSpotList(bld.safeDeskSpots, 3.2, 2.8, 10);
+                  checkSpotList(bld.safeWallSpots, 2.6, 2.1, 6);
+                  checkSpotList(bld.mapWallSpots, 2.2, 1.8, 6);
+                }
+                // Avoid generators or other noisy interactive props if already placed
+                if (W.generators && W.generators.length) {
+                  for (let k = 0; k < W.generators.length; k++) {
+                    const gn = W.generators[k];
+                    if (!gn || !gn.pos) continue;
+                    if (Math.hypot(dpChk.x - gn.pos.x, dpChk.z - gn.pos.z) < 2.6 || Math.hypot(spChk.x - gn.pos.x, spChk.z - gn.pos.z) < 2.0) hits += 6;
+                  }
+                }
+                return hits;
+              };
+              const buildDoorCandidates = (e) => {
+                const halfL = e.hl || 7.5;
+                const halfD = e.hd || 7.0;
+                const wallT = e.t || 0.35;
+                return [
+                  { a: -2.6, b: -halfD + wallT + 0.06, da: 0, db: 1 },
+                  { a: 2.6, b: -halfD + wallT + 0.06, da: 0, db: 1 },
+                  { a: 0.0, b: -halfD + wallT + 0.06, da: 0, db: 1 },
+                  { a: -halfL + wallT + 0.06, b: 1.8, da: 1, db: 0 },
+                  { a: -halfL + wallT + 0.06, b: -1.8, da: 1, db: 0 },
+                  { a: halfL - wallT - 0.06, b: 1.8, da: -1, db: 0 },
+                  { a: halfL - wallT - 0.06, b: -1.8, da: -1, db: 0 },
+                  { a: -halfL + wallT + 0.06, b: 3.4, da: 1, db: 0 },
+                  { a: halfL - wallT - 0.06, b: 3.4, da: -1, db: 0 },
+                  { a: -Math.max(0, halfL - 2.2), b: -halfD + wallT + 0.06, da: 0, db: 1 },
+                  { a: Math.max(0, halfL - 2.2), b: -halfD + wallT + 0.06, da: 0, db: 1 },
+                ];
+              };
+              let bEnt = shuffledBmt[0];
+              let pickSpot = buildDoorCandidates(bEnt)[0];
+              let bestHits = 9999;
+              outerDoor:
+              for (let bi = 0; bi < shuffledBmt.length; bi++) {
+                const e = shuffledBmt[bi];
+                const cands = buildDoorCandidates(e);
+                for (let ci = 0; ci < cands.length; ci++) {
+                  const cand = cands[ci];
+                  const hits = scoreDoorSpot(e, cand);
+                  if (hits < bestHits) {
+                    bestHits = hits;
+                    bEnt = e;
+                    pickSpot = cand;
+                    if (hits === 0) break outerDoor;
+                  }
+                }
+              }
               const bF = bEnt.F;
               const bHl = bEnt.hl || 7.5;
               const bHd = bEnt.hd || 7.0;
               const bT = bEnt.t || 0.35;
-              // Pick a clear interior wall spot avoiding lockers/desks/doorways
-              const candidates = [
-                { a: -2.6, b: -bHd + bT + 0.06, da: 0, db: 1 },
-                { a: 2.6, b: -bHd + bT + 0.06, da: 0, db: 1 },
-                { a: 0.0, b: -bHd + bT + 0.06, da: 0, db: 1 },
-                { a: -bHl + bT + 0.06, b: 1.8, da: 1, db: 0 },
-                { a: -bHl + bT + 0.06, b: -1.8, da: 1, db: 0 },
-                { a: bHl - bT - 0.06, b: 1.8, da: -1, db: 0 },
-                { a: -bHl + bT + 0.06, b: 3.4, da: 1, db: 0 },
-                { a: bHl - bT - 0.06, b: 3.4, da: -1, db: 0 },
-              ];
-              let pickSpot = candidates[0], bestHits = 999;
-              for (let ci = 0; ci < candidates.length; ci++) {
-                const cand = candidates[ci];
-                const cp = bF.point(cand.a + cand.da * 0.75, cand.b + cand.db * 0.75);
-                let hits = 0;
-                for (let k = 0; k < W.colliders.length; k++) {
-                  const c = W.colliders[k];
-                  if (c.disabled || c.minY >= 2.2 || c.maxY <= 0.25) continue;
-                  if (cp.x + 0.65 > c.minX && cp.x - 0.65 < c.maxX && cp.z + 0.65 > c.minZ && cp.z - 0.65 < c.maxZ) hits++;
-                }
-                if (hits < bestHits) { bestHits = hits; pickSpot = cand; if (hits === 0) break; }
-              }
               const dp = bF.point(pickSpot.a, pickSpot.b);
               const standP = bF.point(pickSpot.a + pickSpot.da * 1.45, pickSpot.b + pickSpot.db * 1.45);
               const dN = bF.point(pickSpot.a + pickSpot.da, pickSpot.b + pickSpot.db);
@@ -7879,11 +7965,17 @@
         ? chosen.building.mapWallSpots : null;
       const groundSpots = chosen.building.safeWallSpots.filter(s => s.y === undefined || s.y <= 0.25);
       const pool = mapSpots || groundSpots;
-      const clearWallSpot = s => !W.evidence || !W.evidence.some(ev =>
-        (ev.id === 'claws' || ev.id === 'warning') && ev.pos &&
-        Math.abs((s.y !== undefined ? s.y : 0.14) + 1.54 - ev.pos.y) < 1.2 &&
-        Math.hypot(s.p.x - ev.pos.x, s.p.z - ev.pos.z) < 2.6
-      );
+      const clearWallSpot = s => {
+        if (W.secretBasement && W.secretBasement.doorPos && s && s.p && (s.y === undefined || s.y <= 2.4)) {
+          if (Math.hypot(s.p.x - W.secretBasement.doorPos.x, s.p.z - W.secretBasement.doorPos.z) < 2.6) return false;
+          if (W.secretBasement.doorStandPos && Math.hypot(s.p.x - W.secretBasement.doorStandPos.x, s.p.z - W.secretBasement.doorStandPos.z) < 2.1) return false;
+        }
+        return !W.evidence || !W.evidence.some(ev =>
+          (ev.id === 'claws' || ev.id === 'warning') && ev.pos &&
+          Math.abs((s.y !== undefined ? s.y : 0.14) + 1.54 - ev.pos.y) < 1.2 &&
+          Math.hypot(s.p.x - ev.pos.x, s.p.z - ev.pos.z) < 2.6
+        );
+      };
       const cleanPool = pool.filter(clearWallSpot);
       const pickFrom = cleanPool.length ? cleanPool : pool;
       const spot = pickFrom[(rf() * pickFrom.length) | 0] || chosen.building.safeWallSpots[0];
@@ -7927,13 +8019,25 @@
       const used = new Set();
       const hasRichDesks = W.enterables.some(e => !e.sheriff && e.building && e.building.safeDeskSpots && e.building.safeDeskSpots.length > 0);
       const hasRichWalls = W.enterables.some(e => !e.sheriff && e.building && e.building.safeWallSpots && e.building.safeWallSpots.length > 0);
+      const nearSecretDoor = (p, rad) => {
+        const sb = W.secretBasement;
+        if (!sb || !p) return false;
+        const rPad = rad || 2.8;
+        if (sb.doorPos && Math.hypot(p.x - sb.doorPos.x, p.z - sb.doorPos.z) < rPad) return true;
+        if (sb.doorStandPos && Math.hypot(p.x - sb.doorStandPos.x, p.z - sb.doorStandPos.z) < Math.max(1.8, rPad - 0.5)) return true;
+        return false;
+      };
       const takeEnter = (req) => {
         const match = b => !b.sheriff &&
-          (!req || !req.desk || (b.building && b.building.safeDeskSpots && b.building.safeDeskSpots.length > 0)) &&
-          (!req || !req.wall || (b.building && b.building.safeWallSpots && b.building.safeWallSpots.length > 0));
-        let c = W.enterables.filter(b => b !== leftB && !used.has(b) && match(b));
+          (!req || !req.desk || (b.building && b.building.safeDeskSpots && b.building.safeDeskSpots.some(s => !nearSecretDoor(s.p, 3.2)))) &&
+          (!req || !req.wall || (b.building && b.building.safeWallSpots && b.building.safeWallSpots.some(s => !nearSecretDoor(s.p, 2.8))));
+        const notSecret = b => !W.secretBasement || b !== W.secretBasement.ent;
+        let c = W.enterables.filter(b => b !== leftB && notSecret(b) && !used.has(b) && match(b));
+        if (!c.length) c = W.enterables.filter(b => notSecret(b) && !used.has(b) && match(b));
+        if (!c.length) c = W.enterables.filter(b => b !== leftB && !used.has(b) && match(b));
         if (!c.length) c = W.enterables.filter(b => !used.has(b) && match(b));
         if (!c.length) c = W.enterables.filter(match);
+        if (!c.length) c = W.enterables.filter(b => notSecret(b) && !b.sheriff);
         if (!c.length) c = W.enterables.filter(b => !b.sheriff);
         const b = pk(c); used.add(b); if (b && b.building) b.building.hasEvidence = true; return b;
       };
@@ -7958,6 +8062,8 @@
       // pick a clean unblocked wall spot inside an enterable building (pre-verified by FloorPlan when available)
       const wallSpot = (b, which) => {
         if (b.building && b.building.safeWallSpots && b.building.safeWallSpots.length) {
+          const clean = b.building.safeWallSpots.filter(s => !nearSecretDoor(s.p, 2.8));
+          if (clean.length) return pk(clean);
           return pk(b.building.safeWallSpots);
         }
         const { F, hl, hd, t, pb } = b;
@@ -8079,9 +8185,14 @@
       {
         const b = takeEnter({ desk: hasRichDesks });
         const { F, hd, t, gapA, axis } = b;
-        const dSpot = b.building && b.building.safeDeskSpots && b.building.safeDeskSpots.length
-          ? pk(b.building.safeDeskSpots)
-          : { p: F.point(-gapA * 0.3 + (gapA > 0 ? -2.5 : 2.5), -hd + t + 1.0), yaw: F.yawFront(), y: 0.14 };
+        const deskPool = (b.building && b.building.safeDeskSpots && b.building.safeDeskSpots.length)
+          ? b.building.safeDeskSpots.filter(s => !nearSecretDoor(s.p, 3.2))
+          : [];
+        const dSpot = deskPool.length
+          ? pk(deskPool)
+          : (b.building && b.building.safeDeskSpots && b.building.safeDeskSpots.length
+              ? pk(b.building.safeDeskSpots)
+              : { p: F.point(-gapA * 0.3 + (gapA > 0 ? -2.5 : 2.5), -hd + t + 1.0), yaw: F.yawFront(), y: 0.14 });
         const p = dSpot.p, baseY = dSpot.y !== undefined ? dSpot.y : 0.14;
         const desk = new THREE.Mesh(new THREE.BoxGeometry(axis === 'z' ? 2.4 : 1, 0.9, axis === 'z' ? 1 : 2.4), M.wood);
         desk.position.set(p.x, baseY + 0.45, p.z); W.evGroup.add(desk);
