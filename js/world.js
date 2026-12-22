@@ -5203,6 +5203,39 @@
                   addGrassStrip(-700, hx0, hz0, hz1);
                   addGrassStrip(hx1, 700, hz0, hz1);
                 }
+                // 3) Cut the exact stairwell hole out of the merged block sidewalk slab (y = 0.00..0.12)
+                if (mSW && mSW.parent) {
+                  mSW.parent.remove(mSW);
+                  if (mSW.geometry && mSW.geometry.dispose) mSW.geometry.dispose();
+                  const newSwGeos = [];
+                  const pushSwBox = (x0, x1, z0, z1) => {
+                    const swW = x1 - x0, swD = z1 - z0;
+                    if (swW < 0.02 || swD < 0.02) return;
+                    const g = worldUV(new THREE.BoxGeometry(swW, 0.12, swD), swW, 0.12, swD, 4);
+                    const ni = g.index ? g.toNonIndexed() : g;
+                    if (ni !== g) g.dispose();
+                    ni.translate((x0 + x1) * 0.5, 0.06, (z0 + z1) * 0.5);
+                    newSwGeos.push(ni);
+                  };
+                  const halfBlk = BLOCK * 0.5;
+                  BLOCK_C.forEach(blx => BLOCK_C.forEach(blz => {
+                    const bx0 = blx - halfBlk, bx1 = blx + halfBlk;
+                    const bz0 = blz - halfBlk, bz1 = blz + halfBlk;
+                    if (hx1 > bx0 && hx0 < bx1 && hz1 > bz0 && hz0 < bz1) {
+                      const cx0 = Math.max(bx0, hx0), cx1 = Math.min(bx1, hx1);
+                      const cz0 = Math.max(bz0, hz0), cz1 = Math.min(bz1, hz1);
+                      pushSwBox(bx0, bx1, bz0, cz0);
+                      pushSwBox(bx0, bx1, cz1, bz1);
+                      pushSwBox(bx0, cx0, cz0, cz1);
+                      pushSwBox(cx1, bx1, cz0, cz1);
+                    } else {
+                      pushSwBox(bx0, bx1, bz0, bz1);
+                    }
+                  }));
+                  const mSWNew = add(new THREE.Mesh(batchGeos(newSwGeos), M.sidewalk), { cast: false });
+                  mSWNew.userData.noBatch = true;
+                  mSWNew.userData.alwaysShowOnTitle = true;
+                }
               }
 
               const makeBmtTex = (w, h, draw, repX, repY) => {
