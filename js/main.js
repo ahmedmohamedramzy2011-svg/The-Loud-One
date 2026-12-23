@@ -257,6 +257,7 @@
     stabilizerInstalled: false,
     stabilizerHolderId: null,
     signalStabilized: false,
+    escapedIds: new Set(),
   };
   let _runStormSurvived = false;
   let _ambientCueCd = 22;
@@ -425,11 +426,12 @@
     bmtNoteOpen = false;
     const el = $('bmt-note-overlay');
     if (el) el.classList.remove('open');
-    if (player && state === 'play') player.enabled = true;
-    if (relock && state === 'play' && !LO.isTouch) lockPointer();
+    const canResume = state === 'play' && !coopMenuOpen && !chatOpen && !(LO.admin && LO.admin.open);
+    if (player && canResume) player.enabled = true;
+    if (relock && canResume && !LO.isTouch) lockPointer();
   }
   function openBmtNote(note) {
-    if (!note) return;
+    if (!note || state !== 'play' || coopMenuOpen || chatOpen || (LO.admin && LO.admin.open)) return;
     const el = $('bmt-note-overlay');
     if (!el) return;
     const kick = $('bmt-note-kicker');
@@ -448,11 +450,15 @@
     }
     if (foot) foot.textContent = note.footer || 'HOLLOW CREEK ACOUSTICS';
     bmtNoteOpen = true;
-    if (player) { player.enabled = false; player.noiseRadius = 0; }
+    if (player) {
+      if (player.keys) Object.keys(player.keys).forEach(k => { player.keys[k] = false; });
+      player.enabled = false;
+      player.noiseRadius = 0;
+    }
+    el.classList.add('open');
     if (document.pointerLockElement && document.exitPointerLock) {
       try { document.exitPointerLock(); } catch (e) {}
     }
-    el.classList.add('open');
     A.click && A.click(true);
   }
   function transitionBasement(entering) {
@@ -515,16 +521,46 @@
     if ((p.pos.y || 0) < minY) return false;
     return Math.abs(p.pos.x - ct.pos.x) <= 3.1 && Math.abs(p.pos.z - ct.pos.z) <= 3.1;
   }
-  function anyLivingPlayerAtopTower() {
+  function getTowerPresence() {
     const ct = world && world.cellTower;
-    if (!ct) return true;
-    if (state === 'play' && isPlayerAtopTower(player, ct)) return true;
-    if (Net && Net.isCoop && Net.isCoop() && remotePlayers) {
-      let ok = false;
-      remotePlayers.forEach(rp => { if (isPlayerAtopTower(rp, ct)) ok = true; });
-      if (ok) return true;
+    let totalAlive = 0, onTower = 0;
+    const isCoop = !!(Net && Net.isCoop && Net.isCoop());
+    if (player && player.alive !== false && !player.downed && (state === 'play' || state === 'paused')) {
+      totalAlive++;
+      if (!ct || isPlayerAtopTower(player, ct)) onTower++;
     }
-    return false;
+    if (isCoop && remotePlayers) {
+      remotePlayers.forEach(rp => {
+        if (!rp || rp.alive === false || rp.downed) return;
+        totalAlive++;
+        if (!ct || isPlayerAtopTower(rp, ct)) onTower++;
+      });
+    }
+    return { totalAlive, onTower, allAtop: totalAlive > 0 && onTower === totalAlive };
+  }
+  function allLivingPlayersAtopTower() {
+    return getTowerPresence().allAtop;
+  }
+  function allLivingPlayersEscaped() {
+    const escaped = mission.escapedIds || (mission.escapedIds = new Set());
+    let totalAlive = 0, escapedAlive = 0;
+    const isCoop = !!(Net && Net.isCoop && Net.isCoop());
+    const myId = (isCoop && Net.localId) ? Net.localId : 'host';
+    if (player && player.alive !== false && !player.downed) {
+      totalAlive++;
+      if (escaped.has(myId) || state === 'ending' || state === 'credits') escapedAlive++;
+    }
+    if (isCoop && remotePlayers) {
+      remotePlayers.forEach((rp, id) => {
+        if (!rp || rp.alive === false || rp.downed) return;
+        totalAlive++;
+        if (escaped.has(id)) escapedAlive++;
+      });
+    }
+    return totalAlive > 0 && escapedAlive === totalAlive;
+  }
+  function anyLivingPlayerAtopTower() {
+    return getTowerPresence().onTower > 0;
   }
   function anyLivingPlayerOnZipline() {
     if (state === 'play' && player && player.alive !== false && player.onZipline) return true;
@@ -624,6 +660,8 @@
     mission.stabilizerInstalled = false;
     mission.stabilizerHolderId = null;
     mission.signalStabilized = false;
+    if (mission.escapedIds && mission.escapedIds.clear) mission.escapedIds.clear();
+    else mission.escapedIds = new Set();
     if (world && world.hemi && _savedBmtHemi !== null) {
       world.hemi.intensity = _savedBmtHemi;
       _savedBmtHemi = null;
@@ -1138,7 +1176,7 @@
           }
         }
         if (!mission.ziplineGrace) {
-          if (!anyLivingPlayerAtopTower()) {
+          if (!allLivingPlayersAtopTower()) {
             abortUploadPhase(false);
             return;
           }
@@ -1179,10 +1217,22 @@
         const prox = Math.max(0.45, Math.min(1.35, 1.25 - dSir / 115));
         fireBerserkShockwave(urgent ? Math.max(0.75, prox * 1.15) : prox, src);
       }
+      const hostAlreadyEscaped = !!(mission.escapedIds && mission.escapedIds.has('host'));
       if (!Net || !Net.isClient()) {
+        if (allLivingPlayersEscaped()) {
+          mission.evacFrozen = true;
+        } else {
+          if (!mission.evacFrozen) mission.evacTimer = Math.max(0, mission.evacTimer - dt);
+          if (mission.evacTimer <= 0 && !mission.evacFrozen) {
+            triggerBerserkTimeout(false);
+            return;
+          }
+        }
+      } else if (hostAlreadyEscaped && state !== 'ending' && state !== 'credits') {
+        // Keep the evac clock running locally if the host already reached the car and entered their own cutscene
         if (!mission.evacFrozen) mission.evacTimer = Math.max(0, mission.evacTimer - dt);
         if (mission.evacTimer <= 0 && !mission.evacFrozen) {
-          triggerBerserkTimeout(false);
+          triggerBerserkTimeout(true, { localOnly: true });
           return;
         }
       }
@@ -1966,7 +2016,7 @@
     if (li) li.value = '';
   }
   function openChat() {
-    if (chatOpen || !Net || !Net.isCoop() || coopMenuOpen || (LO.admin && LO.admin.open)) return;
+    if (chatOpen || bmtNoteOpen || !Net || !Net.isCoop() || coopMenuOpen || (LO.admin && LO.admin.open)) return;
     if (state !== 'play' && state !== 'spectate') return;
     chatOpen = true;
     if (player && player.keys) {
@@ -2508,6 +2558,7 @@
       _builtRendererShadows = S.shadows;
       $('game-root').appendChild(renderer.domElement);
       renderer.domElement.addEventListener('click', () => {
+        if (bmtNoteOpen) return;
         if (chatOpen) { closeChat(state === 'play'); return; }
         if (state === 'play' && !document.pointerLockElement && !coopMenuOpen) lockPointer();
       });
@@ -3113,8 +3164,8 @@
       _bmtNoteBound = true;
       const noteEl = $('bmt-note-overlay');
       const noteBtn = $('bmt-note-close');
-      if (noteBtn) noteBtn.addEventListener('click', () => closeBmtNote(true));
-      if (noteEl) noteEl.addEventListener('click', e => { if (e.target === noteEl) closeBmtNote(true); });
+      if (noteBtn) noteBtn.addEventListener('click', e => { e.stopPropagation(); closeBmtNote(true); });
+      if (noteEl) noteEl.addEventListener('click', e => { e.stopPropagation(); if (e.target === noteEl) closeBmtNote(true); });
     }
     player.onBasementNoteRead = note => openBmtNote(note);
     player.onBasementStateChange = entering => {
@@ -3145,7 +3196,6 @@
           applyBasementUnlocked(true);
           A.hideDoor && A.hideDoor();
           A.playDoorUnlock && A.playDoorUnlock();
-          A.say && A.say('player', 'That unlocked it. Wait... stairs going down?');
           if (Net && Net.isClient()) Net.sendToHost({ type: 'bmt_unlock' });
           else if (Net && Net.isHost()) broadcastMissionSync();
         } else {
@@ -3224,6 +3274,10 @@
       const gc = gensCount();
       if (gc < 3 || evidenceCount < EVIDENCE_NEEDED) {
         return `UPLINK LOCKED — Need ${evidenceCount}/${EVIDENCE_NEEDED} Evidence &amp; ${gc}/3 Generators`;
+      }
+      const tp = getTowerPresence();
+      if (!tp.allAtop) {
+        return `WAITING FOR TEAM ON TOWER (${tp.onTower}/${tp.totalAlive})`;
       }
       return '[E] Boost Signal &amp; Transmit Evidence (50s)';
     };
@@ -3306,18 +3360,31 @@
         A.click && A.click(false);
         return;
       }
+      const tp = getTowerPresence();
+      if (!tp.allAtop) {
+        A.click && A.click(false);
+        showHint(`All alive teammates must be on the cell tower (${tp.onTower}/${tp.totalAlive}).`, 2800);
+        return;
+      }
       if (Net && Net.isClient()) Net.sendToHost({ type: 'tower_upload' });
       else beginUploadPhase(false);
     };
     player.onEvacuate = () => {
       if (!V().extendedMission || mission.phase !== 'evacuate') return;
       A.door && A.door();
-      if (Net && Net.isClient()) {
-        Net.sendToHost({ type: 'evacuate_start' });
-      } else {
-        if (Net && Net.isHost && Net.isHost()) Net.broadcast({ type: 'ending_start' });
-        startEnding();
+      const isCoop = !!(Net && Net.isCoop && Net.isCoop());
+      const myId = (isCoop && Net.localId) ? Net.localId : 'host';
+      if (mission.escapedIds) mission.escapedIds.add(myId);
+      if (isCoop) {
+        if (Net.isClient()) {
+          Net.sendToHost({ type: 'evacuate_start' });
+        } else if (Net.isHost()) {
+          Net.broadcast({ type: 'player_escaped', id: myId });
+          if (allLivingPlayersEscaped()) mission.evacFrozen = true;
+        }
       }
+      // Each player triggers their own escape cutscene upon reaching the patrol car
+      startEnding();
     };
     player.onSheriffRadioUse = sr => {
       if (!sr || sr.used || !V().v285) return;
@@ -6403,7 +6470,7 @@
   }
 
   function lockPointer() {
-    if (LO.isTouch || chatOpen || (LO.admin && LO.admin.open)) return;
+    if (LO.isTouch || chatOpen || bmtNoteOpen || (LO.admin && LO.admin.open)) return;
     const el = renderer.domElement;
     try {
       const p = el.requestPointerLock && el.requestPointerLock();
@@ -6413,13 +6480,14 @@
 
   LO.pauseGame = () => pause();
   document.addEventListener('pointerlockchange', () => {
-    if (!document.pointerLockElement && (state === 'play' || state === 'spectate') && !coopMenuOpen && !chatOpen && !(LO.admin && LO.admin.open)) pause();
+    if (!document.pointerLockElement && (state === 'play' || state === 'spectate') && !coopMenuOpen && !chatOpen && !bmtNoteOpen && !(LO.admin && LO.admin.open)) pause();
   });
 
   function pause() {
     // A dead co-op player can open the same menu while spectating a teammate.
     if (state !== 'play' && state !== 'spectate') return;
     closeChat(false);
+    closeBmtNote(false);
     if (LO.admin && LO.admin.open) LO.admin.closePanel(true);
     saveReplayToStorage();
     if (world && world.remoteFlashLight) world.remoteFlashLight.intensity = 0;
@@ -9379,7 +9447,7 @@
         gameTime += simDt;
         LO.ambush.now = gameTime;
         // Ease ambush dogpiling during late-game objectives without making runs feel empty
-        LO.ambush.minGap = (mission && mission.phase === 'upload') ? 36
+        LO.ambush.minGap = (mission && mission.phase === 'uploading') ? 36
           : ((evidenceCount >= 4 || gensCount() >= 2) ? 28 : 20);
         player.update(simDt, gameTime);
 
@@ -10001,8 +10069,10 @@
         return;
       }
       if (bmtNoteOpen) {
-        if ((e.code === 'Escape' || e.code === 'KeyE') && !e.repeat) {
+        const interactKey = (S.keybinds && S.keybinds.interact) || 'KeyE';
+        if ((e.code === 'Escape' || e.code === 'KeyE' || e.code === interactKey) && !e.repeat) {
           e.preventDefault();
+          e.stopImmediatePropagation();
           closeBmtNote(true);
         }
         return;
@@ -12022,7 +12092,7 @@
             broadcastMissionSync();
           }
         } else if (msg.type === 'tower_upload') {
-          if (Net.isHost() && V().extendedMission && mission.phase === 'gather' && evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3) {
+          if (Net.isHost() && V().extendedMission && mission.phase === 'gather' && evidenceCount >= EVIDENCE_NEEDED && gensCount() >= 3 && getTowerPresence().allAtop) {
             beginUploadPhase(false);
           }
         } else if (msg.type === 'bmt_key_pickup') {
@@ -12054,8 +12124,19 @@
           }
         } else if (msg.type === 'evacuate_start') {
           if (Net.isHost() && V().extendedMission && mission.phase === 'evacuate') {
-            Net.broadcast({ type: 'ending_start' });
-            startEnding();
+            if (mission.escapedIds && senderId) mission.escapedIds.add(senderId);
+            Net.broadcast({ type: 'player_escaped', id: senderId });
+            if (allLivingPlayersEscaped()) mission.evacFrozen = true;
+            const rpEsc = Net.getPlayer && Net.getPlayer(senderId);
+            const escName = (rpEsc && rpEsc.name) || 'A teammate';
+            if (state === 'play' || state === 'spectate') showHint(`${escName} reached the patrol car!`, 2600);
+          }
+        } else if (msg.type === 'player_escaped') {
+          if (mission.escapedIds && msg.id) mission.escapedIds.add(msg.id);
+          if (Net.isCoop && msg.id !== Net.localId && (state === 'play' || state === 'spectate')) {
+            const rpEsc = Net.getPlayer && Net.getPlayer(msg.id);
+            const escName = (rpEsc && rpEsc.name) || 'A teammate';
+            showHint(`${escName} reached the patrol car!`, 2600);
           }
         } else if (msg.type === 'mission_sync') {
           applyMissionSync(msg);
