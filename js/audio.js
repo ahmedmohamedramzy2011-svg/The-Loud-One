@@ -625,7 +625,7 @@
       if (breath && breath.src) { try { breath.src.stop(); } catch (e) {} breath = null; }
       if (houndSniffState) { try { houndSniffState.src.stop(); } catch (e) {} houndSniffState = null; }
       if (mimicPullState) {
-        try { mimicPullState.o1.stop(); mimicPullState.o2.stop(); mimicPullState.n.stop(); } catch (e) {}
+        try { mimicPullState.o1.stop(); mimicPullState.o2.stop(); mimicPullState.n.stop(); mimicPullState.o3 && mimicPullState.o3.stop(); mimicPullState.lfo && mimicPullState.lfo.stop(); } catch (e) {}
         mimicPullState = null;
       }
     } else if (worldBus && !A.still) {
@@ -3089,25 +3089,35 @@
         const mh = mimicPullState;
         mimicPullState = null;
         try { mh.g.gain.setTargetAtTime(0.0001, t, 0.08); } catch (e) {}
-        setTimeout(() => { try { mh.o1.stop(); mh.o2.stop(); mh.n.stop(); } catch (e) {} }, 250);
+        setTimeout(() => { try { mh.o1.stop(); mh.o2.stop(); mh.n.stop(); mh.o3 && mh.o3.stop(); mh.lfo && mh.lfo.stop(); } catch (e) {} }, 250);
       }
       return;
     }
     if (!mimicPullState) {
       const o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.value = 46;
       const o2 = ctx.createOscillator(); o2.type = 'sawtooth'; o2.frequency.value = 92.5;
+      // Distinct eerie fluttering overtone so the Mimic reads immediately by ear
+      const o3 = ctx.createOscillator(); o3.type = 'triangle'; o3.frequency.value = 186;
+      const o3g = ctx.createGain(); o3g.gain.value = 0.04;
+      const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 4.6;
+      const lfoG = ctx.createGain(); lfoG.gain.value = 0.032;
+      lfo.connect(lfoG); lfoG.connect(o3g.gain);
       const n = noiseSrc(true, true);
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 240;
       const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t);
       o1.connect(g); o2.connect(lp); lp.connect(g); n.connect(lp);
+      o3.connect(o3g); o3g.connect(lp);
       g.connect(worldBus);
-      o1.start(t); o2.start(t); n.start(t);
-      mimicPullState = { o1, o2, n, lp, g };
+      o1.start(t); o2.start(t); o3.start(t); lfo.start(t); n.start(t);
+      mimicPullState = { o1, o2, o3, o3g, lfo, n, lp, g };
     }
     const rawE = Number(enrageFrac);
     const e = Number.isFinite(rawE) ? Math.max(0, Math.min(1, rawE)) : 0;
     mimicPullState.o1.frequency.setTargetAtTime(42 + e * 38, t, 0.1);
     mimicPullState.o2.frequency.setTargetAtTime(84 + e * 115, t, 0.1);
+    if (mimicPullState.o3) mimicPullState.o3.frequency.setTargetAtTime(178 + e * 96, t, 0.1);
+    if (mimicPullState.o3g) mimicPullState.o3g.gain.setTargetAtTime(0.035 + e * 0.09, t, 0.1);
+    if (mimicPullState.lfo) mimicPullState.lfo.frequency.setTargetAtTime(4.6 + e * 5.8, t, 0.1);
     mimicPullState.lp.frequency.setTargetAtTime(220 + e * 900, t, 0.1);
     mimicPullState.g.gain.setTargetAtTime(0.18 + e * 0.28, t, 0.08);
   };
@@ -3569,10 +3579,87 @@
     hum.connect(hg); hg.connect(dest); hum.start(t); hum.stop(t + 0.2);
   };
 
+  let bmtHum = null;
+  let bmtEchoTimer = null;
+  A.setBasementAmbience = function (active) {
+    if (!active || !ctx) {
+      if (bmtEchoTimer) { clearInterval(bmtEchoTimer); bmtEchoTimer = null; }
+      if (bmtHum) {
+        const ref = bmtHum;
+        bmtHum = null;
+        try {
+          const t = ctx.currentTime;
+          ref.g.gain.cancelScheduledValues(t);
+          ref.g.gain.setTargetAtTime(0.0001, t, 0.25);
+          setTimeout(() => {
+            try { ref.o1.stop(); ref.o2.stop(); ref.lfo.stop(); ref.g.disconnect(); } catch (e) {}
+          }, 900);
+        } catch (e) {}
+      }
+      return;
+    }
+    if (bmtHum) return;
+    try {
+      const t = ctx.currentTime;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.055, t + 1.1);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 175;
+      lp.Q.value = 1.2;
+      const o1 = ctx.createOscillator();
+      o1.type = 'sine';
+      o1.frequency.value = 55;
+      const o2 = ctx.createOscillator();
+      o2.type = 'triangle';
+      o2.frequency.value = 82.4;
+      const o2g = ctx.createGain();
+      o2g.gain.value = 0.28;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.14;
+      const lfoG = ctx.createGain();
+      lfoG.gain.value = 0.012;
+      lfo.connect(lfoG);
+      lfoG.connect(g.gain);
+      o1.connect(lp);
+      o2.connect(o2g); o2g.connect(lp);
+      lp.connect(g);
+      g.connect(worldBus);
+      o1.start(t); o2.start(t); lfo.start(t);
+      bmtHum = { o1, o2, lfo, g };
+
+      const fireEchoPing = () => {
+        if (!ctx || A.still || !bmtHum) return;
+        const now = ctx.currentTime;
+        const tone = 420 + Math.random() * 55;
+        // Three decaying echoes simulate the concrete Signal Lab chamber
+        [0, 0.42, 0.92].forEach((delay, idx) => {
+          const p = ctx.createOscillator();
+          p.type = 'sine';
+          p.frequency.setValueAtTime(tone * (idx === 0 ? 1 : 0.994), now + delay);
+          const pf = ctx.createBiquadFilter();
+          pf.type = 'bandpass';
+          pf.frequency.value = tone;
+          pf.Q.value = 4.5 - idx * 0.9;
+          const pg = ctx.createGain();
+          const peak = [0.022, 0.011, 0.005][idx];
+          env(pg, now + delay, 0.018, peak, 0.36 + idx * 0.14, 0.0001);
+          p.connect(pf); pf.connect(pg); pg.connect(worldBus);
+          p.start(now + delay);
+          p.stop(now + delay + 0.65);
+        });
+      };
+      bmtEchoTimer = setInterval(fireEchoPing, 6800);
+    } catch (e) {}
+  };
+
   A.playBerserkTimeoutJumpscare = function () {
     A.setUploadAlarm(false);
     A.setEvacAlarm(false);
     A.setGeneratorHum(null);
+    A.setBasementAmbience(false);
     if (!ctx) return;
     const t = ctx.currentTime;
     const cutAt = t + 1.45;

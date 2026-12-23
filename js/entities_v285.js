@@ -86,9 +86,10 @@ window.LO = window.LO || {};
     const amb = LO.ambush;
     if (!amb) return true;
     const now = amb.now || 0;
+    const minGap = amb.minGap || AMBUSH_MIN_GAP;
     const lastSpawn = amb.lastSpawnAt !== undefined ? amb.lastSpawnAt : -999;
     const lastEnd = amb.lastEndAt !== undefined ? amb.lastEndAt : -999;
-    const minReady = Math.max(amb.gapUntil || 0, lastSpawn + AMBUSH_MIN_GAP, lastEnd + AMBUSH_MIN_GAP);
+    const minReady = Math.max(amb.gapUntil || 0, lastSpawn + minGap, lastEnd + minGap);
     return !amb.active && now >= minReady;
   };
 
@@ -104,8 +105,9 @@ window.LO = window.LO || {};
     amb.active = null;
     if (applyGap !== false) {
       const now = amb.now || 0;
+      const minGap = amb.minGap || AMBUSH_MIN_GAP;
       amb.lastEndAt = now;
-      amb.gapUntil = Math.max(amb.gapUntil || 0, now + AMBUSH_MIN_GAP);
+      amb.gapUntil = Math.max(amb.gapUntil || 0, now + minGap);
     }
   };
 
@@ -120,7 +122,7 @@ window.LO = window.LO || {};
       mimicCoat: M({ color: 0x16181c, roughness: 0.95 }),
       mimicHem: M({ color: 0x0e1013, roughness: 0.98 }),
       mimicHollow: M({ color: 0x060709, roughness: 0.96 }),
-      mimicEye: new THREE.MeshBasicMaterial({ color: 0xdce6f0 }),
+      mimicEye: new THREE.MeshBasicMaterial({ color: 0xeaf4ff }),
       pineBark: M({ color: 0x2f2419, roughness: 0.96 }),
       pineNeedle: M({ color: 0x152518, roughness: 0.94 }),
       timberGlow: new THREE.MeshBasicMaterial({ color: 0xffb347 }),
@@ -268,6 +270,17 @@ window.LO = window.LO || {};
     const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.032, 0.035), this.mats.mimicHollow);
     mouth.position.set(0, -0.095, 0.172);
     head.add(mouth);
+    // Faint cold-slate silhouette rim behind the shoulders so the floating form reads eerily in fog
+    const rimTex = this.world && this.world.glowTex ? this.world.glowTex('rgba(165,195,220,0.42)') : null;
+    const rimSprite = rimTex ? new THREE.Sprite(new THREE.SpriteMaterial({
+      map: rimTex, transparent: true, opacity: 0.24, depthWrite: false,
+    })) : null;
+    if (rimSprite) {
+      rimSprite.scale.set(1.55, 2.35, 1);
+      rimSprite.position.set(0, 1.32, -0.22);
+      body.add(rimSprite);
+    }
+    this._mimicRimSprite = rimSprite;
     body.add(head);
 
     const arms = [];
@@ -2169,6 +2182,10 @@ window.LO = window.LO || {};
             if (m.arms && m.arms.length >= 2) {
               m.arms[0].rotation.x = -0.16 - enrageFrac * 0.85 + Math.sin(gameTime * 2.4) * 0.07;
               m.arms[1].rotation.x = -0.12 - enrageFrac * 0.85 - Math.sin(gameTime * 2.4) * 0.07;
+            }
+            if (this._mimicRimSprite && this._mimicRimSprite.material) {
+              const pulse = Math.sin(gameTime * (2.6 + enrageFrac * 7.5)) * 0.05;
+              this._mimicRimSprite.material.opacity = Math.max(0.16, Math.min(0.56, 0.22 + enrageFrac * 0.26 + pulse));
             }
           }
 

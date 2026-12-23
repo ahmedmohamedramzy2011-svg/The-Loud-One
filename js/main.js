@@ -418,6 +418,43 @@
   }
   let _savedBmtHemi = null;
   let _bmtTransitioning = false;
+  let bmtNoteOpen = false;
+  let _bmtNoteBound = false;
+  function closeBmtNote(relock) {
+    if (!bmtNoteOpen) return;
+    bmtNoteOpen = false;
+    const el = $('bmt-note-overlay');
+    if (el) el.classList.remove('open');
+    if (player && state === 'play') player.enabled = true;
+    if (relock && state === 'play' && !LO.isTouch) lockPointer();
+  }
+  function openBmtNote(note) {
+    if (!note) return;
+    const el = $('bmt-note-overlay');
+    if (!el) return;
+    const kick = $('bmt-note-kicker');
+    const title = $('bmt-note-title');
+    const body = $('bmt-note-body');
+    const foot = $('bmt-note-foot-text');
+    if (kick) kick.textContent = note.kicker || 'SUB-LEVEL B1 · SIGNAL LAB';
+    if (title) title.textContent = note.title || note.label || 'LAB NOTE';
+    if (body) {
+      body.innerHTML = '';
+      (note.body || []).forEach(line => {
+        const p = document.createElement('p');
+        p.textContent = line;
+        body.appendChild(p);
+      });
+    }
+    if (foot) foot.textContent = note.footer || 'HOLLOW CREEK ACOUSTICS';
+    bmtNoteOpen = true;
+    if (player) { player.enabled = false; player.noiseRadius = 0; }
+    if (document.pointerLockElement && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch (e) {}
+    }
+    el.classList.add('open');
+    A.click && A.click(true);
+  }
   function transitionBasement(entering) {
     if (_bmtTransitioning || !player || !world || !world.secretBasement) return;
     _bmtTransitioning = true;
@@ -560,6 +597,8 @@
     if (A.setUploadAlarm) A.setUploadAlarm(false);
     if (A.setEvacAlarm) A.setEvacAlarm(false);
     if (A.setGeneratorHum) A.setGeneratorHum(null);
+    if (A.setBasementAmbience) A.setBasementAmbience(false);
+    closeBmtNote();
   }
   function resetMissionState() {
     mission.phase = 'gather';
@@ -3070,16 +3109,27 @@
       if (Net && Net.isClient()) Net.sendToHost({ type: 'bmt_key_pickup' });
       else if (Net && Net.isHost()) broadcastMissionSync();
     };
+    if (!_bmtNoteBound) {
+      _bmtNoteBound = true;
+      const noteEl = $('bmt-note-overlay');
+      const noteBtn = $('bmt-note-close');
+      if (noteBtn) noteBtn.addEventListener('click', () => closeBmtNote(true));
+      if (noteEl) noteEl.addEventListener('click', e => { if (e.target === noteEl) closeBmtNote(true); });
+    }
+    player.onBasementNoteRead = note => openBmtNote(note);
     player.onBasementStateChange = entering => {
       if (entering) {
         if (sneaky && sneaky.pause) sneaky.pause();
         A.setTrailhoundSniff && A.setTrailhoundSniff(false);
         A.setMimicPull && A.setMimicPull(false);
+        A.setBasementAmbience && A.setBasementAmbience(true);
         if (world && world.hemi && _savedBmtHemi === null) {
           _savedBmtHemi = world.hemi.intensity;
           world.hemi.intensity = 0.22;
         }
       } else {
+        closeBmtNote(false);
+        A.setBasementAmbience && A.setBasementAmbience(false);
         if (sneaky) sneaky.lastReal = performance.now();
         if (world && world.hemi && _savedBmtHemi !== null) {
           world.hemi.intensity = _savedBmtHemi;
@@ -4361,7 +4411,7 @@
         ['ITEMS USED', sum.itemsUsed || 0],
         ['STORM', sum.stormSurvived ? 'SURVIVED' : 'CALM'],
         ['MODIFIERS', modStr],
-        ['BUILD', 'v' + (sum.version || S.gameVersion || '2.9.3')],
+        ['BUILD', 'v' + (sum.version || S.gameVersion || '2.9.4')],
       ];
       grid.innerHTML = cells.map(([k, v]) =>
         `<div class="prog-stat-card"><div class="prog-stat-label">${escHtml(k)}</div><div class="prog-stat-val">${escHtml(String(v))}</div></div>`
@@ -4413,7 +4463,7 @@
         itemsUsed: player ? (player.runItemsUsed || 0) : 0,
         stormSurvived: !!_runStormSurvived,
         modifiers: LO.activeRunMods || {},
-        version: (V && V().id) || S.gameVersion || '2.9.3',
+        version: (V && V().id) || S.gameVersion || '2.9.4',
         unranked: !!hasAnyModifier(LO.activeRunMods),
         newRecords: [], newMedals: [], newUnlocks: [], newAchievements: [],
       };
@@ -6409,10 +6459,13 @@
     A.updateBirdsong && A.updateBirdsong(0, null, true, 110, false);
     A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.15);
     A.setEnvHum && A.setEnvHum(0);
+    A.setBasementAmbience && A.setBasementAmbience(false);
+    closeBmtNote(false);
   }
   function resume() {
     hideAllScreens();
     show('hud');
+    if (player && player.inBasement && A.setBasementAmbience) A.setBasementAmbience(true);
     if (Net && Net.isCoop()) {
       coopMenuOpen = false;
       const me = Net.getPlayer ? Net.getPlayer(Net.localId) : null;
@@ -7873,6 +7926,7 @@
   const STATUS_TEXT = {
     calm: 'HE CAN\'T HEAR YOU', heard: 'HE HEARD SOMETHING', searching: 'HE\'S SEARCHING — STAY SILENT',
     angry: 'HE\'S ANGRY — GO SILENT!', hidden: 'HIDDEN — YOU MAKE NO SOUND',
+    shielded: 'SIGNAL SHIELDED · B1',
   };
   let lastStatus = '', lastRootFilter = '', lastHideType = '';
   const _hud = {};
@@ -8477,6 +8531,7 @@
           sneaky: adminMap ? sneaky : null,
           moths: adminMap ? moths : null,
           entitiesV285: adminMap ? entitiesV285 : null,
+          basementKeyTaken: !!(mission && mission.basementKeyTaken),
         });
       }
     }
@@ -8516,7 +8571,7 @@
     const batLow = player.battery < 15;
     if (batLow !== _hc.batLow) { _hc.batLow = batLow; hudEl('batBar', () => $('battery-fill').parentNode).classList.toggle('low', batLow); }
 
-    const st = siren.status(player);
+    const st = player.inBasement ? 'shielded' : siren.status(player);
     if (st !== lastStatus) {
       lastStatus = st;
       hudEl('shStatus', () => $('sh-status')).className = st;
@@ -9323,6 +9378,9 @@
       if (simDt > 0) {
         gameTime += simDt;
         LO.ambush.now = gameTime;
+        // Ease ambush dogpiling during late-game objectives without making runs feel empty
+        LO.ambush.minGap = (mission && mission.phase === 'upload') ? 36
+          : ((evidenceCount >= 4 || gensCount() >= 2) ? 28 : 20);
         player.update(simDt, gameTime);
 
         const isCoop = !!(Net && Net.isCoop());
@@ -9364,7 +9422,17 @@
           if (state === 'play' && !entLock && !inBmt) moths.applyNetSync(lastWorldSnap ? lastWorldSnap.moths : null, player, hasRemoteBeam, camera, gameTime);
         } else {
           if (adm && adm.chaosMode && siren) siren.anger = 100;
-          const activeTarget = isCoop ? _coopPlayers.filter(p => !p.inBasement) : (inBmt ? null : player);
+          let activeTarget;
+          if (isCoop) {
+            const buf = (LO._activeTargetBuf = LO._activeTargetBuf || []);
+            buf.length = 0;
+            for (let ti = 0; ti < _coopPlayers.length; ti++) {
+              if (!_coopPlayers[ti].inBasement) buf.push(_coopPlayers[ti]);
+            }
+            activeTarget = buf;
+          } else {
+            activeTarget = inBmt ? null : player;
+          }
           if (isCoop ? activeTarget.length > 0 : !inBmt) siren.update(simDt, activeTarget, gameTime);
           if (state === 'play' && !entLock && !(adm && adm.freezeAllEntities) && (isCoop ? activeTarget.length > 0 : !inBmt)) moths.update(simDt, activeTarget, camera, gameTime);
         }
@@ -9929,6 +9997,13 @@
         if (e.code === 'Escape') {
           e.preventDefault();
           closeChat(state === 'play');
+        }
+        return;
+      }
+      if (bmtNoteOpen) {
+        if ((e.code === 'Escape' || e.code === 'KeyE') && !e.repeat) {
+          e.preventDefault();
+          closeBmtNote(true);
         }
         return;
       }

@@ -149,6 +149,7 @@
     eyeGlow.scale.set(0.95, 0.45, 1);
     eyeGlow.position.set(0, 0.09, 0.38);
     head.add(eyeGlow);
+    this.eyeGlow = eyeGlow;
 
     // hinged lower jaw + jagged pale fangs
     const jaw = this.jaw = new THREE.Group();
@@ -845,8 +846,14 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
       LO.audio.fastStep(this.pos);
     }
     const dist = Math.hypot(dx, dz);
-    if (dist < 45) {
-      player.shake = Math.max(player.shake, (1 - dist / 45) * 0.25);
+    if (this.eyeGlow && this.eyeGlow.material) {
+      const pulse = 0.72 + Math.abs(Math.sin(t * (7 + p * 14))) * (0.28 + p * 0.42);
+      this.eyeGlow.scale.set(0.95 * pulse + p * 0.45, 0.45 * pulse + p * 0.22, 1);
+      this.eyeGlow.material.opacity = Math.min(1, 0.55 + p * 0.45);
+    }
+    if (dist < 48) {
+      const ramp = p > 0.72 ? 0.36 : 0.24;
+      player.shake = Math.max(player.shake, (1 - dist / 48) * ramp);
     }
   };
 
@@ -940,7 +947,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
       const sPos = siren && siren.pos ? siren.pos : null;
       for (let i = 0; i < allPlayers.length; i++) {
         const p = allPlayers[i];
-        if (!p || !p.alive || p.downed || p.calm || p.hidden || p.hideAnim) continue;
+        if (!p || !p.alive || p.downed || p.calm || p.hidden || p.hideAnim || p.inBasement) continue;
         if (sPos) {
           const req = LO.NOISE.flashlight * 1.3 * (p.indoor ? 0.6 : 1) + 4;
           const dx = p.pos.x - sPos.x, dz = p.pos.z - sPos.z;
@@ -955,8 +962,9 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
     if (!eligible.length) return;
     this.timer -= dt * chaosScale;
     if (this.timer > 0) return;
-    // mandatory 18-20s minimum gap from The Sneaky One
-    if (LO.ambush.active || LO.ambush.now < LO.ambush.gapUntil) {
+    const minGap = (LO.ambush && LO.ambush.minGap) || 20;
+    const minReady = Math.max(LO.ambush.gapUntil || 0, (LO.ambush.lastEndAt !== undefined ? LO.ambush.lastEndAt : -999) + minGap);
+    if (LO.ambush.active || LO.ambush.now < minReady) {
       this.timer = 0;
       return;
     }
@@ -1153,9 +1161,10 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         this.clones = this.clones || [];
         for (let ci = 0; ci < this.clones.length; ci++) this.clones[ci].g.visible = false;
         if (LO.ambush.active === 'fastone') {
+          const minGap = LO.ambush.minGap || 20;
           LO.ambush.active = null;
           LO.ambush.lastEndAt = LO.ambush.now;
-          LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + 10 + Math.random() * 10);
+          LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + minGap + Math.random() * 8);
         }
         this.state = 'idle';
         this.targetPlayerId = null;
@@ -1380,23 +1389,32 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
   FastOne.prototype.finishEncounter = function () {
     this.state = 'idle';
     this.targetPlayerId = null;
+    this.telegraphT = 0;
     this.root.visible = false;
+    if (this.eyeGlow) {
+      this.eyeGlow.scale.set(0.95, 0.45, 1);
+      if (this.eyeGlow.material) this.eyeGlow.material.opacity = 1;
+    }
     for (let ci = 0; ci < this.clones.length; ci++) this.clones[ci].g.visible = false;
     this.trail = [];
     this.trailFade = 0;
     this.cooldown = (!LO.ver || LO.ver().fastoneCooldown) ? COOLDOWN_T : 0;
     this.timer = nextTime();
     if (LO.ambush.active === 'fastone') {
+      const minGap = LO.ambush.minGap || 20;
       LO.ambush.active = null;
       LO.ambush.lastEndAt = LO.ambush.now;
-      LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + 10 + Math.random() * 10);
+      LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + minGap + Math.random() * 8);
     }
   };
 
   FastOne.prototype.stopChase = function () {
     if (this.state !== 'idle') this.finishEncounter();
-    for (let i = 0; i < (this.dust || []).length; i++) this.dust[i].mesh.visible = false;
-    if (this.dust) this.dust.length = 0;
+    // Keep pooled dust meshes reusable instead of dropping references
+    for (let i = 0; i < (this.dust || []).length; i++) {
+      this.dust[i].mesh.visible = false;
+      this.dust[i].life = 0;
+    }
     this.clearHighlight();
   };
 

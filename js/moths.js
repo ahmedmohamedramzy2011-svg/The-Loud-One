@@ -427,11 +427,16 @@
         m.g.rotation.y += diff * Math.min(1, dt * (1 + k * 6));
       }
       const quiver = k * k;
-      for (let wi = 0; wi < m.wings.length; wi++) {
-        const w = m.wings[wi];
-        w.mesh.rotation.y = w.side * (0.5 + quiver * 0.9 + Math.sin(time * 40 + w.side) * quiver * 0.35);
+      if (quiver > 0.002 || md2 <= 400) {
+        const wingAmp = quiver * 0.85;
+        const flutter = quiver > 0.02 ? Math.sin(time * (28 + quiver * 16) + 0.5) * quiver * 0.28 : 0;
+        for (let wi = 0; wi < m.wings.length; wi++) {
+          const w = m.wings[wi];
+          w.mesh.rotation.y = w.side * (0.5 + wingAmp + flutter * (wi ? -1 : 1));
+        }
+        const wantHeadZ = quiver > 0.08 ? Math.sin(time * (16 + quiver * 9)) * 0.22 * quiver : 0;
+        m.head.rotation.z += (wantHeadZ - m.head.rotation.z) * Math.min(1, dt * 8);
       }
-      m.head.rotation.z = quiver > 0.2 ? Math.sin(time * 23) * 0.25 * quiver : 0;
 
       if (m.lit > 0.12 && !m.active === false) {
         m._stepCd = (m._stepCd || 0) - dt;

@@ -1235,6 +1235,7 @@
           const bKey = this.nearestBasementKey();
           const bDoor = this.nearestBasementDoor();
           const stab = this.nearestSignalStabilizer();
+          const bNote = this.nearestBasementNote();
           const fc = this.nearestFuelCan();
           const nvgC = this.nearestNvgCrate();
           const sr = this.nearestSheriffRadio();
@@ -1247,6 +1248,7 @@
           else if (zip) this.prompt = this.getZiplinePrompt ? this.getZiplinePrompt(zip) : '<kbd>E</kbd>Ride Zipline Down (Silent)';
           else if (gen) this.prompt = gen.active ? 'Generator Online (Powering Grid)' : (this.fuelCans > 0 ? `<kbd>E</kbd>Fuel & Start Generator (${this.fuelCans}/3 Cans)` : 'Generator Offline — Need Fuel Can');
           else if (stab) this.prompt = '<kbd>E</kbd>Take Signal Stabilizer';
+          else if (bNote) this.prompt = `<kbd>E</kbd>Read ${bNote.label}`;
           else if (bKey) this.prompt = '<kbd>E</kbd>Take Basement Key (B1)';
           else if (bDoor) {
             if (bDoor.kind === 'exit') this.prompt = '<kbd>E</kbd>Return Upstairs';
@@ -2604,6 +2606,24 @@
     return (d < 1.65 || facing > 0.15) ? st : null;
   };
 
+  Player.prototype.nearestBasementNote = function () {
+    const notes = this.world && this.world.bmtNotes;
+    if (!notes || !notes.length || this.hidden || (!this.inBasement && this.pos.y > -0.2)) return null;
+    let best = null, bestD2 = 2.65 * 2.65;
+    _fwdTmp.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i];
+      if (!n || !n.pos) continue;
+      const dx = n.pos.x - this.pos.x, dz = n.pos.z - this.pos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > bestD2) continue;
+      const d = Math.sqrt(d2);
+      const facing = (dx * _fwdTmp.x + dz * _fwdTmp.z) / (d || 1);
+      if (d < 1.55 || facing > 0.18) { bestD2 = d2; best = n; }
+    }
+    return best;
+  };
+
   Player.prototype.nearestGenerator = function () {
     const gens = this.world && this.world.generators;
     if (!gens || this.hidden || this.onLadder) return null;
@@ -2795,6 +2815,11 @@
     const stab = this.nearestSignalStabilizer();
     if (stab) {
       this.onStabilizerPickup && this.onStabilizerPickup(stab);
+      return;
+    }
+    const bNote = this.nearestBasementNote();
+    if (bNote) {
+      this.onBasementNoteRead && this.onBasementNoteRead(bNote);
       return;
     }
     const bKey = this.nearestBasementKey();

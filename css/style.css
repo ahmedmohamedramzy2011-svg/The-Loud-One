@@ -957,7 +957,51 @@ body.has-touch #subtitles.mode-cutscene { bottom: calc(11vh + 22px); }
 #sh-status.searching { color: #ff8a2a; border-color: #ff8a2a; }
 #sh-status.angry { color: #ff2a2a; border-color: #ff2a2a; animation: pulse 0.5s infinite alternate; }
 #sh-status.hidden { color: #6cf; border-color: #6cf; }
+#sh-status.shielded { color: #84efe4; border-color: #46c8bc; background: rgba(6, 26, 28, 0.58); }
 @keyframes pulse { from { background: rgba(80,0,0,0.5); } to { background: rgba(0,0,0,0.45); } }
+
+#bmt-note-overlay {
+  position: fixed; inset: 0; z-index: 46;
+  display: none; align-items: center; justify-content: center;
+  background: rgba(3, 8, 10, 0.62); backdrop-filter: blur(2px);
+  padding: 20px; pointer-events: auto;
+}
+#bmt-note-overlay.open { display: flex; }
+.bmt-note-card {
+  width: min(500px, 92vw);
+  background: rgba(14, 19, 21, 0.94);
+  border: 1px solid rgba(110, 214, 206, 0.34);
+  border-top: 2px solid rgba(110, 214, 206, 0.62);
+  box-shadow: 0 22px 58px rgba(0, 0, 0, 0.72);
+  padding: 22px 26px 18px;
+  color: #d9e2df;
+  font-family: var(--font-mono, monospace);
+}
+.bmt-note-kicker {
+  font-size: 10px; letter-spacing: 2.4px; color: #72cfc5;
+  margin-bottom: 6px; opacity: 0.9;
+}
+.bmt-note-title {
+  font-family: var(--font-title); font-size: 20px; letter-spacing: 2.2px;
+  color: #f0f5f3; margin: 0 0 14px;
+}
+.bmt-note-body p {
+  font-size: 13px; line-height: 1.62; color: #c7d3cf;
+  margin: 0 0 11px;
+}
+.bmt-note-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 14px; padding-top: 10px;
+  border-top: 1px solid rgba(140, 175, 172, 0.16);
+  font-size: 10px; letter-spacing: 1.4px; color: #7d928f;
+}
+.bmt-note-close {
+  background: rgba(110, 214, 206, 0.08);
+  border: 1px solid rgba(110, 214, 206, 0.36);
+  color: #a8ece5; font-family: inherit; font-size: 10px;
+  letter-spacing: 1.6px; padding: 5px 10px; cursor: pointer;
+}
+.bmt-note-close:hover { background: rgba(110, 214, 206, 0.2); }
 
 #bars { position: absolute; left: 24px; bottom: 24px; width: min(306px, 60vw); }
 .bar-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }

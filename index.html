@@ -6,7 +6,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.9.53">
+<link rel="stylesheet" href="css/style.css?v=2.9.58">
 </head>
 <body>
 
@@ -45,7 +45,7 @@
     </nav>
   </div>
   <div class="title-footer">
-    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.9.3</button>
+    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.9.4</button>
     <span class="ver-sep" aria-hidden="true">&nbsp;·&nbsp;</span>
     <button type="button" id="footer-settings-btn" class="footer-settings-btn" data-action="settings" title="Open Settings" aria-label="Settings">
       <svg class="footer-cog" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
@@ -118,7 +118,7 @@
               <div class="coop-label">BUILD VERSION</div>
               <div class="mp-field-hint">Choose which Hollow Creek build ruleset to play.</div>
             </div>
-            <button type="button" id="solo-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.3</button>
+            <button type="button" id="solo-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.4</button>
           </div>
         </div>
         <div class="coop-actions">
@@ -324,7 +324,7 @@
               <div class="coop-label">BUILD VERSION</div>
               <div class="mp-field-hint">All joining teammates sync to this build.</div>
             </div>
-            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.3</button>
+            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.4</button>
           </div>
         </div>
         <div id="coop-host-status" class="coop-status"></div>
@@ -363,7 +363,7 @@
         </div>
         <div class="coop-ver-wrap">
           <div class="coop-label">BUILD VERSION</div>
-          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.9.3</button>
+          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.9.4</button>
         </div>
         <div class="coop-ping-wrap">
           <div class="coop-label">PING</div>
@@ -552,7 +552,10 @@
       <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
     </div>
     <div class="panel-body">
-      <div class="upd" data-ver="2.9.3"><h3>v2.9.3 <span>current</span></h3><ul>
+      <div class="upd" data-ver="2.9.4"><h3>v2.9.4 <span>current</span></h3><ul>
+          <li>General quality of life fixes and refinements</li>
+        </ul></div>
+      <div class="upd" data-ver="2.9.3"><h3>v2.9.3</h3><ul>
           <li>New endings</li>
           <li>New difficulty &amp; balance</li>
           <li>New items</li>
@@ -1140,32 +1143,45 @@
   </div>
 </div>
 
+<!-- Sub-Level B1 Signal Lab Note Reader -->
+<div id="bmt-note-overlay" role="dialog" aria-modal="true" aria-labelledby="bmt-note-title">
+  <div class="bmt-note-card">
+    <div id="bmt-note-kicker" class="bmt-note-kicker">SUB-LEVEL B1 · SIGNAL LAB</div>
+    <h3 id="bmt-note-title" class="bmt-note-title">LAB NOTE</h3>
+    <div id="bmt-note-body" class="bmt-note-body"></div>
+    <div class="bmt-note-foot">
+      <span id="bmt-note-foot-text">HOLLOW CREEK ACOUSTICS</span>
+      <button type="button" id="bmt-note-close" class="bmt-note-close">CLOSE [E / ESC]</button>
+    </div>
+  </div>
+</div>
+
 <div id="fps"></div>
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.9.53"></script>
-<script src="js/net.js?v=2.9.53"></script>
-<script src="js/remoteplayer.js?v=2.9.53"></script>
-<script src="audio/sounds.js?v=2.9.53"></script>
-<script src="audio/voice.js?v=2.9.53"></script>
-<script src="js/audio.js?v=2.9.53"></script>
-<script src="js/textures.js?v=2.9.53"></script>
-<script src="js/world.js?v=2.9.53"></script>
-<script src="js/sirenhead.js?v=2.9.53"></script>
-<script src="js/player.js?v=2.9.53"></script>
-<script src="js/moths.js?v=2.9.53"></script>
-<script src="js/deathroom.js?v=2.9.53"></script>
-<script src="js/sneaky.js?v=2.9.53"></script>
-<script src="js/fastone.js?v=2.9.53"></script>
-<script src="js/cutscenes.js?v=2.9.53"></script>
-<script src="js/tvfx.js?v=2.9.53"></script>
-<script src="js/admin.js?v=2.9.53"></script>
-<script src="js/map.js?v=2.9.53"></script>
-<script src="js/hazards.js?v=2.9.53"></script>
-<script src="js/entities_v285.js?v=2.9.53"></script>
-<script src="js/main.js?v=2.9.53"></script>
-<script src="js/touch.js?v=2.9.53"></script>
-<script src="js/autoupdate.js?v=2.9.53"></script>
+<script src="js/settings.js?v=2.9.58"></script>
+<script src="js/net.js?v=2.9.58"></script>
+<script src="js/remoteplayer.js?v=2.9.58"></script>
+<script src="audio/sounds.js?v=2.9.58"></script>
+<script src="audio/voice.js?v=2.9.58"></script>
+<script src="js/audio.js?v=2.9.58"></script>
+<script src="js/textures.js?v=2.9.58"></script>
+<script src="js/world.js?v=2.9.58"></script>
+<script src="js/sirenhead.js?v=2.9.58"></script>
+<script src="js/player.js?v=2.9.58"></script>
+<script src="js/moths.js?v=2.9.58"></script>
+<script src="js/deathroom.js?v=2.9.58"></script>
+<script src="js/sneaky.js?v=2.9.58"></script>
+<script src="js/fastone.js?v=2.9.58"></script>
+<script src="js/cutscenes.js?v=2.9.58"></script>
+<script src="js/tvfx.js?v=2.9.58"></script>
+<script src="js/admin.js?v=2.9.58"></script>
+<script src="js/map.js?v=2.9.58"></script>
+<script src="js/hazards.js?v=2.9.58"></script>
+<script src="js/entities_v285.js?v=2.9.58"></script>
+<script src="js/main.js?v=2.9.58"></script>
+<script src="js/touch.js?v=2.9.58"></script>
+<script src="js/autoupdate.js?v=2.9.58"></script>
 </body>
 </html>

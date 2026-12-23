@@ -183,7 +183,7 @@ window.LO = window.LO || {};
     return { canvas: c, world: w, forestRing, halfSpan, toX, toY, sc };
   }
 
-  function buildMidMapLayer(baseLayer, w, forestRing, hazards) {
+  function buildMidMapLayer(baseLayer, w, forestRing, hazards, bmtState) {
     const c = document.createElement('canvas');
     c.width = c.height = MAP_SIZE;
     const g = c.getContext('2d');
@@ -441,6 +441,42 @@ window.LO = window.LO || {};
       g.restore();
     }
 
+    // Subtle Sub-Level B1 clue: faint dashed survey ring once key is found, crisp cyan B1 once unlocked
+    if (w.secretBasement && w.secretBasement.building && (bmtState === 1 || bmtState === 2)) {
+      const bb = w.secretBasement.building;
+      const bcx = (bb.minX + bb.maxX) * 0.5;
+      const bcz = (bb.minZ + bb.maxZ) * 0.5;
+      if (bmtState === 1) {
+        // Slight deterministic offset so it feels like a rough survey clue rather than a GPS pin
+        const ox = ((Math.abs(Math.round(bcx)) % 5) - 2) * 3.1;
+        const oz = ((Math.abs(Math.round(bcz)) % 5) - 2) * 2.8;
+        const mx = toX(bcx + ox), my = toY(bcz + oz);
+        g.save();
+        g.strokeStyle = 'rgba(232, 194, 112, 0.42)';
+        g.fillStyle = 'rgba(232, 194, 112, 0.06)';
+        g.lineWidth = 1.4;
+        g.setLineDash([4, 4]);
+        g.beginPath(); g.arc(mx, my, 24, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.setLineDash([]);
+        g.textAlign = 'center';
+        g.font = 'bold 8px monospace';
+        g.globalAlpha = 0.72;
+        drawOutlinedText(g, 'B1?', mx, my - 27, '#ebd199', '#141008', 2.2);
+        g.restore();
+      } else {
+        const mx = toX(bcx), my = toY(bcz);
+        g.save();
+        g.fillStyle = 'rgba(72, 232, 214, 0.16)';
+        g.strokeStyle = 'rgba(110, 244, 232, 0.75)';
+        g.lineWidth = 1.4;
+        g.beginPath(); g.arc(mx, my, 8, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.textAlign = 'center';
+        g.font = 'bold 8px monospace';
+        drawOutlinedText(g, 'B1', mx, my - 11, '#9efcf3', '#071b1c', 2.4);
+        g.restore();
+      }
+    }
+
     return c;
   }
 
@@ -451,7 +487,7 @@ window.LO = window.LO || {};
     lastZoneText = '';
   }
 
-  function computeMidKey(w, hazList) {
+  function computeMidKey(w, hazList, bmtState) {
     let smashedCount = 0;
     const blds = w.buildings || [];
     for (let i = 0; i < blds.length; i++) if (blds[i].smashed) smashedCount++;
@@ -474,7 +510,7 @@ window.LO = window.LO || {};
     for (let i = 0; i < gens.length; i++) if (gens[i].active) genMask |= (1 << i);
     const towerSt = w.cellTower ? w.cellTower.state : '';
     const evacOn = (w.evacCar && w.evacCar.active) ? 1 : 0;
-    return `${smashedCount}:${brokenFenceCount}:${foundEvCount}:${hazList ? hazList.length : 0}:${hazStateCount}:g${genMask}:t${towerSt}:e${evacOn}`;
+    return `${smashedCount}:${brokenFenceCount}:${foundEvCount}:${hazList ? hazList.length : 0}:${hazStateCount}:g${genMask}:t${towerSt}:e${evacOn}:b${bmtState || 0}`;
   }
 
   function prebuild(opts) {
@@ -488,13 +524,14 @@ window.LO = window.LO || {};
       staticCache = buildStaticMapLayer(w, forestRing);
       midCache = null;
     }
-    const midKey = computeMidKey(w, hazList);
+    const bmtState = (w.secretBasement && !w.secretBasement.locked) ? 2 : (opts.basementKeyTaken ? 1 : 0);
+    const midKey = computeMidKey(w, hazList, bmtState);
     if (!midCache || midCache.world !== w || midCache.forestRing !== forestRing || midCache.key !== midKey) {
       midCache = {
         world: w,
         forestRing,
         key: midKey,
-        canvas: buildMidMapLayer(staticCache, w, forestRing, hazList),
+        canvas: buildMidMapLayer(staticCache, w, forestRing, hazList, bmtState),
       };
     }
     // Warm up the destination canvas surface so first map pickup doesn't stall on texture upload
@@ -787,13 +824,14 @@ window.LO = window.LO || {};
     }
 
     const hazList = opts.hazards || null;
-    const midKey = computeMidKey(w, hazList);
+    const bmtState = (w.secretBasement && !w.secretBasement.locked) ? 2 : (opts.basementKeyTaken ? 1 : 0);
+    const midKey = computeMidKey(w, hazList, bmtState);
     if (!midCache || midCache.world !== w || midCache.forestRing !== forestRing || midCache.key !== midKey) {
       midCache = {
         world: w,
         forestRing,
         key: midKey,
-        canvas: buildMidMapLayer(staticCache, w, forestRing, hazList),
+        canvas: buildMidMapLayer(staticCache, w, forestRing, hazList, bmtState),
       };
       lastDrawKey = '';
     }

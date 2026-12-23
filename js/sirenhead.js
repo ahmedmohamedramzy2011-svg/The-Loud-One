@@ -396,6 +396,7 @@
       const pdx = p.pos.x - this.pos.x, pdz = p.pos.z - this.pos.z;
       const pd = Math.sqrt(pdx * pdx + pdz * pdz);
       if (i === 0) localDist = pd;
+      if (p.inBasement) continue;
       if (pd < minDist) { minDist = pd; nearestP = p; }
       const dot = pd > 0.01 ? ((pdx / pd) * sinY + (pdz / pd) * cosY) : 1;
       if (!adminIgnore && !fastActive && !p.hidden && pd < 8.5 && dot > 0.4 && p.noiseRadius > 0) {
@@ -451,7 +452,7 @@
         };
         for (let i = 0; i < players.length; i++) {
           const p = players[i];
-          if (p.hidden) continue;
+          if (p.hidden || p.inBasement) continue;
           const pdx = p.pos.x - this.pos.x, pdz = p.pos.z - this.pos.z;
           const pd = Math.hypot(pdx, pdz);
           const dot = pd > 0.01 ? ((pdx / pd) * sinY + (pdz / pd) * cosY) : 1;
@@ -520,9 +521,10 @@
       const lead = this.state === 'hunt' ? 1.2 : 0.4;
       const vx = heardP.vel ? heardP.vel.x : 0;
       const vz = heardP.vel ? heardP.vel.z : 0;
-      this.lastHeard.set(
-        heardP.pos.x + vx * lead + (Math.random() - 0.5) * err, 0,
-        heardP.pos.z + vz * lead + (Math.random() - 0.5) * err);
+      const rawLeadX = heardP.pos.x + vx * lead + (Math.random() - 0.5) * err;
+      const rawLeadZ = heardP.pos.z + vz * lead + (Math.random() - 0.5) * err;
+      const clampedLead = this.clampOutsideEvidence({ x: rawLeadX, z: rawLeadZ });
+      this.lastHeard.set(clampedLead.x, 0, clampedLead.z);
       this.lastHeardTime = time;
       this.stalkTimer = 0;
       const rate = (26 + 115 * strength) * (this.state === 'hunt' ? 1.5 : this.state === 'search' ? 1.3 : 1);
@@ -547,16 +549,21 @@
           this.echoTimer = 52 + Math.random() * 16;
           this.echoCount++;
           LO.audio.echoPing(this.voice);
-          const echoTarget = players.length ? players[(Math.random() * players.length) | 0] : nearestP;
+          const surfacePlayers = players.filter(p => p && !p.inBasement);
+          if (!surfacePlayers.length) { this.echoTimer = 15; }
+          else {
+          const echoTarget = surfacePlayers[(Math.random() * surfacePlayers.length) | 0];
           const eDist = Math.hypot(echoTarget.pos.x - this.pos.x, echoTarget.pos.z - this.pos.z);
           const err = Math.max(6, Math.min(45, eDist * 0.45) * Math.pow(0.8, this.echoCount - 1));
           const a = Math.random() * Math.PI * 2, r = Math.random() * err;
-          this.lastHeard.set(echoTarget.pos.x + Math.cos(a) * r, 0, echoTarget.pos.z + Math.sin(a) * r);
+          const ep = this.clampOutsideEvidence({ x: echoTarget.pos.x + Math.cos(a) * r, z: echoTarget.pos.z + Math.sin(a) * r });
+          this.lastHeard.set(ep.x, 0, ep.z);
           this.lastHeardTime = time;
           this.echoApproach = true;
           this.setState('investigate');
           this.onEcho && this.onEcho(eDist);
           this.onAudioEvent && this.onAudioEvent({ kind: 'echo' });
+          }
         } else if (fenceLocked && this.echoTimer <= 0) {
           this.echoTimer = 10; // defer echo until fence distraction finishes
         }
@@ -577,11 +584,14 @@
         // he "senses" the living: every so often he heads straight for a player's area
         if (!adminIgnore && !fenceLocked && this.stalkTimer > 40) {
           this.stalkTimer = 0;
-          const stalkTarget = players.length ? players[(Math.random() * players.length) | 0] : nearestP;
-          const a = Math.random() * Math.PI * 2, r = 10 + Math.random() * 18;
-          const p = W.projectToStreet({ x: stalkTarget.pos.x + Math.cos(a) * r, z: stalkTarget.pos.z + Math.sin(a) * r });
-          this.path = this.buildSafeStreetPath(this.pos, p);
-          break;
+          const surfacePlayers = players.filter(p => p && !p.inBasement);
+          if (surfacePlayers.length) {
+            const stalkTarget = surfacePlayers[(Math.random() * surfacePlayers.length) | 0];
+            const a = Math.random() * Math.PI * 2, r = 10 + Math.random() * 18;
+            const p = this.clampOutsideEvidence(W.projectToStreet({ x: stalkTarget.pos.x + Math.cos(a) * r, z: stalkTarget.pos.z + Math.sin(a) * r }));
+            this.path = this.buildSafeStreetPath(this.pos, p);
+            break;
+          }
         }
         if (!this.path.length) {
           const nodes = W.nodes;
@@ -659,7 +669,7 @@
         if (!adminIgnore && !(LO.admin && LO.admin.god) && !fenceLocked && this.stateTime > 0.6) {
           for (let i = 0; i < players.length; i++) {
             const p = players[i];
-            if (!p || p.alive === false || p.downed || (p.reviveGrace || 0) > 0) continue;
+            if (!p || p.alive === false || p.downed || p.inBasement || (p.reviveGrace || 0) > 0) continue;
             if (p.hidden || (!this.berserk && (p.noiseRadius || 0) <= 0)) continue;
             if (this.berserk && p.onZipline && (p.pos.y || 0) > 4.0) continue;
             const pd = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z);
@@ -682,7 +692,11 @@
         }
         this.searchPause = (this.searchPause || 0) - dt;
         if (!this.path.length && this.searchPause <= 0) {
-          const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 14;
+          // Sweep outward across varied angular sectors instead of clustering on the same side
+          if (this._searchAngle === undefined) this._searchAngle = Math.random() * Math.PI * 2;
+          this._searchAngle += (1.75 + Math.random() * 1.15) * (Math.random() < 0.25 ? -1 : 1);
+          const a = this._searchAngle;
+          const r = 6 + ((this._searchStep = ((this._searchStep || 0) + 1) % 3) * 4.2) + Math.random() * 4.5;
           const rawP = { x: this.lastHeard.x + Math.cos(a) * r, z: this.lastHeard.z + Math.sin(a) * r };
           const outerLim = (W.OUTER_E || (W.HALF + 3)) - 5;
           const p = (V.forestRing && W.isForest && (W.isForest(this.lastHeard) || W.isForest(this.pos)))
@@ -697,10 +711,10 @@
           } else {
             this.path = [safeP];
           }
-          this.searchPause = 2 + Math.random() * 2;
+          this.searchPause = 1.9 + Math.random() * 1.7;
         }
         if (this.path.length) this.followPath(dt); else this.speedNow = 0;
-        if (this.stateTime > 18) { this.setState('wander'); this.hunting = false; }
+        if (this.stateTime > 18) { this._searchAngle = undefined; this.setState('wander'); this.hunting = false; }
         break;
       }
     }
@@ -1136,8 +1150,10 @@
 
     // ---- head: delayed bob, listening turns, and the odd twitch
     this.headTurnT = (this.headTurnT || 0) + dt;
-    const look = searching ? Math.sin(this.headTurnT * 0.7) * 0.9 : Math.sin(this.headTurnT * 0.3) * 0.2;
-    this.headTurn += (look - this.headTurn) * Math.min(1, dt * 2);
+    const look = searching
+      ? Math.tanh(Math.sin(this.headTurnT * 0.65) * 2.2) * 0.92
+      : Math.sin(this.headTurnT * 0.3) * 0.2;
+    this.headTurn += (look - this.headTurn) * Math.min(1, dt * (searching ? 2.4 : 2));
     this.twitchT = (this.twitchT || 3) - dt;
     if (this.twitchT <= 0) { this.twitch = (Math.random() - 0.5) * 0.5; this.twitchT = 2 + Math.random() * 6; }
     this.twitch = (this.twitch || 0) * Math.exp(-dt * 6);

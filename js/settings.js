@@ -65,11 +65,12 @@ window.LO = window.LO || {};
     unlockedGear: {},
     enabledGear: {},
     // playable version
-    gameVersion: '2.9.3',
-    autoLatest: '2.9.3',
+    gameVersion: '2.9.4',
+    autoLatest: '2.9.4',
   }, PRESETS.medium);
 
   const VERSIONS = [
+    { id: '2.9.4', label: 'v2.9.4', era: 'General quality of life fixes and refinements' },
     { id: '2.9.3', label: 'v2.9.3', era: 'New Endings & General Quality of Life' },
     { id: '2.9.2', label: 'v2.9.2', era: 'Night Vision Goggles, Mobile Overhaul & Survival Polish' },
     { id: '2.9.1', label: 'v2.9.1', era: 'The Mimic & Trailhound Reworks' },

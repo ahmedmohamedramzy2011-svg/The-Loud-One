@@ -53,8 +53,9 @@
       o.position.x *= 1.7 * wide; o.position.y = 1.95 + (o.position.y - 1.95) * 1.7;
       o.scale.multiplyScalar(1.7); o.scale.x *= wide;
     });
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.world.glowTex('rgba(255,240,190,0.35)'), depthWrite: false, transparent: true }));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.world.glowTex('rgba(255,240,190,0.35)'), depthWrite: false, transparent: true, opacity: 0.22 }));
     halo.scale.set(1.8, 1.0, 1); halo.position.set(0, 1.97, 0.3); R.add(halo);
+    this.halo = halo;
   };
 
   LO.ambush = LO.ambush || { active: null, gapUntil: 0, now: 0 };
@@ -140,8 +141,9 @@
     const chaosScale = (LO.admin && LO.admin.chaosMode) ? 2.5 : 1;
     this.timer -= dt * chaosScale;
     if (this.timer > 0) return;
-    // mandatory 18-20s minimum gap from The Fast One (and never overlap)
-    if (LO.ambush.active || LO.ambush.now < LO.ambush.gapUntil) {
+    const minGap = (LO.ambush && LO.ambush.minGap) || 20;
+    const minReady = Math.max(LO.ambush.gapUntil || 0, (LO.ambush.lastEndAt !== undefined ? LO.ambush.lastEndAt : -999) + minGap);
+    if (LO.ambush.active || LO.ambush.now < minReady) {
       this.timer = 0;
       return;
     }
@@ -195,7 +197,14 @@
       LO.audio.sneakyStep && LO.audio.sneakyStep(this.root.position);
       this._stepCd = Math.max(0.24, 0.48 - this.t * 0.08);
     }
-    for (let i = 0; i < this.eyes.length; i++) { this.eyes[i].scale.y = 0.7 * (Math.random() < 0.03 ? 0.1 : 1); }
+    const prog = Math.max(0, Math.min(1, this.t / (this.window || WINDOW)));
+    for (let i = 0; i < this.eyes.length; i++) {
+      this.eyes[i].scale.y = 0.7 * (Math.random() < 0.025 ? 0.12 : (1 + prog * 0.14));
+    }
+    if (this.halo && this.halo.material) {
+      const fadeIn = Math.min(1, this.t / 0.35);
+      this.halo.material.opacity = fadeIn * (0.20 + prog * 0.28 + Math.sin(this.t * 5.2) * 0.04);
+    }
     // facing it in time makes it vanish
     _f2.set(_fwd.x, 0, _fwd.z);
     if (_f2.lengthSq() > 1e-4 && _toIt.lengthSq() > 1e-4) {
@@ -213,9 +222,10 @@
     if (this.breath) { this.breath.stop(); this.breath = null; }
     if (seen) LO.audio.staticBurst(null, 0.35, 0.35);
     if (LO.ambush.active === 'sneaky') {
+      const minGap = LO.ambush.minGap || 20;
       LO.ambush.active = null;
       LO.ambush.lastEndAt = LO.ambush.now;
-      LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + 10 + Math.random() * 10);
+      LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + minGap + Math.random() * 8);
     }
     this.timer = nextTime();
     this.onResult && this.onResult(!!seen);
@@ -231,9 +241,11 @@
       if (this.hostPendingTimeout <= 0) this.finishHostAmbush();
       return null;
     }
-    if (LO.ambush.active || LO.ambush.now < LO.ambush.gapUntil) return null;
+    const minGapH = (LO.ambush && LO.ambush.minGap) || 20;
+    const minReadyH = Math.max(LO.ambush.gapUntil || 0, (LO.ambush.lastEndAt !== undefined ? LO.ambush.lastEndAt : -999) + minGapH);
+    if (LO.ambush.active || LO.ambush.now < minReadyH) return null;
     const eligible = (players || []).filter(p => {
-      if (!p || !p.alive || p.downed || p.calm || p.hidden || p.hideAnim) return false;
+      if (!p || !p.alive || p.downed || p.calm || p.hidden || p.hideAnim || p.inBasement) return false;
       const hearFlash = LO.NOISE.flashlight * 1.3 * (p.indoor ? 0.6 : 1);
       const dSiren = siren && siren.pos ? Math.hypot(p.pos.x - siren.pos.x, p.pos.z - siren.pos.z) : 999;
       return dSiren >= hearFlash + 4;
@@ -253,9 +265,10 @@
     this.hostPendingTarget = null;
     this.hostPendingTimeout = 0;
     if (LO.ambush.active === 'sneaky') {
+      const minGap = LO.ambush.minGap || 20;
       LO.ambush.active = null;
       LO.ambush.lastEndAt = LO.ambush.now;
-      LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + 10 + Math.random() * 10);
+      LO.ambush.gapUntil = Math.max(LO.ambush.gapUntil || 0, LO.ambush.now + minGap + Math.random() * 8);
     }
     this.timer = nextTime();
   };

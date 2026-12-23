@@ -15,6 +15,7 @@
   // ---------- joystick ----------
   const stick = $('t-stick'), knob = $('t-knob');
   let stickId = null, sx = 0, sy = 0, maxR = 52;
+  const STICK_DEADZONE = 0.08;
   if (stick) {
     stick.addEventListener('touchstart', e => {
       const t = e.changedTouches[0];
@@ -29,11 +30,20 @@
     }, { passive: false });
   }
   function moveStick(t) {
+    const p = P();
+    if (!p || !p.enabled) { endStick(); return; }
     let dx = t.clientX - sx, dy = t.clientY - sy;
     const d = Math.hypot(dx, dy);
     if (d > maxR) { dx = dx / d * maxR; dy = dy / d * maxR; }
     if (knob) knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
-    const p = P(); if (p) p.touchMove = { x: dx / maxR, y: dy / maxR };
+    const norm = Math.min(1, d / maxR);
+    if (norm < STICK_DEADZONE) {
+      p.touchMove = null;
+    } else {
+      const scaled = (norm - STICK_DEADZONE) / (1 - STICK_DEADZONE);
+      const invD = d > 0.001 ? scaled / d : 0;
+      p.touchMove = { x: dx * invD, y: dy * invD };
+    }
   }
   function endStick() {
     stickId = null;
@@ -45,6 +55,10 @@
   // ---------- look ----------
   const look = $('t-look');
   let lookId = null, lx = 0, ly = 0;
+  let lookWidthScale = Math.min(1.4, Math.max(0.75, 800 / Math.max(360, window.innerWidth || 800)));
+  window.addEventListener('resize', () => {
+    lookWidthScale = Math.min(1.4, Math.max(0.75, 800 / Math.max(360, window.innerWidth || 800)));
+  }, { passive: true });
   if (look) {
     look.addEventListener('touchstart', e => {
       const t = e.changedTouches[0];
@@ -64,10 +78,14 @@
       else if (t.identifier === lookId) {
         const p = P();
         if (p && p.enabled) {
-          const s = 0.0055 * (LO.settings.sensitivity || 1) * (p.cameraUp ? 0.6 : 1);
-          p.yaw -= (t.clientX - lx) * s;
-          p.pitch -= (t.clientY - ly) * s * (LO.settings.invertY ? -1 : 1);
+          const s = 0.0052 * lookWidthScale * (LO.settings.sensitivity || 1) * (p.cameraUp ? 0.58 : 1);
+          const dx = t.clientX - lx;
+          const dy = t.clientY - ly;
+          p.yaw -= dx * s;
+          p.pitch -= dy * s * (LO.settings.invertY ? -1 : 1);
           p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch));
+        } else {
+          lookId = null;
         }
         lx = t.clientX; ly = t.clientY;
       }
@@ -87,6 +105,11 @@
 
   // ---------- buttons ----------
   let crouchOn = false;
+  let jumpTimer = null;
+  function clearJump() {
+    if (jumpTimer) { clearTimeout(jumpTimer); jumpTimer = null; }
+    const p = P(); if (p && p.keys) p.keys.Space = false;
+  }
   document.querySelectorAll('#touch .t-btn').forEach(b => {
     const act = b.dataset.t;
     b.addEventListener('touchstart', e => {
@@ -97,19 +120,23 @@
       if (!p || !p.enabled) return;
       switch (act) {
         case 'sprint': p.keys.ShiftLeft = true; b.classList.add('on'); break;
-        case 'jump': p.keys.Space = true; setTimeout(() => { p.keys.Space = false; }, 150); break;
+        case 'jump':
+          p.keys.Space = true;
+          if (jumpTimer) clearTimeout(jumpTimer);
+          jumpTimer = setTimeout(() => { jumpTimer = null; const cp = P(); if (cp && cp.keys) cp.keys.Space = false; }, 140);
+          break;
         case 'crouch': crouchOn = !crouchOn; p.keys.KeyC = crouchOn; break;
         case 'light': p.toggleFlash(); break;
         case 'camera': p.cameraUp = !p.cameraUp; break;
         case 'shutter': if (p.cameraUp) p.takePhoto(); break;
         case 'nvg': p.toggleNvg && p.toggleNvg(); break;
-        case 'nvg-flash': p.triggerNvgFlash && p.triggerNvgFlash(); break;
-        case 'tracker': p.triggerTracker && p.triggerTracker(); break;
+        case 'nvg-flash': if ((p.nvgFlashCd || 0) <= 0.05) p.triggerNvgFlash && p.triggerNvgFlash(); break;
+        case 'tracker': if ((p.trackerCd || 0) <= 0.05) p.triggerTracker && p.triggerTracker(); break;
         case 'adrenaline': p.useAdrenalineShot && p.useAdrenalineShot(); break;
         case 'use': p.touchHoldUse = true; p.interact(); break;
         case 'map': p.toggleMap && p.toggleMap(); break;
         case 'hint': LO.useHint && LO.useHint(); break;
-        case 'throw': p.throwRock(); break;
+        case 'throw': if ((p.rocks || 0) > 0) p.throwRock(); break;
       }
     }, { passive: false });
     const release = e => {
@@ -131,7 +158,7 @@
     if (!e.touches.length) LO.touchHold = false;
   }, { passive: true });
 
-  // ---------- cached button references + throttled sync (~12 Hz) ----------
+  // ---------- cached button references + throttled sync (~10 Hz) ----------
   const el = {
     light: $('t-light'),
     camera: $('t-camera'),
@@ -162,35 +189,63 @@
     prev[key] = show;
     node.style.display = show ? '' : 'none';
   }
+  function setOpacity(node, key, val) {
+    if (!node || prev[key] === val) return;
+    prev[key] = val;
+    node.style.opacity = val;
+  }
 
   function sync(ts) {
     requestAnimationFrame(sync);
-    if (ts - lastSync < 80) return;
+    if (document.hidden || ts - lastSync < 95) return;
     lastSync = ts;
     const p = P();
     if (!p) return;
-    if (!playing()) {
-      if (crouchOn || p.keys.ShiftLeft) { crouchOn = false; p.keys.KeyC = false; p.keys.ShiftLeft = false; }
+    if (!playing() || !p.enabled) {
+      if (crouchOn || (p.keys && p.keys.ShiftLeft)) { crouchOn = false; p.keys.KeyC = false; p.keys.ShiftLeft = false; }
       if (p.touchHoldUse) p.touchHoldUse = false;
+      if (jumpTimer) clearJump();
       if (stickId !== null) endStick();
+      if (lookId !== null) lookId = null;
+      return;
     }
-    const downedNear = !!(p.nearestDownedTeammate && p.nearestDownedTeammate());
-    const wallMap = !!(p.nearestWallMap && p.nearestWallMap());
-    const nvgCrate = !!(p.nearestNvgCrate && p.nearestNvgCrate());
+
+    let useTxt = 'USE';
+    let useActive = !!(p.prompt || p.mapOpen);
+    if (p.mapOpen) {
+      useTxt = 'CLOSE';
+    } else if (p.hidden) {
+      useTxt = 'LEAVE';
+    } else {
+      // Derive concise mobile button label from the active prompt string when present (zero extra nearest* scans)
+      const pr = p.prompt || '';
+      if (pr) {
+        if (pr.includes('Revive')) useTxt = 'REVIVE';
+        else if (pr.includes('Evacuate')) useTxt = 'EVAC';
+        else if (pr.includes('Read ')) useTxt = 'READ';
+        else if (pr.includes('Signal Stabilizer')) useTxt = 'TAKE';
+        else if (pr.includes('Basement Key')) useTxt = 'KEY';
+        else if (pr.includes('Unlock Sub-Level')) useTxt = 'UNLOCK';
+        else if (pr.includes('Secret Basement')) useTxt = 'DOOR';
+        else if (pr.includes('Satellite Dish')) useTxt = 'DISH';
+        else if (pr.includes('Fuel Can') || pr.includes('Fuel & Start')) useTxt = 'FUEL';
+        else if (pr.includes('Night Vision')) useTxt = 'TAKE NVG';
+        else if (pr.includes('Town Map')) useTxt = 'MAP';
+        else if (pr.includes('Hide in')) useTxt = 'HIDE';
+        else if (pr.includes('Climb')) useTxt = 'CLIMB';
+        else if (pr.includes('Zipline')) useTxt = 'RIDE';
+        else if (pr.includes('Cell Tower')) useTxt = 'UPLINK';
+      } else if (p.nearestDownedTeammate && p.nearestDownedTeammate()) {
+        useTxt = 'REVIVE';
+        useActive = true;
+      }
+    }
+
     setClass(el.light, 'lightOn', 'on', !!p.flashOn);
     setClass(el.camera, 'camOn', 'on', !!p.cameraUp);
     setClass(el.crouch, 'crouchOn', 'on', crouchOn);
-    setClass(el.use, 'useOn', 'on', !!(p.prompt || p.mapOpen || downedNear || nvgCrate));
-    setText(
-      el.use,
-      'useTxt',
-      p.mapOpen ? 'CLOSE'
-        : p.hidden ? 'LEAVE'
-        : downedNear ? 'REVIVE'
-        : nvgCrate ? 'TAKE NVG'
-        : wallMap ? 'MAP'
-        : 'USE'
-    );
+    setClass(el.use, 'useOn', 'on', useActive);
+    setText(el.use, 'useTxt', useTxt);
 
     const mapAllowed = !LO.ver || LO.ver().townMap;
     const isAdmin = !!(LO.isLocalAdmin && LO.isLocalAdmin());
@@ -206,12 +261,17 @@
     setShow(el.nvgFlash, 'nvgFlashShow', nvgOn);
     setClass(el.nvgFlash, 'nvgFlashRdy', 'ready', nvgCd <= 0.05);
     setText(el.nvgFlash, 'nvgFlashTxt', nvgCd > 0.05 ? `FLASH ${Math.ceil(nvgCd)}s` : 'FLASH');
+    setOpacity(el.nvgFlash, 'nvgFlashOp', nvgCd > 0.05 ? '0.52' : '');
 
     const hasTrk = !!p.hasTracker;
     const trkCd = Math.max(0, p.trackerCd || 0);
     setShow(el.trk, 'trkShow', hasTrk);
     setClass(el.trk, 'trkRdy', 'ready', trkCd <= 0.05);
     setText(el.trk, 'trkTxt', trkCd > 0.05 ? `PING ${Math.ceil(trkCd)}s` : 'PING');
+    setOpacity(el.trk, 'trkOp', trkCd > 0.05 ? '0.52' : '');
+
+    const hasRocks = (p.rocks || 0) > 0;
+    setOpacity(el.throwBtn, 'throwOp', hasRocks ? '' : '0.42');
 
     const adrGear = !!p._gearAdrenaline;
     const adrN = p.adrenalineShots || 0;

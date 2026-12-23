@@ -6016,6 +6016,36 @@
               const labLampPos = bPt(bx + 0.6, by + 3.25, bz - 2.1);
               const [sbMinX, sbMaxX, sbMinZ, sbMaxZ] = bRect(bx - bw * 0.5 - 0.5, bx + bw * 0.5 + 0.5, bz - bd * 0.5 - 0.5, stairZ1 + 0.25);
 
+              // Interactive Signal Lab lore documents tied to the North whiteboard & East workbench blueprint
+              W.bmtNotes = [
+                {
+                  id: 'phase-board',
+                  label: 'Lab Whiteboard',
+                  kicker: 'SUB-LEVEL B1 · ACOUSTIC LAB BOARD',
+                  title: 'PHASE-CANCELLATION DIAGRAM',
+                  pos: bPt(bx + 0.25, by + 1.45, bz - bd * 0.5 + 0.45),
+                  body: [
+                    'Sketched in faded blue marker across the grid: inverted sine waves layered over a jagged 55–82 Hz siren carrier.',
+                    'Margin note: "Raw overload works, sure — it also levels half the valley. Pair the Stabilizer core with the tower dish and the signal folds in on itself. The sirens stop. The town stays standing."',
+                    'At the bottom, circled three times: "Keep the stairwell sealed. Two feet of reinforced concrete kills their echolocation dead."'
+                  ],
+                  footer: 'HOLLOW CREEK ACOUSTICS · FILE 04-B'
+                },
+                {
+                  id: 'field-log',
+                  label: 'Field Log',
+                  kicker: 'SUB-LEVEL B1 · WORKBENCH NOTEBOOK',
+                  title: 'FINAL ENTRY — DR. HARLOW',
+                  pos: bPt(wbX - 0.06, by + 1.0, wbZ + 0.48),
+                  body: [
+                    '"Moved the prototype horn and remaining brass key out before the power went. The B1 tag hangs on the spare key up at Sheriff HQ, second floor — behind the desk if they didn\'t sweep it."',
+                    '"If you\'re reading this under the stairs, catch your breath. The hum down here masks your pulse and throws off whatever listens above. Nothing gets through the slab while the door\'s shut."',
+                    '"Take the Stabilizer when you\'re ready. Wait for a quiet gap between calls, then head straight for the East Ridge tower."'
+                  ],
+                  footer: 'UNSIGNED CARBON COPY · 10/23'
+                },
+              ];
+
               W.signalStabilizer = {
                 pos: stabWorldPos,
                 baseY: by,
