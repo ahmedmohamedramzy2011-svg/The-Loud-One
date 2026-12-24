@@ -106,10 +106,12 @@ function getStaticTurnIce(urlVar, userVar, credVar) {
   const username = String(process.env[userVar] || '').trim();
   const credential = String(process.env[credVar] || '').trim();
   if (!rawUrl || !username || !credential) return null;
-  const urls = rawUrl
-    .split(',')
-    .map(u => u.trim())
-    .filter(u => /^(stuns?|turns?):[^\s]+$/i.test(u));
+  const urls = Array.from(new Set(
+    rawUrl
+      .split(',')
+      .map(u => u.trim())
+      .filter(u => /^(stuns?|turns?):[^\s]+$/i.test(u))
+  ));
   if (!urls.length) return null;
   const sorted = sortUrlsTls443First(urls);
   // Emit TLS port 443 endpoints as a dedicated leading entry so ICE probes them first

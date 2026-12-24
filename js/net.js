@@ -22,8 +22,26 @@ window.LO = window.LO || {};
 
   // Compact short-key JSON protocol & DataChannel coalescing threshold
   const POS_BUFFER_HIGH_WATER = 16384;
-  const HOST_WATCHDOG_TIMEOUT_MS = 15000;
-  const HOST_LOADING_GRACE_MS = 45000;
+  const HOST_WATCHDOG_TIMEOUT_MS = 25000;
+  const HOST_LOADING_GRACE_MS = 60000;
+  const SIGNAL_RETRY_DELAYS = [700, 1500, 2600, 4000];
+  const RECONNECT_MAX_DELAY_MS = 10000;
+
+  function genClientPeerId() {
+    let s = '';
+    for (let i = 0; i < 8; i++) s += CODE_CHARS[(Math.random() * CODE_CHARS.length) | 0];
+    return PREFIX + 'c-' + s.toLowerCase() + '-' + Math.random().toString(36).slice(2, 6);
+  }
+
+  function isTransientSignalingError(err) {
+    if (!err) return false;
+    const t = String(err.type || '').toLowerCase();
+    if (t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed' || t === 'disconnected') {
+      return true;
+    }
+    const m = String(err.message || '');
+    return /lost connection|could not get an id|socket|network error|server/i.test(m);
+  }
 
   function sanitizeModifiers(raw) {
     const r = (raw && typeof raw === 'object') ? raw : {};
@@ -382,6 +400,9 @@ window.LO = window.LO || {};
     _hostToken: '',
     _heartbeatTimer: null,
     _lastHeartbeatAt: 0,
+    _signalRetryTimer: null,
+    _reconnectTimer: null,
+    _reconnectAttempts: 0,
     _closing: false,
     localHiddenAdmin: false,
     _iceProviders: null,
@@ -816,7 +837,7 @@ window.LO = window.LO || {};
         if (!validIds.has(id)) this._disposeVoiceEntry(id);
       });
 
-      if (!this.voiceEnabled || !this.localStream || !this.peer || this.peer.destroyed || !this.peer.call) return;
+      if (!this.voiceEnabled || !this.localStream || !this.peer || this.peer.destroyed || !this.peer.open || this.peer.disconnected || !this.peer.call) return;
       validIds.forEach(id => {
         const entry = this._getOrCreateVoiceEntry(id);
         if (entry.outgoing) {
@@ -1349,7 +1370,7 @@ window.LO = window.LO || {};
       this._loadingBarrierActive = next;
       this.refreshAllLastSeen();
       if (!next) {
-        this.markTransitionLoading(20000);
+        this.markTransitionLoading(35000);
       }
     },
 
@@ -1405,11 +1426,15 @@ window.LO = window.LO || {};
             (lp && typeof lp.lastSeen === 'number') ? lp.lastSeen : 0
           );
           const inPeerGrace = now < ((conn && conn._graceUntil) || 0);
-          const timeoutMs = (inGlobalGrace || inPeerGrace) ? HOST_LOADING_GRACE_MS : HOST_WATCHDOG_TIMEOUT_MS;
+          const dcOpen = !!(conn && conn.dataChannel && conn.dataChannel.readyState === 'open');
+          const timeoutMs = (inGlobalGrace || inPeerGrace)
+            ? HOST_LOADING_GRACE_MS
+            : (dcOpen ? Math.max(HOST_WATCHDOG_TIMEOUT_MS, 35000) : HOST_WATCHDOG_TIMEOUT_MS);
           if (last > 0 && (now - last) > timeoutMs) {
+            console.warn('[net] Host watchdog dropping peer:', peerId, { idleMs: now - last, timeoutMs, dcOpen });
             try { if (conn && conn.close) conn.close(); } catch (e) {}
             if (conn && typeof conn._dropPeer === 'function') {
-              conn._dropPeer();
+              conn._dropPeer('watchdog-timeout');
             }
           }
         });
@@ -1596,30 +1621,17 @@ window.LO = window.LO || {};
     _attachIceRecovery(conn, hooks) {
       if (!conn || !conn.on) return;
       const h = hooks || {};
-      let lastRestartAt = 0;
+      let lastWarnAt = 0;
       let disconnectTimer = null;
       let initialFailCount = 0;
       const clearDiscTimer = () => {
         if (disconnectTimer) { clearTimeout(disconnectTimer); disconnectTimer = null; }
       };
-      const attemptIceRestart = () => {
-        const pc = conn.peerConnection;
-        if (!pc) return false;
+      const logIceState = (st) => {
         const now = Date.now();
-        if ((now - lastRestartAt) < 6000) return false;
-        lastRestartAt = now;
-        this._iceCache = null;
-        this._loadIceConfig(true).then(cfg => {
-          const curPc = conn.peerConnection;
-          if (!curPc || curPc.connectionState === 'closed' || curPc.iceConnectionState === 'closed') return;
-          try {
-            if (curPc.setConfiguration && cfg && cfg.iceServers) {
-              curPc.setConfiguration({ iceServers: cfg.iceServers, iceCandidatePoolSize: 8, iceTransportPolicy: 'all' });
-            }
-            if (curPc.restartIce) curPc.restartIce();
-          } catch (e) {}
-        });
-        return true;
+        if ((now - lastWarnAt) < 4000) return;
+        lastWarnAt = now;
+        console.warn('[net] ICE state:', st);
       };
       conn.on('iceStateChanged', st => {
         if (h.isStale && h.isStale()) { clearDiscTimer(); return; }
@@ -1630,18 +1642,18 @@ window.LO = window.LO || {};
           initialFailCount = 0;
         } else if (st === 'disconnected') {
           clearDiscTimer();
+          // Give main-thread shader/world-build stalls time to recover before logging.
           disconnectTimer = setTimeout(() => {
             disconnectTimer = null;
             if (h.isStale && h.isStale()) return;
             const pc = conn.peerConnection;
             if (pc && pc.iceConnectionState === 'disconnected') {
-              attemptIceRestart();
+              logIceState('disconnected');
             }
-          }, 1800);
+          }, 5000);
         } else if (st === 'failed') {
           clearDiscTimer();
-          const restarted = attemptIceRestart();
-          if (restarted) return;
+          logIceState('failed');
           initialFailCount++;
           if (h.onUnrecoverableFail && initialFailCount >= 2) {
             h.onUnrecoverableFail();
@@ -1649,6 +1661,32 @@ window.LO = window.LO || {};
         }
       });
       conn.on('close', clearDiscTimer);
+    },
+
+    _clearSignalTimers() {
+      if (this._signalRetryTimer) { clearTimeout(this._signalRetryTimer); this._signalRetryTimer = null; }
+      if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
+      this._reconnectAttempts = 0;
+    },
+
+    _schedulePeerReconnect(peer, onStatus) {
+      if (this.peer !== peer || !peer || peer.destroyed || this._closing) return;
+      if (this._reconnectTimer) return;
+      const attempt = ++this._reconnectAttempts;
+      const delay = Math.min(RECONNECT_MAX_DELAY_MS, 1000 * Math.pow(1.7, Math.min(attempt - 1, 5)));
+      if (typeof onStatus === 'function') onStatus(attempt, delay);
+      this._reconnectTimer = setTimeout(() => {
+        this._reconnectTimer = null;
+        if (this.peer !== peer || peer.destroyed || this._closing) return;
+        if (!peer.disconnected || peer.open) return;
+        try {
+          peer.reconnect();
+        } catch (e) {
+          if (this.peer === peer && !peer.destroyed && !this._closing && peer.disconnected) {
+            this._schedulePeerReconnect(peer, onStatus);
+          }
+        }
+      }, delay);
     },
 
     host(name, gameVersion, opts) {
@@ -1682,22 +1720,31 @@ window.LO = window.LO || {};
       this._emitStatus('Preparing co-op room...');
 
       return new Promise((resolve, reject) => {
-        let attempts = 0;
+        let idAttempts = 0;
+        let sigRetries = 0;
         let peerOpts = null;
+        let fixedCode = '';
+        let settled = false;
+        let hostOpened = false;
+
         const tryCreate = () => {
-          if (this.mode !== 'host' || this._connectSeq !== seq) return;
-          attempts++;
-          const code = genCode();
+          if (this.mode !== 'host' || this._connectSeq !== seq || this._closing) return;
+          idAttempts++;
+          const code = fixedCode || genCode();
           this.roomCode = code;
-          this._emitStatus('Creating co-op room...');
-          let settled = false;
+          this._emitStatus(sigRetries > 0 ? `Retrying connection to server (${sigRetries}/${SIGNAL_RETRY_DELAYS.length})...` : 'Creating co-op room...');
           const peer = new Peer(PREFIX + code, peerOpts || this._buildPeerOptions(null));
           this.peer = peer;
 
           peer.on('open', () => {
             if (this.peer !== peer) return;
-            settled = true;
+            this._clearSignalTimers();
+            fixedCode = code;
+            sigRetries = 0;
             this._emitStatus(`Room ready: ${code}`);
+            if (hostOpened) return;
+            hostOpened = true;
+            settled = true;
             this._emitLobby();
             this._startRoomHeartbeat();
             this._startHostWatchdog();
@@ -1720,30 +1767,56 @@ window.LO = window.LO || {};
 
           peer.on('error', err => {
             if (this.peer !== peer) return;
-            if (!settled && err && err.type === 'unavailable-id' && attempts < 6) {
+            const transient = isTransientSignalingError(err);
+            if (!settled && err && err.type === 'unavailable-id' && idAttempts < 6) {
+              fixedCode = '';
               try { peer.destroy(); } catch (e) {}
               this.peer = null;
               tryCreate();
               return;
             }
-            const msg = (err && err.message) ? err.message : 'Connection error';
+            if (!settled && transient && sigRetries < SIGNAL_RETRY_DELAYS.length) {
+              const delay = SIGNAL_RETRY_DELAYS[sigRetries++];
+              this._emitStatus(`Signaling server dropped — retrying (${sigRetries}/${SIGNAL_RETRY_DELAYS.length})...`);
+              try { peer.destroy(); } catch (e) {}
+              this.peer = null;
+              if (this._signalRetryTimer) clearTimeout(this._signalRetryTimer);
+              this._signalRetryTimer = setTimeout(() => {
+                this._signalRetryTimer = null;
+                tryCreate();
+              }, delay);
+              return;
+            }
+            if (settled && transient) {
+              this._emitStatus('Signaling interrupted — reconnecting...');
+              return;
+            }
+            if (settled && (err && (err.type === 'peer-unavailable' || err.type === 'webrtc'))) {
+              console.warn('[net] Host non-fatal peer error ignored:', err.type, err.message || '');
+              return;
+            }
+            const msg = transient
+              ? 'Could not reach the multiplayer signaling server. Check your internet/firewall and try again.'
+              : ((err && err.message) ? err.message : 'Connection error');
             this._emitStatus(msg, true);
             if (!settled) {
               settled = true;
               this.leave();
-              reject(err);
+              reject(err || new Error(msg));
             }
           });
 
           peer.on('disconnected', () => {
-            if (this.peer === peer && !peer.destroyed) {
-              try { peer.reconnect(); } catch (e) {}
+            if (this.peer === peer && !peer.destroyed && !this._closing) {
+              this._schedulePeerReconnect(peer, () => {
+                if (settled) this._emitStatus('Signaling interrupted — reconnecting...');
+              });
             }
           });
         };
 
         this._loadIceConfig().then(netCfg => {
-          if (this.mode !== 'host' || this._connectSeq !== seq) return;
+          if (this.mode !== 'host' || this._connectSeq !== seq || this._closing) return;
           peerOpts = this._buildPeerOptions(netCfg);
           tryCreate();
         });
@@ -1878,13 +1951,16 @@ window.LO = window.LO || {};
         }
       };
 
-      const drop = () => {
+      const drop = (reason) => {
+        if (closed) return;
         closed = true;
         clearConnQueues(conn);
         if (!accepted) return;
+        if (reason) console.warn('[net] Peer dropped:', peerId, reason);
         accepted = false;
         this.conns.delete(peerId);
         this.remoteStates.delete(peerId);
+        if (LO.AntiCheat && LO.AntiCheat.clearRemotePeer) LO.AntiCheat.clearRemotePeer(peerId);
         this._disposeVoiceEntry(peerId);
         const idx = this.players.findIndex(p => p.id === peerId);
         if (idx >= 0) {
@@ -1994,6 +2070,30 @@ window.LO = window.LO || {};
               seenPlayer.hideSpotIdx = st.hidden ? st.hideSpotIdx : -1;
               if (typeof st.health === 'number') seenPlayer.health = st.health;
             }
+            if (this.inGame && !this._loadingBarrierActive && !conn._isVerifiedAdmin && LO.AntiCheat && LO.AntiCheat.checkRemotePacket) {
+              const inGrace = now < (this._watchdogGraceUntil || 0) || now < ((conn && conn._graceUntil) || 0);
+              const acMult = (seenPlayer && typeof seenPlayer.adminSpeedMult === 'number' && seenPlayer.adminSpeedMult > 1)
+                ? seenPlayer.adminSpeedMult
+                : 1;
+              const acRes = LO.AntiCheat.checkRemotePacket(peerId, st, prev, now, {
+                skip: !!(seenPlayer && seenPlayer.hiddenAdmin),
+                grace: inGrace,
+                speedMult: acMult,
+              });
+              if (acRes && acRes.ok === false) {
+                const who = seenPlayer ? seenPlayer.name : peerId;
+                this.addAdminLog({
+                  category: 'ANTI-CHEAT',
+                  action: 'AUTO-KICK',
+                  actor: 'Anti-Cheat',
+                  target: who,
+                  detail: `${acRes.code}: ${acRes.detail}`,
+                  scope: 'ROOM',
+                });
+                this.kickPeer(peerId, `Removed by anti-cheat (${acRes.code}).`);
+                return;
+              }
+            }
             const fwd = Object.assign({}, msg, {
               id: peerId,
               s: (seenPlayer && typeof seenPlayer.slot === 'number') ? seenPlayer.slot : (typeof msg.s === 'number' ? msg.s : 1),
@@ -2004,6 +2104,30 @@ window.LO = window.LO || {};
               }
             });
             if (this.onMessage) this.onMessage(peerId, st);
+            return;
+          }
+
+          if (msg.type === 'ac_flag') {
+            if (!conn._isVerifiedAdmin && !(seenPlayer && seenPlayer.hiddenAdmin)) {
+              const step = Math.max(1, Math.min(4, Number(msg.step) || 1));
+              const code = String(msg.code || 'TAMPER').replace(/[^\w\-]/g, '').slice(0, 32);
+              const detail = String(msg.detail || '').slice(0, 120);
+              const who = seenPlayer ? seenPlayer.name : peerId;
+              this.addAdminLog({
+                category: 'ANTI-CHEAT',
+                action: `STEP ${step}`,
+                actor: 'Anti-Cheat',
+                target: who,
+                detail: `${code}${detail ? ' — ' + detail : ''}`,
+                scope: 'ROOM',
+              });
+              if (this.onAntiCheatFlag) {
+                try { this.onAntiCheatFlag(peerId, who, step, code, detail); } catch (e) {}
+              }
+              if (step >= 4) {
+                this.kickPeer(peerId, `Removed by anti-cheat (${code}).`);
+              }
+            }
             return;
           }
 
@@ -2262,8 +2386,14 @@ window.LO = window.LO || {};
         }
       });
 
-      conn.on('close', drop);
-      conn.on('error', drop);
+      conn.on('close', () => drop('conn-close'));
+      conn.on('error', err => {
+        const dcState = conn.dataChannel ? String(conn.dataChannel.readyState || '') : '';
+        console.warn('[net] Host conn error:', peerId, err && (err.type || err.message) || err, 'open:', !!conn.open, 'dc:', dcState);
+        if (!conn.open || dcState === 'closed' || dcState === 'closing') {
+          drop('conn-error');
+        }
+      });
     },
 
     join(rawCode, name, opts) {
@@ -2303,7 +2433,7 @@ window.LO = window.LO || {};
             this.leave();
             reject(new Error('Connection timeout'));
           }
-        }, 22000);
+        }, 30000);
 
         const fail = (errMsg, errObj) => {
           clearTimeout(timer);
@@ -2318,52 +2448,56 @@ window.LO = window.LO || {};
           }
         };
 
-        this._loadIceConfig().then(netCfg => {
-          if (this.mode !== 'client' || this._connectSeq !== seq || settled) return;
-          const peer = new Peer(undefined, this._buildPeerOptions(netCfg));
-          this.peer = peer;
+        let cachedNetCfg = null;
+        let sigRetries = 0;
+        let unavailRetries = 0;
+        let peerOpened = false;
 
-          peer.on('call', call => {
-            if (this.peer !== peer) return;
-            this._handleIncomingCall(call);
+        const connectToHost = peer => {
+          if (this.peer !== peer || settled || this._closing) return;
+          if (this.hostConn) {
+            clearConnQueues(this.hostConn);
+            try { this.hostConn.close(); } catch (e) {}
+            this.hostConn = null;
+          }
+          this._emitStatus(unavailRetries > 0 ? `Room ${code} is reconnecting — retrying...` : `Signaling connected — reaching room ${code}...`);
+          const conn = peer.connect(PREFIX + code, { reliable: true });
+          this.hostConn = conn;
+
+          this._attachIceRecovery(conn, {
+            isStale: () => this.hostConn !== conn || this._closing,
+            onChecking: () => {
+              if (!settled) this._emitStatus(`Negotiating internet route to ${code}...`);
+            },
+            onUnrecoverableFail: () => {
+              if (settled) return;
+              const natMsg = this.hasTurn
+                ? 'Firewall/router blocked peer connection even with TURN relay.'
+                : 'Direct P2P blocked by router/NAT. Configure a TURN server on /api/ice to connect across networks.';
+              fail(natMsg);
+            },
           });
 
-          peer.on('open', () => {
-            if (this.peer !== peer) return;
-            this._emitStatus(`Signaling connected — reaching room ${code}...`);
-            const conn = peer.connect(PREFIX + code, { reliable: true });
-            this.hostConn = conn;
+          conn.on('open', () => {
+            if (this.hostConn !== conn) return;
+            try {
+              conn.send({
+                type: 'hello',
+                name: this.localName,
+                password: (joinOpts && typeof joinOpts.password === 'string') ? joinOpts.password.slice(0, 32) : '',
+                sessionId: this.localSessionId || getLocalSessionId(),
+                adminJoin: !!joinOpts.adminJoin,
+                adminHidden: !!this.localHiddenAdmin,
+                adminJoinToken: joinOpts.adminJoinToken || '',
+              });
+            } catch (e) {}
+          });
 
-            this._attachIceRecovery(conn, {
-              isStale: () => this.hostConn !== conn || this._closing,
-              onChecking: () => {
-                if (!settled) this._emitStatus(`Negotiating internet route to ${code}...`);
-              },
-              onUnrecoverableFail: () => {
-                if (settled) return;
-                const natMsg = this.hasTurn
-                  ? 'Firewall/router blocked peer connection even with TURN relay.'
-                  : 'Direct P2P blocked by router/NAT. Configure a TURN server on /api/ice to connect across networks.';
-                fail(natMsg);
-              },
-            });
+          return conn;
+        };
 
-            conn.on('open', () => {
-              if (this.hostConn !== conn) return;
-              try {
-                conn.send({
-                  type: 'hello',
-                  name: this.localName,
-                  password: (joinOpts && typeof joinOpts.password === 'string') ? joinOpts.password.slice(0, 32) : '',
-                  sessionId: this.localSessionId || getLocalSessionId(),
-                  adminJoin: !!joinOpts.adminJoin,
-                  adminHidden: !!this.localHiddenAdmin,
-                  adminJoinToken: joinOpts.adminJoinToken || '',
-                });
-              } catch (e) {}
-            });
-
-            conn.on('data', msg => {
+        const wireConn = conn => {
+          conn.on('data', msg => {
               try {
                 if (this.hostConn !== conn || !msg || typeof msg !== 'object') return;
                 if (msg.type === 'reject') {
@@ -2646,32 +2780,107 @@ window.LO = window.LO || {};
 
             conn.on('close', () => {
               clearConnQueues(conn);
+              console.warn('[net] Client conn closed');
               if (this.hostConn === conn) fail('Disconnected from host.');
             });
-            conn.on('error', () => {
-              clearConnQueues(conn);
-              if (this.hostConn === conn) fail('Connection to host failed.');
+            conn.on('error', err => {
+              const dcState = conn.dataChannel ? String(conn.dataChannel.readyState || '') : '';
+              console.warn('[net] Client conn error:', err && (err.type || err.message) || err, 'open:', !!conn.open, 'dc:', dcState);
+              if (this.hostConn === conn && (!conn.open || dcState === 'closed' || dcState === 'closing')) {
+                clearConnQueues(conn);
+                fail('Connection to host failed.');
+              }
             });
+        };
+
+        const createClientPeer = () => {
+          if (this.mode !== 'client' || this._connectSeq !== seq || settled || this._closing) return;
+          peerOpened = false;
+          const peer = new Peer(genClientPeerId(), this._buildPeerOptions(cachedNetCfg));
+          this.peer = peer;
+
+          peer.on('call', call => {
+            if (this.peer !== peer) return;
+            this._handleIncomingCall(call);
+          });
+
+          peer.on('open', () => {
+            if (this.peer !== peer) return;
+            this._clearSignalTimers();
+            sigRetries = 0;
+            if (peerOpened) return;
+            peerOpened = true;
+            const conn = connectToHost(peer);
+            if (conn) wireConn(conn);
           });
 
           peer.on('error', err => {
             if (this.peer !== peer) return;
             const errType = (err && err.type) ? String(err.type) : '';
-            const signalingOnly = errType === 'network' || errType === 'server-error' || errType === 'socket-error' || errType === 'socket-closed' || errType === 'disconnected';
-            if (settled && signalingOnly && this.hostConn && this.hostConn.open) {
+            const transient = isTransientSignalingError(err);
+            const activePc = this.hostConn && this.hostConn.peerConnection;
+            const iceState = activePc ? String(activePc.iceConnectionState || '') : '';
+            const iceInFlight = iceState === 'checking' || iceState === 'connected' || iceState === 'completed';
+
+            if (settled && this.hostConn && this.hostConn.open) {
+              // The game DataChannel to the host is live; do not kick the player on
+              // signaling blips or secondary voice-call peer errors (peer-unavailable/webrtc).
+              console.warn('[net] Client peer error ignored while DataChannel open:', errType || err);
+              return;
+            }
+            if (transient && !settled && iceInFlight) {
+              return;
+            }
+            if (!settled && errType === 'peer-unavailable' && unavailRetries < 2) {
+              unavailRetries++;
+              if (this._signalRetryTimer) clearTimeout(this._signalRetryTimer);
+              this._emitStatus(`Room ${code} is reconnecting — retrying (${unavailRetries}/2)...`);
+              this._signalRetryTimer = setTimeout(() => {
+                this._signalRetryTimer = null;
+                if (this.peer === peer && !peer.destroyed && !peer.disconnected && !settled) {
+                  const nextConn = connectToHost(peer);
+                  if (nextConn) wireConn(nextConn);
+                } else if (!settled) {
+                  createClientPeer();
+                }
+              }, 1200);
+              return;
+            }
+            if (!settled && transient && sigRetries < SIGNAL_RETRY_DELAYS.length) {
+              const delay = SIGNAL_RETRY_DELAYS[sigRetries++];
+              this._emitStatus(`Signaling server dropped — retrying (${sigRetries}/${SIGNAL_RETRY_DELAYS.length})...`);
+              if (this.hostConn) {
+                clearConnQueues(this.hostConn);
+                try { this.hostConn.close(); } catch (e) {}
+                this.hostConn = null;
+              }
+              try { peer.destroy(); } catch (e) {}
+              this.peer = null;
+              if (this._signalRetryTimer) clearTimeout(this._signalRetryTimer);
+              this._signalRetryTimer = setTimeout(() => {
+                this._signalRetryTimer = null;
+                createClientPeer();
+              }, delay);
               return;
             }
             let msg = 'Network error.';
             if (errType === 'peer-unavailable') msg = `Room "${code}" not found.`;
+            else if (transient) msg = 'Could not reach the multiplayer signaling server. Check your internet/firewall and try again.';
             else if (err && err.message) msg = err.message;
             fail(msg, err);
           });
 
           peer.on('disconnected', () => {
-            if (this.peer === peer && !peer.destroyed) {
-              try { peer.reconnect(); } catch (e) {}
+            if (this.peer === peer && !peer.destroyed && !this._closing) {
+              this._schedulePeerReconnect(peer);
             }
           });
+        };
+
+        this._loadIceConfig().then(netCfg => {
+          if (this.mode !== 'client' || this._connectSeq !== seq || settled || this._closing) return;
+          cachedNetCfg = netCfg;
+          createClientPeer();
         });
       });
     },
@@ -2746,7 +2955,7 @@ window.LO = window.LO || {};
     broadcast(msg, excludePeerId) {
       if (this.mode !== 'host') return;
       if (msg && msg.type === 'start_run') this.markTransitionLoading(HOST_LOADING_GRACE_MS);
-      else if (msg && msg.type === 'begin_play') this.markTransitionLoading(20000);
+      else if (msg && msg.type === 'begin_play') this.markTransitionLoading(35000);
       const isPos = !!(msg && msg.t === 'p');
       const isSnap = !!(msg && msg.type === 'world_snap');
       this.conns.forEach((conn, id) => {
@@ -3116,6 +3325,7 @@ window.LO = window.LO || {};
 
     _teardownTransport() {
       this._connectSeq++;
+      this._clearSignalTimers();
       this._stopRoomHeartbeat();
       this._stopHostWatchdog();
       if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
@@ -3302,7 +3512,7 @@ window.LO = window.LO || {};
       if (typeof Peer !== 'undefined') {
         this._loadIceConfig(false).then(cfg => {
           try {
-            const p = new Peer(undefined, this._buildPeerOptions(cfg));
+            const p = new Peer(genClientPeerId(), this._buildPeerOptions(cfg));
             let done = false;
             const cleanup = () => {
               if (done) return;

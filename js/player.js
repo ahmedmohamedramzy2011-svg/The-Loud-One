@@ -592,6 +592,7 @@
     this.trapSlowTimer = 0;
     this.rootPinTimer = 0;
     this.stamina = this.maxStamina || 100;
+    if (LO.AntiCheat && LO.AntiCheat.allowHealthGain) LO.AntiCheat.allowHealthGain(32);
     if (typeof this.health === 'number') this.health = Math.min(100, this.health + 30);
     LO.audio.adrenalineInject && LO.audio.adrenalineInject();
     this.hint && this.hint('Adrenaline Shot injected — 12s surge, +30 HP & traps cleared!', 2800);
@@ -1146,6 +1147,7 @@
             this.hint && this.hint(`Battery collected (${this.batteries}/${caps.batteries}). Press 1 to equip, then Click or press 1 to load.`);
           } else if (this.battery < 98) {
             p.taken = true; p.mesh.visible = false;
+            if (LO.AntiCheat && LO.AntiCheat.allowBatteryGain) LO.AntiCheat.allowBatteryGain(47);
             this.battery = Math.min(100, this.battery + 45);
             LO.audio.pickup();
             this.onPickup && this.onPickup(pi, 'battery');
@@ -2205,6 +2207,7 @@
     }
     if (!infBat) this.batteries--;
     this.runItemsUsed = (this.runItemsUsed || 0) + 1;
+    if (LO.AntiCheat && LO.AntiCheat.allowBatteryGain) LO.AntiCheat.allowBatteryGain(47);
     this.battery = Math.min(100, this.battery + 45);
     this.handAnim = { item: 'battery', mode: 'using', t: 0, dur: 0.54, slammed: false };
     this.handRaise = Math.max(this.handRaise || 0, 0.55);
@@ -2228,6 +2231,7 @@
     }
     this.bandages--;
     this.runItemsUsed = (this.runItemsUsed || 0) + 1;
+    if (LO.AntiCheat && LO.AntiCheat.allowHealthGain) LO.AntiCheat.allowHealthGain(42);
     this.health = Math.min(100, (this.health || 0) + 40);
     this.dizzy = 0;
     this.trapSlowTimer = Math.min(this.trapSlowTimer || 0, 0.4);

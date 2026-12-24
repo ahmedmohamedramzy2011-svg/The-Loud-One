@@ -5141,6 +5141,7 @@
         world.pineTrunk.visible = false;
         world.pineTop.visible = false;
       } else {
+        if (world._pineCullUniforms) world._pineCullUniforms.uCullR2.value = 1e9;
         const n = world.pineCount || 0;
         const coords = world.pineCoords;
         const src = world.pineOrigMatrices;
@@ -5893,6 +5894,7 @@
     resetNetSyncCache();
     resetAfkActivity();
     afkKicking = false;
+    if (LO.AntiCheat && LO.AntiCheat.reset) LO.AntiCheat.reset();
     if (Net && Net.isCoop()) {
       // Everyone in the roster is leaving with us: treat them all as gone so a
       // stale DEAD/HP status can never linger, and drop their meshes.
@@ -6027,6 +6029,11 @@
     const spawnPos = world.spawn.clone();
     spawnPos.x += slotOff;
     player.reset(spawnPos, Math.PI);
+    if (LO.AntiCheat) {
+      LO.AntiCheat.reset && LO.AntiCheat.reset();
+      LO.AntiCheat.grantGrace && LO.AntiCheat.grantGrace(4000);
+      LO.AntiCheat.syncBaseline && LO.AntiCheat.syncBaseline(player);
+    }
     moths.reset();
     LO.ambush = { active: null, gapUntil: 0, now: 0 };
     sneaky.reset();
@@ -6122,7 +6129,10 @@
     if (skipBar) skipBar.style.display = '';
     cutCtx = makeCutCtx(() => {
       endCutscene();
-      if (Net && Net.isHost && Net.isHost()) Net.broadcast({ type: 'begin_play' });
+      if (Net && Net.isHost && Net.isHost()) {
+        if (Net.markTransitionLoading) Net.markTransitionLoading(35000);
+        Net.broadcast({ type: 'begin_play' });
+      }
       beginPlay();
     });
     cutscene = LO.Cutscenes.opening(cutCtx);
@@ -6429,6 +6439,10 @@
     const spawnPos = world.spawn.clone();
     spawnPos.x += slotOff;
     player.reset(spawnPos, Math.PI);
+    if (LO.AntiCheat) {
+      LO.AntiCheat.grantGrace && LO.AntiCheat.grantGrace(3500);
+      LO.AntiCheat.syncBaseline && LO.AntiCheat.syncBaseline(player);
+    }
     const ver = V();
     applyAdminLighting();
     const hpRow = $('health-fill') && $('health-fill').closest('.bar-row');
@@ -6452,7 +6466,7 @@
     updateVoiceUI();
     updateCoopTeamHUD();
     if (Net && Net.isHost && Net.isHost()) {
-      if (Net.markTransitionLoading) Net.markTransitionLoading(20000);
+      if (Net.markTransitionLoading) Net.markTransitionLoading(35000);
       if (Net.pushRoomHeartbeat) Net.pushRoomHeartbeat();
     } else if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) {
       Net.sendKeepalivePing();
@@ -9450,6 +9464,9 @@
         LO.ambush.minGap = (mission && mission.phase === 'uploading') ? 36
           : ((evidenceCount >= 4 || gensCount() >= 2) ? 28 : 20);
         player.update(simDt, gameTime);
+        if (LO.AntiCheat && LO.AntiCheat.tick) {
+          LO.AntiCheat.tick({ state, player, world, dt: simDt, gameTime, net: Net });
+        }
 
         const isCoop = !!(Net && Net.isCoop());
         const isClient = !!(Net && Net.isClient());
@@ -10411,6 +10428,10 @@
         player.vel.set(0, 0, 0);
         player.onGround = true;
         player.fallPeakY = finalY;
+        if (LO.AntiCheat) {
+          LO.AntiCheat.grantGrace && LO.AntiCheat.grantGrace(2000);
+          LO.AntiCheat.syncBaseline && LO.AntiCheat.syncBaseline(player);
+        }
         if (player.applyCamera) player.applyCamera(0.016, gameTime);
         if (Net && Net.isCoop && Net.isCoop()) syncLocalPlayerNetState();
       }
@@ -10446,6 +10467,11 @@
         player.adminInvertTimer = 0;
         player.adminNoiseTimer = 0;
         player.adminGod = false;
+        if (LO.AntiCheat) {
+          LO.AntiCheat.setHostAuthorized && LO.AntiCheat.setHostAuthorized('god', false);
+          LO.AntiCheat.setHostAuthorized && LO.AntiCheat.setHostAuthorized('speed', 1, 0);
+          LO.AntiCheat.grantGrace && LO.AntiCheat.grantGrace(2500);
+        }
         state = 'play';
         player.enabled = !(LO.admin && LO.admin.open);
         const dest = (Number.isFinite(Number(x)) && Number.isFinite(Number(z)))
@@ -10629,8 +10655,10 @@
         } else if (kind === 'set_speed') {
           if (player) {
             const m = Math.max(0.05, Math.min(8, Number(msg.mult) || 1));
+            const speedDur = Math.max(0, Number(msg.duration) || 0);
+            if (LO.AntiCheat && LO.AntiCheat.setHostAuthorized) LO.AntiCheat.setHostAuthorized('speed', m, speedDur);
             player.adminSpeedMult = m;
-            player.adminSpeedTimer = Math.max(0, Number(msg.duration) || 0);
+            player.adminSpeedTimer = speedDur;
             if (Math.abs(m - 1) < 0.05) {
               showHint('Movement speed restored to 1.0x.', 2200);
             } else {
@@ -10697,7 +10725,9 @@
           }
         } else if (kind === 'god_grant') {
           if (player) {
-            player.adminGod = !!msg.enabled;
+            const godOn = !!msg.enabled;
+            if (LO.AntiCheat && LO.AntiCheat.setHostAuthorized) LO.AntiCheat.setHostAuthorized('god', godOn);
+            player.adminGod = godOn;
             showHint(player.adminGod ? 'Invincibility GRANTED by Admin!' : 'Invincibility REVOKED by Admin.', 2800);
           }
         } else if (kind === 'mute') {
@@ -12168,11 +12198,16 @@
           }
         } else if (msg.type === 'begin_play') {
           _coopLoadBarrierActive = false;
+          const wasWaitingLaunch = _waitingCoopLaunch;
           _waitingCoopLaunch = false;
           _pendingCoopLaunch = false;
           if (_clientLoadedRetryTimer) { clearInterval(_clientLoadedRetryTimer); _clientLoadedRetryTimer = null; }
           if (state === 'loading') {
-            _pendingBeginPlay = true;
+            if (wasWaitingLaunch) {
+              proceedAfterLoading(true);
+            } else {
+              _pendingBeginPlay = true;
+            }
           } else {
             if (typeof endCutscene === 'function') endCutscene();
             if (typeof beginPlay === 'function') beginPlay();
@@ -12428,8 +12463,10 @@
             player.downed = false;
             player.alive = true;
             player.bleedout = 0;
+            if (LO.AntiCheat && LO.AntiCheat.allowHealthGain) LO.AntiCheat.allowHealthGain(40);
             player.health = 35;
             player.reviveGrace = 2.8;
+            if (LO.AntiCheat && LO.AntiCheat.syncBaseline) LO.AntiCheat.syncBaseline(player);
             const db = $('downed-banner'); if (db) db.hidden = true;
             A.reviveSuccess && A.reviveSuccess();
             showHint(`Revived by ${reviverName}!`, 3000);
@@ -12450,8 +12487,10 @@
             player.downed = false;
             player.alive = true;
             player.bleedout = 0;
+            if (LO.AntiCheat && LO.AntiCheat.allowHealthGain) LO.AntiCheat.allowHealthGain(hpVal + 2);
             player.health = hpVal;
             player.reviveGrace = 2.8;
+            if (LO.AntiCheat && LO.AntiCheat.syncBaseline) LO.AntiCheat.syncBaseline(player);
             const db = $('downed-banner'); if (db) db.hidden = true;
             A.reviveSuccess && A.reviveSuccess();
             showHint(msg.reviverName ? `Revived by ${msg.reviverName}!` : 'Revived!', 3000);
@@ -12583,6 +12622,62 @@ function boot() {
     }
     syncVersionUI();
     wireMenus();
+    if (LO.AntiCheat && LO.AntiCheat.init) {
+      LO.AntiCheat.init({
+        onWarn(msg) {
+          if (state === 'play' || state === 'spectate') showHint(msg, 4200);
+        },
+        onFlag(info) {
+          if (Net && Net.isClient && Net.isClient() && Net.sendToHost) {
+            Net.sendToHost({ type: 'ac_flag', step: info.step, code: info.code, detail: info.detail });
+          } else if (Net && Net.isHost && Net.isHost() && Net.addAdminLog) {
+            Net.addAdminLog({
+              category: 'ANTI-CHEAT',
+              action: `STEP ${info.step}`,
+              actor: 'Anti-Cheat',
+              target: Net.localName || 'Host',
+              detail: `${info.code}${info.detail ? ' — ' + info.detail : ''}`,
+              scope: 'ROOM',
+            });
+          }
+        },
+        onKick(reason) {
+          if (Net && Net.isCoop && Net.isCoop()) {
+            if (Net.isHost && Net.isHost() && Net.closeRoom) Net.closeRoom('Host ended session (anti-cheat).', reason);
+            else {
+              Net.leave && Net.leave();
+              handleCoopForceExit(reason);
+            }
+          } else {
+            goTitle();
+            showHint(reason, 6500);
+          }
+        },
+        onHostRemoteFlag(ev) {
+          if (!Net || !Net.isHost || !Net.isHost()) return;
+          const rp = Net.getPlayer && Net.getPlayer(ev.peerId);
+          const who = (rp && rp.name) || ev.peerId;
+          Net.addAdminLog && Net.addAdminLog({
+            category: 'ANTI-CHEAT',
+            action: ev.step >= 4 ? 'AUTO-KICK' : `STEP ${ev.step}`,
+            actor: 'Anti-Cheat',
+            target: who,
+            detail: `${ev.code} — ${ev.detail}`,
+            scope: 'ROOM',
+          });
+          if (ev.step >= 3 && (state === 'play' || state === 'spectate')) {
+            showHint(`Anti-cheat flagged ${who} (${ev.code}).`, 3200);
+          }
+        },
+      });
+    }
+    if (Net) {
+      Net.onAntiCheatFlag = (peerId, who, step, code) => {
+        if (step >= 3 && (state === 'play' || state === 'spectate')) {
+          showHint(`Anti-cheat Step ${step}: ${who} (${code}).`, 3400);
+        }
+      };
+    }
     ui.fadeIn(0.1);
     clock.start();
     loop();
@@ -13176,8 +13271,10 @@ function boot() {
       const inCoopGame = !!(LO.Net && LO.Net.isCoop && LO.Net.isCoop() && LO.Net.inGame);
       return inRunState || inCoopGame;
     };
-    // expose for debugging
-    LO.debug = { setTitleT(t) { titleT = t; }, get deathRoom() { return deathRoom; }, setGameTime(t) { gameTime = t; }, get cutscene() { return cutscene; }, get state() { return state; }, get world() { return world; }, get siren() { return siren; }, get player() { return player; }, get moths() { return moths; }, get sneaky() { return sneaky; }, get fastone() { return fastone; }, get hazards() { return hazards; }, get entitiesV285() { return entitiesV285; }, startGame, startEnding, beginPlay };
+    // expose for debugging only in testing builds
+    if (LO.isTesting) {
+      LO.debug = { setTitleT(t) { titleT = t; }, get deathRoom() { return deathRoom; }, setGameTime(t) { gameTime = t; }, get cutscene() { return cutscene; }, get state() { return state; }, get world() { return world; }, get siren() { return siren; }, get player() { return player; }, get moths() { return moths; }, get sneaky() { return sneaky; }, get fastone() { return fastone; }, get hazards() { return hazards; }, get entitiesV285() { return entitiesV285; }, startGame, startEnding, beginPlay };
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
