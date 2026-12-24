@@ -54,6 +54,7 @@
     const pick = arr => arr[(rand() * arr.length) | 0];
     const shadows = S.shadows !== 'off';
     const simple = S.lighting === 'simple';
+    const isPotato = S.quality === 'potato';
 
     const W = {
       root: new THREE.Group(),
@@ -911,7 +912,7 @@
     }
 
     // ---------- quality-scaled streetlamp pool (saves ~14-18 active PointLights in shaders) ----------
-    const lampPoolCount = S.quality === 'low' ? 2 : (S.quality === 'medium' || simple) ? 3 : 4;
+    const lampPoolCount = isPotato ? 1 : S.quality === 'low' ? 2 : (S.quality === 'medium' || simple) ? 3 : 4;
     for (let si = 0; si < lampPoolCount; si++) {
       const sLight = new THREE.PointLight(0xffc98a, 0, 26, 1.6);
       sLight.userData.keepDynamic = true;
@@ -940,7 +941,8 @@
     const _bulbFluoroGeo = new THREE.SphereGeometry(0.115, 8, 6);
     const _intTungstenGlowTex = glowTex('rgba(255,196,122,0.58)');
     const _intFluoroGlowTex = glowTex('rgba(206,238,205,0.52)');
-    for (let pi = 0; pi < 2; pi++) {
+    const interiorPoolCount = isPotato ? 1 : 2;
+    for (let pi = 0; pi < interiorPoolCount; pi++) {
       const pLight = new THREE.PointLight(0xffb86c, 0, 13.5, 1.65);
       pLight.userData.keepDynamic = true;
       W.root.add(pLight);
@@ -6208,7 +6210,7 @@
       return false;
     };
     {
-      const n = S.quality === 'low' ? 540 : S.viewDistance === 'near' ? 820 : 1320;
+      const n = isPotato ? 300 : S.quality === 'low' ? 540 : S.viewDistance === 'near' ? 820 : 1320;
       const pineCullUniforms = {
         uCullPos: { value: new THREE.Vector2(0, 0) },
         uCullR2: { value: 1e9 },
@@ -6268,7 +6270,7 @@
         treelinePerches.push({ x: hx, y: 9.65 * hs * 1.05, z: hz });
       }
       // Populate navigable pines inside the playable Woodland Perimeter Ring first so cover is evenly distributed
-      const ringTarget = forestRing ? Math.min(n - i, S.quality === 'low' ? 175 : S.viewDistance === 'near' ? 230 : 310) : 0;
+      const ringTarget = forestRing ? Math.min(n - i, isPotato ? 105 : S.quality === 'low' ? 175 : S.viewDistance === 'near' ? 230 : 310) : 0;
       let ringPlaced = 0, ringAttempts = 0;
       while (ringPlaced < ringTarget && ringAttempts < 4800 && i < n) {
         ringAttempts++;
@@ -6383,8 +6385,8 @@
         return { g, head, tail, lw, rw };
       };
 
-      const totalFly = S.quality === 'low' ? 6 : 11;
-      const flockSize = S.quality === 'low' ? 2 : 3;
+      const totalFly = isPotato ? 2 : S.quality === 'low' ? 6 : 11;
+      const flockSize = isPotato ? 1 : S.quality === 'low' ? 2 : 3;
       const clusterAnchors = [];
       if (W.fences && W.fences.length) {
         const intact = W.fences.filter(f => !f.permanentGate);
@@ -6998,7 +7000,7 @@
 
     // ---------- wind-blown dust and leaves around the camera (GPU ShaderMaterial) ----------
     {
-      const N = S.quality === 'low' ? 140 : S.textures === 'low' ? 220 : 380, BOX = 36, H = 10;
+      const N = isPotato ? 1 : S.quality === 'low' ? 140 : S.textures === 'low' ? 220 : 380, BOX = 36, H = 10;
       const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), phase = new Float32Array(N);
       for (let i = 0; i < N; i++) {
         pos[i * 3] = rand() * BOX; pos[i * 3 + 1] = rand() * H; pos[i * 3 + 2] = rand() * BOX;
@@ -7073,6 +7075,7 @@
       });
       const pts = new THREE.Points(g, dMat);
       pts.frustumCulled = false;
+      if (isPotato) pts.visible = false;
       scene.add(pts);
       W.dust = {
         pts, mat: dMat, N, BOX, H,
@@ -7085,6 +7088,10 @@
     W.updateWind = function (dt, strength, cam, time) {
       const D = W.dust;
       if (!D || !D.mat || !cam) return;
+      if (isPotato) {
+        if (D.pts && D.pts.visible) D.pts.visible = false;
+        return;
+      }
       const u = D.mat.uniforms;
       const active = strength > 0.05;
       const stepDt = Math.max(0, Math.min(0.1, dt || 0));
@@ -7118,7 +7125,7 @@
     // ---------- periodic rain & lightning storm visuals around the camera (GPU ShaderMaterial) ----------
     const RAIN_MAX_ROOFS = 16;
     {
-      const RN = S.quality === 'low' ? 320 : (S.quality === 'high' || S.quality === 'ultra' ? 760 : 520);
+      const RN = isPotato ? 110 : S.quality === 'low' ? 320 : (S.quality === 'high' || S.quality === 'ultra' ? 760 : 520);
       const RBOX = 34, RH = 22;
       const pos = new Float32Array(RN * 6);
       const seed = new Float32Array(RN * 6);
@@ -7487,7 +7494,7 @@
         }
       }
 
-      const birdCullR = !pPos ? 9999 : (S.quality === 'low' || S.viewDistance === 'near' ? 72 : S.viewDistance === 'far' ? 140 : 98);
+      const birdCullR = !pPos ? 9999 : (isPotato ? 45 : (S.quality === 'low' || S.viewDistance === 'near' ? 72 : S.viewDistance === 'far' ? 140 : 98));
       const birdCullR2 = birdCullR * birdCullR;
       const lowCull = !!pPos;
       for (let i = 0; i < W.birds.length; i++) {
@@ -7670,7 +7677,7 @@
           W._lastNoFogFence = noFog;
           W._lastFenceCullX = px;
           W._lastFenceCullZ = pz;
-          const fenceCullR = (!pPos || noFog) ? 9999 : (S.viewDistance === 'near' ? 88 : S.viewDistance === 'far' ? 175 : 118);
+          const fenceCullR = (!pPos || noFog) ? 9999 : (isPotato ? 62 : (S.viewDistance === 'near' ? 88 : S.viewDistance === 'far' ? 175 : 118));
           const fenceCullR2 = fenceCullR * fenceCullR;
           for (let i = 0; i < W.fences.length; i++) {
             const f = W.fences[i];
@@ -8246,7 +8253,7 @@
           W._lastNoFogPk = noFog;
           W._lastPkCullX = px;
           W._lastPkCullZ = pz;
-          const pkCullR = (!pPos || noFog) ? 9999 : (S.viewDistance === 'near' ? 68 : S.viewDistance === 'far' ? 140 : 92);
+          const pkCullR = (!pPos || noFog) ? 9999 : (isPotato ? 52 : (S.viewDistance === 'near' ? 68 : S.viewDistance === 'far' ? 140 : 92));
           const pkCullR2 = pkCullR * pkCullR;
           for (let i = 0; i < W.pickups.length; i++) {
             const p = W.pickups[i];
@@ -8834,7 +8841,7 @@
     W.updatePineCulling = function (pos, forceAll) {
       if (!W.pineTrunk || !W.pineTop || !W.pineCoords || !W.pineOrigMatrices) return;
       const n = W.pineCount || 0;
-      const wantR = (!pos || forceAll) ? 9999 : (S.viewDistance === 'near' ? 86 : S.viewDistance === 'far' ? 168 : 118);
+      const wantR = (!pos || forceAll) ? 9999 : (isPotato ? 64 : (S.viewDistance === 'near' ? 86 : S.viewDistance === 'far' ? 168 : 118));
       const px = pos ? pos.x : 0, pz = pos ? pos.z : 0;
       if (W._pineCullUniforms) {
         if (W.pineTrunk.count !== n || W.pineTop.count !== n) {

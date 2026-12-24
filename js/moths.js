@@ -155,7 +155,7 @@
 
   Moths.prototype.kit = function () {
     if (this._kit) return this._kit;
-    const lowQ = !!(LO.settings && LO.settings.quality === 'low');
+    const lowQ = !!(LO.settings && (LO.settings.quality === 'low' || LO.settings.quality === 'potato'));
     const fur = new THREE.MeshLambertMaterial({ map: furTexture(), color: 0xe6dccb });
     const skin = new THREE.MeshLambertMaterial({ color: 0xb8ae9c });
     const eye = new THREE.MeshStandardMaterial({ color: 0x120808, roughness: 0.12, metalness: 0.2 });

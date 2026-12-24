@@ -7,6 +7,7 @@ window.LO = window.LO || {};
   const KEY = 'theLoudOne.settings.v1';
 
   const PRESETS = {
+    potato: { renderScale: 0.4,  shadows: 'off',  antialias: false, textures: 'low',  viewDistance: 'near',   lighting: 'simple' },
     low:    { renderScale: 0.6,  shadows: 'off',  antialias: false, textures: 'low',  viewDistance: 'near',   lighting: 'simple' },
     medium: { renderScale: 0.85, shadows: 'off',  antialias: false, textures: 'high', viewDistance: 'medium', lighting: 'full' },
     high:   { renderScale: 1.0,  shadows: 'low',  antialias: true,  textures: 'high', viewDistance: 'far',    lighting: 'full' },
@@ -14,6 +15,7 @@ window.LO = window.LO || {};
   };
 
   const PERF_PROFILES = {
+    potato: { tier: 'potato', debrisSpawn: 0,  debrisCap: 0,  debrisTrimTo: 0,  debrisLife: 0,   fenceDebrisCount: 0,  shakeScale: 0.08, shockwaveScale: 0.08, dizzyScale: 0.0,  tvfxShockScale: 0.08, tvfxMaxRings: 0, tvfxTearCount: 0 },
     low:    { tier: 'low',    debrisSpawn: 0,  debrisCap: 0,  debrisTrimTo: 0,  debrisLife: 0,   fenceDebrisCount: 0,  shakeScale: 0.12, shockwaveScale: 0.12, dizzyScale: 0.0,  tvfxShockScale: 0.15, tvfxMaxRings: 0, tvfxTearCount: 0 },
     medium: { tier: 'medium', debrisSpawn: 2,  debrisCap: 10, debrisTrimTo: 6,  debrisLife: 2.0, fenceDebrisCount: 6,  shakeScale: 0.34, shockwaveScale: 0.28, dizzyScale: 0.25, tvfxShockScale: 0.35, tvfxMaxRings: 1, tvfxTearCount: 1 },
     high:   { tier: 'high',   debrisSpawn: 5,  debrisCap: 24, debrisTrimTo: 18, debrisLife: 3.2, fenceDebrisCount: 10, shakeScale: 0.62, shockwaveScale: 0.58, dizzyScale: 0.60, tvfxShockScale: 0.65, tvfxMaxRings: 2, tvfxTearCount: 2 },
@@ -1056,11 +1058,11 @@ window.LO = window.LO || {};
   // type: 'choice' (values/labels) or 'range' (min/max/step/format)
   const GRAPHICS_OPTIONS = [
     { section: 'PRESET' },
-    { key: 'quality', label: 'Graphics Quality', desc: 'Sets visuals, flying debris & screen shake intensity', type: 'choice',
-      values: ['low', 'medium', 'high', 'ultra', 'custom'], labels: ['Low', 'Medium', 'High', 'Ultra', 'Custom'] },
+    { key: 'quality', label: 'Graphics Quality', desc: 'Use Potato (60 FPS) for older CPUs/integrated graphics', type: 'choice',
+      values: ['potato', 'low', 'medium', 'high', 'ultra', 'custom'], labels: ['Potato (60 FPS)', 'Low', 'Medium', 'High', 'Ultra', 'Custom'] },
     { section: 'DISPLAY' },
     { key: 'renderScale', label: 'Resolution Scale', type: 'choice', custom: true,
-      values: [0.5, 0.6, 0.75, 0.85, 1.0, 1.25, 1.5], labels: ['50%', '60%', '75%', '85%', '100%', '125%', '150%'] },
+      values: [0.35, 0.4, 0.45, 0.5, 0.6, 0.75, 0.85, 1.0, 1.25, 1.5], labels: ['35%', '40%', '45%', '50%', '60%', '75%', '85%', '100%', '125%', '150%'] },
     { key: 'antialias', label: 'Anti-Aliasing', type: 'choice', custom: true, values: [false, true], labels: ['Off', 'On'] },
     { key: 'fov', label: 'Field of View', type: 'range', min: 55, max: 105, step: 1, fmt: v => v + '°' },
     { key: 'brightness', label: 'Brightness', desc: 'Raise this if you cannot see anything', type: 'range', min: 0.5, max: 2.0, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
@@ -1121,8 +1123,13 @@ window.LO = window.LO || {};
 
   function set(key, value) {
     S[key] = value;
-    if (key === 'quality' && PRESETS[value]) Object.assign(S, PRESETS[value]);
-    else {
+    if (key === 'quality' && PRESETS[value]) {
+      Object.assign(S, PRESETS[value]);
+      if (value === 'potato') {
+        S.filmGrain = false;
+        S.vignette = false;
+      }
+    } else {
       const def = GRAPHICS_OPTIONS.find(o => o.key === key);
       if (def && def.custom) {
         // if values no longer match a preset, mark custom
@@ -1175,6 +1182,7 @@ window.LO = window.LO || {};
 
   function getQualityTier() {
     if (PERF_PROFILES[S.quality]) return S.quality;
+    if ((Number(S.renderScale) || 1) <= 0.45) return 'potato';
     if (S.lighting === 'simple' || (Number(S.renderScale) || 1) <= 0.65) return 'low';
     if (S.shadows === 'high' && (Number(S.renderScale) || 1) >= 1.1) return 'ultra';
     if (S.shadows !== 'off' || (Number(S.renderScale) || 1) >= 0.95) return 'high';

@@ -2503,8 +2503,8 @@
     lighting: 'full',
   };
   function worldBuildTier() {
-    if (S.quality === 'low' || S.textures === 'low' || S.lighting === 'simple' || S.viewDistance === 'near') {
-      return `low|${S.textures}|${S.lighting}|${S.viewDistance}`;
+    if (S.quality === 'potato' || S.quality === 'low' || S.textures === 'low' || S.lighting === 'simple' || S.viewDistance === 'near') {
+      return `${S.quality === 'potato' ? 'potato' : 'low'}|${S.textures}|${S.lighting}|${S.viewDistance}`;
     }
     return 'full';
   }
@@ -2542,7 +2542,7 @@
       renderer = new THREE.WebGLRenderer({
         antialias: !!S.antialias,
         powerPreference: 'high-performance',
-        precision: S.quality === 'low' ? 'mediump' : 'highp',
+        precision: (S.quality === 'potato' || S.quality === 'low') ? 'mediump' : 'highp',
       });
       try {
         const gl = renderer.getContext();
@@ -2580,7 +2580,9 @@
       ? 0.0001
       : (LO.admin && LO.admin.fullbright)
         ? 0.0035
-        : ({ near: 0.034, medium: 0.022, far: 0.014 }[S.viewDistance] || 0.022);
+        : (S.quality === 'potato' && state !== 'title' && state !== 'gate' && state !== 'ending')
+          ? 0.044
+          : ({ near: 0.034, medium: 0.022, far: 0.014 }[S.viewDistance] || 0.022);
     if (LO.activeRunMods && !(LO.admin && (LO.admin.noFog || LO.admin.fullbright))) {
       let dens = base;
       if (LO.activeRunMods.foggy) dens = Math.max(dens, 0.052);
@@ -2616,12 +2618,14 @@
       const rawDpr = window.devicePixelRatio || 1;
       const touchCap = LO.isTouch ? (isTitleUltra ? 1.25 : 1.0) : (isTitleUltra ? 1.5 : (S.quality === 'ultra' ? 1.25 : 1.0));
       const maxDpr = touchCap;
-      const capPr = (S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, maxDpr);
+      const capPr = (S.quality === 'potato' || S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, maxDpr);
       const pr = _isSoftwareGl ? 1.0 : Math.min(maxDpr, capPr * S.renderScale);
       renderer.setPixelRatio(pr);
       renderer.setSize(window.innerWidth, window.innerHeight, false);
+      const isPotato = !isTitleUltra && S.quality === 'potato';
       document.body.classList.toggle('pixelated', !isTitleUltra && S.renderScale < 0.75);
-      document.body.classList.toggle('low-perf', !isTitleUltra && (S.quality === 'low' || S.lighting === 'simple'));
+      document.body.classList.toggle('low-perf', !isTitleUltra && (S.quality === 'potato' || S.quality === 'low' || S.lighting === 'simple'));
+      document.body.classList.toggle('potato-perf', isPotato);
       document.body.classList.toggle('mobile-opt', !!LO.isTouch);
       document.body.classList.toggle('hud-high-contrast', !!S.highContrastHud);
       document.body.classList.toggle('sub-large', S.subtitleSize === 'large');
@@ -2630,12 +2634,17 @@
       renderer.toneMappingExposure = _nvgHemiSaved
         ? Math.max(1.15 * S.brightness * 1.45, 1.6)
         : 1.15 * S.brightness;
-      if (camera) { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); }
+      if (camera) {
+        const wantFar = (isPotato && state !== 'ending') ? 95 : 1100;
+        if (camera.far !== wantFar) camera.far = wantFar;
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+      }
       if (scene && scene.fog && state !== 'ending') {
         scene.fog.density = getBaseFogDensity();
       }
-      $('grain').style.display = S.filmGrain ? 'block' : 'none';
-      $('vignette').style.display = S.vignette ? 'block' : 'none';
+      $('grain').style.display = (S.filmGrain && !isPotato) ? 'block' : 'none';
+      $('vignette').style.display = (S.vignette && !isPotato) ? 'block' : 'none';
       $('fps').style.display = S.showFps ? 'block' : 'none';
     });
   }
@@ -4576,6 +4585,7 @@
     const before = { antialias: S.antialias, textures: S.textures, lighting: S.lighting, quality: S.quality, viewDistance: S.viewDistance };
     LO.Settings.set(key, value);
     const needRebuild = before.textures !== S.textures || before.lighting !== S.lighting ||
+      (before.quality === 'potato') !== (S.quality === 'potato') ||
       (before.quality === 'low') !== (S.quality === 'low') ||
       (before.viewDistance === 'near') !== (S.viewDistance === 'near');
     if (state !== 'title') {
@@ -8116,7 +8126,7 @@
       // Wall / prop specular bounce check (throttled ~20 Hz)
       _flState.bounceT -= dt;
       if (_flState.bounceT <= 0 && world) {
-        _flState.bounceT = 0.05;
+        _flState.bounceT = (S.quality === 'potato') ? 0.12 : 0.05;
         player.flash.getWorldPosition(_flPos);
         player.flashTarget.getWorldPosition(_flDir);
         _flDir.sub(_flPos).normalize();

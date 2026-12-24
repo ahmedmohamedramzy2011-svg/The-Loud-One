@@ -23,6 +23,14 @@ html, body {
 }
 #game-root canvas { image-rendering: auto; }
 body.pixelated #game-root canvas { image-rendering: pixelated; }
+body.low-perf #bmt-note-overlay { backdrop-filter: none !important; }
+body.potato-perf #grain,
+body.potato-perf #vignette { display: none !important; animation: none !important; }
+body.potato-perf #nvg-overlay .nvg-tint { mix-blend-mode: normal !important; }
+body.potato-perf #exposure,
+body.potato-perf #exposure-face svg { filter: none !important; }
+body.potato-perf #sh-status,
+body.potato-perf #hud { text-shadow: none !important; }
 
 /* ---------- overlays ---------- */
 #vignette {
