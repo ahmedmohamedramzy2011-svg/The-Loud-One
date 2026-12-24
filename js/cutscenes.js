@@ -2660,7 +2660,8 @@
         for (let i = 0; i < savedCull.length; i++) savedCull[i].o.frustumCulled = savedCull[i].fc;
       };
       if (stage === 'blast') {
-        if (W.updatePineCulling) W.updatePineCulling(null, true);
+        const lowTier = !!(LO.settings && (LO.settings.quality === 'potato' || LO.settings.quality === 'low'));
+        if (W.updatePineCulling && !lowTier) W.updatePineCulling(null, true);
         domeMesh.visible = true; domeMesh.scale.set(18, 13, 18); domeMat.opacity = 0.08;
         ringMesh.visible = true; ringMesh.scale.set(18, 18, 1); ringMat.opacity = 0.08;
         vertRingMesh.visible = true; vertRingMesh.scale.set(18, 18, 1); vertRingMat.opacity = 0.08;
@@ -2723,7 +2724,6 @@
         if (rf) { rf.color.setHex(0xe8f9ff); rf.intensity = 10.5; rf.distance = 52; rf.angle = 0.72; rf.position.copy(cam.position); rf.target.position.set(0, 2, -4); rf.target.updateMatrixWorld(); }
         renderer.compile(sc, cam);
         renderer.render(sc, cam);
-        if (gl && gl.finish) gl.finish();
         restoreCull();
         // Hide sample debris/sparks back below floor until actual blast
         _tmpPos.set(0, -999, 0); _tmpScale.setScalar(0.001); _tmpMat.compose(_tmpPos, _tmpQuat, _tmpScale);
@@ -2742,7 +2742,6 @@
         cam.lookAt(0, 2.4, 24);
         cam.updateMatrixWorld();
         renderer.render(sc, cam);
-        if (gl && gl.finish) gl.finish();
         restoreCull();
         // Restore clean start state (abandoned town stays visible during Acts 1-5 twilight)
         setAbandonedTownVis(true);

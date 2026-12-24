@@ -2765,7 +2765,8 @@
         ? Math.max(1.15 * S.brightness * 1.45, 1.6)
         : 1.15 * S.brightness;
       if (camera) {
-        const wantFar = (isPotato && state !== 'ending') ? 95 : 1100;
+        const isLow = !isTitleUltra && S.quality === 'low';
+        const wantFar = (isPotato && state !== 'ending') ? 95 : (isLow && state !== 'ending') ? 185 : 1100;
         if (camera.far !== wantFar) camera.far = wantFar;
         camera.aspect = window.innerWidth / window.innerHeight;
         camera.updateProjectionMatrix();
@@ -4732,13 +4733,28 @@
 
   const REBUILD_KEYS = ['textures', 'lighting', 'quality', 'viewDistance'];
   function changeSetting(key, value) {
+    const beforeUltra = useTitleUltra();
     const before = { antialias: S.antialias, textures: S.textures, lighting: S.lighting, quality: S.quality, viewDistance: S.viewDistance };
     LO.Settings.set(key, value);
+    const afterUltra = useTitleUltra();
     const needRebuild = before.textures !== S.textures || before.lighting !== S.lighting ||
       (before.quality === 'potato') !== (S.quality === 'potato') ||
       (before.quality === 'low') !== (S.quality === 'low') ||
       (before.viewDistance === 'near') !== (S.viewDistance === 'near');
-    if (state !== 'title') {
+    if (state === 'title') {
+      if (beforeUltra !== afterUltra || (!afterUltra && REBUILD_KEYS.includes(key) && needRebuild)) {
+        const titleUltra = afterUltra;
+        withEffectiveSettings(titleUltra, () => {
+          if (!renderer || _glContextLost || (!titleUltra && before.antialias !== S.antialias) || (beforeUltra !== afterUltra)) {
+            createRenderer(titleUltra);
+          }
+        });
+        ensurePendingRunSeeds(false);
+        buildWorld(pendingRunSeed, pendingEvSeed, titleUltra);
+        setupTitleScene();
+        _lastTitleShotId = null;
+      }
+    } else {
       if (before.antialias !== S.antialias) createRenderer();
       if (needRebuild && REBUILD_KEYS.includes(key)) worldDirty = true;
     }
@@ -4792,7 +4808,7 @@
         if (Net && Net.isHost && Net.isHost() && Net.setHostVersion) Net.setHostVersion(v.id);
         if (state === 'title') {
           ensurePendingRunSeeds(true);
-          buildWorld(pendingRunSeed, pendingEvSeed, true);
+          buildWorld(pendingRunSeed, pendingEvSeed, useTitleUltra());
           setupTitleScene();
         } else {
           worldDirty = true;
@@ -5061,16 +5077,16 @@
   const _titleLook = new THREE.Vector3();
   const _titleFwd = new THREE.Vector3();
   const TITLE_SHOT_CULL_CFG = {
-    siren_street:   { far: 120, trees: true,  hills: false, birds: true,  hazards: true,  snare: -1, flock: -1 },
-    highway_sign:   { far: 92,  trees: true,  hills: false, birds: true,  hazards: false, snare: -1, flock: -1 },
-    siren_horns:    { far: 72,  trees: false, hills: false, birds: false, hazards: false, snare: -1, flock: -1 },
-    moth_alley:     { far: 48,  trees: false, hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
-    cell_tower:     { far: 98,  trees: true,  hills: false, birds: true,  hazards: true,  snare: -1, flock: -1 },
-    siren_stalk:    { far: 120, trees: true,  hills: false, birds: true,  hazards: true,  snare: -1, flock: -1 },
-    fastone_blur:   { far: 96,  trees: true,  hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
-    moth_doorway:   { far: 40,  trees: false, hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
-    carrion_snares: { far: 68,  trees: true,  hills: false, birds: false, hazards: false, snare: 0,  flock: 0  },
-    road_closed:    { far: 90,  trees: true,  hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
+    siren_street:   { far: 92, trees: true,  hills: false, birds: true,  hazards: true,  snare: -1, flock: -1 },
+    highway_sign:   { far: 76, trees: true,  hills: false, birds: true,  hazards: false, snare: -1, flock: -1 },
+    siren_horns:    { far: 58, trees: false, hills: false, birds: false, hazards: false, snare: -1, flock: -1 },
+    moth_alley:     { far: 44, trees: false, hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
+    cell_tower:     { far: 82, trees: true,  hills: false, birds: true,  hazards: true,  snare: -1, flock: -1 },
+    siren_stalk:    { far: 95, trees: true,  hills: false, birds: true,  hazards: true,  snare: -1, flock: -1 },
+    fastone_blur:   { far: 78, trees: true,  hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
+    moth_doorway:   { far: 38, trees: false, hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
+    carrion_snares: { far: 58, trees: true,  hills: false, birds: false, hazards: false, snare: 0,  flock: 0  },
+    road_closed:    { far: 75, trees: true,  hills: false, birds: false, hazards: true,  snare: -1, flock: -1 },
   };
   function prepareTitleWorldCache(w) {
     if (!w || w._titleSpecialRoots) return w && w._titleSpecialRoots;
@@ -5164,14 +5180,21 @@
     if (shotId === _lastTitleShotId) return;
 
     prepareTitleWorldCache(world);
-    const cfg = TITLE_SHOT_CULL_CFG[shotId] || { far: 100, trees: true, hills: false, birds: false, hazards: true, snare: -1, flock: -1 };
-    const cullFar = cfg.far;
-    _titleCullCam.fov = Math.min(130, (camera.fov || 75) + 28);
+    const cfg = TITLE_SHOT_CULL_CFG[shotId] || { far: 86, trees: true, hills: false, birds: false, hazards: true, snare: -1, flock: -1 };
+    const isPotatoOrLow = !useTitleUltra();
+    const cullFar = isPotatoOrLow ? Math.min(cfg.far, S.quality === 'potato' ? 76 : 92) : cfg.far;
+    const maxShotFar = (S.quality === 'potato') ? 95 : (S.quality === 'low' ? 185 : 1100);
+    const wantShotFar = Math.min(maxShotFar, cullFar + 22);
+    if (camera.far !== wantShotFar) {
+      camera.far = wantShotFar;
+      camera.updateProjectionMatrix();
+    }
+    _titleCullCam.fov = Math.min(115, (camera.fov || 75) + 14);
     _titleCullCam.aspect = camera.aspect || (window.innerWidth / Math.max(1, window.innerHeight));
     _titleCullCam.near = camera.near;
-    _titleCullCam.far = cullFar + 20;
+    _titleCullCam.far = cullFar + 12;
     camera.getWorldDirection(_titleFwd);
-    _titleCullCam.position.copy(camera.position).addScaledVector(_titleFwd, -6.0);
+    _titleCullCam.position.copy(camera.position).addScaledVector(_titleFwd, -3.5);
     _titleCullCam.quaternion.copy(camera.quaternion);
     _titleCullCam.updateMatrixWorld();
     _titleCullCam.updateProjectionMatrix();
@@ -6010,7 +6033,7 @@
       siren.update(dt, null, titleT);
       const shotCfg = TITLE_SHOT_CULL_CFG[shotId];
       if (world.update) {
-        withEffectiveSettings(true, () => {
+        withEffectiveSettings(useTitleUltra(), () => {
           _titleWorldOpts.pos = camera.position;
           _titleWorldOpts.enabled = !!(ver.forestBirds && (!shotCfg || shotCfg.birds));
           world.update(dt, titleT, _titleWorldOpts);
