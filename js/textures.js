@@ -550,4 +550,24 @@
     cache[key] = t;
     return t;
   };
+
+  LO.tex.clearOtherTiers = function (keepTier, skipNames) {
+    const keep = keepTier === 'low' ? 'low' : 'high';
+    const skips = Array.isArray(skipNames) ? skipNames : [];
+    const keys = Object.keys(cache);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k.endsWith(keep)) continue;
+      let skip = false;
+      for (let j = 0; j < skips.length; j++) {
+        if (k.startsWith(skips[j])) { skip = true; break; }
+      }
+      if (skip) continue;
+      const tex = cache[k];
+      if (tex && tex.dispose) {
+        try { tex.dispose(); } catch (e) {}
+      }
+      delete cache[k];
+    }
+  };
 })();

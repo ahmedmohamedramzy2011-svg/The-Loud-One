@@ -2532,18 +2532,133 @@
       }
     }
   }
+  let _glContextLost = false;
+  let _glRenderErrors = 0;
+  let _crashBannerEl = null;
+
+  function useTitleUltra() {
+    return S.quality !== 'potato' && S.quality !== 'low';
+  }
+  function isGlReady() {
+    if (!renderer || _glContextLost) return false;
+    try {
+      const gl = renderer.getContext && renderer.getContext();
+      if (!gl || (gl.isContextLost && gl.isContextLost())) return false;
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+  function hideCrashBanner() {
+    if (_crashBannerEl) _crashBannerEl.style.display = 'none';
+  }
+  function showCrashBanner(title, detail, offerPotato) {
+    try {
+      if (!_crashBannerEl) {
+        const el = document.createElement('div');
+        el.id = 'lo-crash-banner';
+        el.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(5,7,10,0.92);color:#e8eaed;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;';
+        el.innerHTML =
+          '<div style="max-width:460px;width:100%;background:#12161d;border:1px solid #2e3744;border-radius:10px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,0.65);text-align:left;">' +
+            '<h2 id="lo-crash-title" style="margin:0 0 8px;font-size:20px;color:#ff8f7a;"></h2>' +
+            '<p id="lo-crash-detail" style="margin:0 0 18px;font-size:13px;line-height:1.45;color:#c2cad4;word-break:break-word;"></p>' +
+            '<div style="display:flex;gap:10px;flex-wrap:wrap;">' +
+              '<button id="lo-crash-potato" type="button" style="background:#2b6cb0;color:#fff;border:0;border-radius:6px;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer;">Reload in Potato Mode</button>' +
+              '<button id="lo-crash-reload" type="button" style="background:#2d3748;color:#e2e8f0;border:0;border-radius:6px;padding:9px 14px;font-size:13px;cursor:pointer;">Reload Page</button>' +
+              '<button id="lo-crash-dismiss" type="button" style="background:transparent;color:#9aa4b2;border:1px solid #394454;border-radius:6px;padding:9px 14px;font-size:13px;cursor:pointer;">Dismiss</button>' +
+            '</div>' +
+          '</div>';
+        document.body.appendChild(el);
+        const pBtn = el.querySelector('#lo-crash-potato');
+        const rBtn = el.querySelector('#lo-crash-reload');
+        const dBtn = el.querySelector('#lo-crash-dismiss');
+        if (pBtn) pBtn.onclick = () => {
+          try { if (LO.Settings && LO.Settings.set) LO.Settings.set('quality', 'potato'); } catch (e) {}
+          location.reload();
+        };
+        if (rBtn) rBtn.onclick = () => location.reload();
+        if (dBtn) dBtn.onclick = () => hideCrashBanner();
+        _crashBannerEl = el;
+      }
+      const tEl = _crashBannerEl.querySelector('#lo-crash-title');
+      const dEl = _crashBannerEl.querySelector('#lo-crash-detail');
+      const pEl = _crashBannerEl.querySelector('#lo-crash-potato');
+      if (tEl) tEl.textContent = title || 'Graphics error';
+      if (dEl) dEl.textContent = detail || 'The game ran into a graphics or memory error.';
+      if (pEl) pEl.style.display = offerPotato === false ? 'none' : 'inline-block';
+      _crashBannerEl.style.display = 'flex';
+    } catch (e) {}
+  }
+  function safeRender() {
+    if (!isGlReady() || !scene || !camera) return false;
+    try {
+      renderer.render(scene, camera);
+      _glRenderErrors = 0;
+      return true;
+    } catch (err) {
+      _glRenderErrors++;
+      console.error('[render] Error:', err);
+      if (_glRenderErrors >= 5) {
+        _glContextLost = true;
+        showCrashBanner(
+          'Renderer stopped',
+          'Repeated WebGL render errors occurred: ' + ((err && err.message) || String(err)),
+          true
+        );
+      }
+      return false;
+    }
+  }
+  function releaseRenderer(r) {
+    if (!r) return;
+    try {
+      const oldGl = r.getContext && r.getContext();
+      r.dispose();
+      if (oldGl) {
+        const loseExt = oldGl.getExtension && oldGl.getExtension('WEBGL_lose_context');
+        if (loseExt && loseExt.loseContext) loseExt.loseContext();
+      }
+    } catch (e) {}
+    try { r.domElement && r.domElement.remove(); } catch (e) {}
+  }
   function createRenderer(forceUltra) {
-    const useUltra = forceUltra !== undefined ? !!forceUltra : (state === 'title' || state === 'gate');
+    const allowTitleUltra = useTitleUltra();
+    const useUltra = forceUltra !== undefined ? (!!forceUltra && allowTitleUltra) : ((state === 'title' || state === 'gate') && allowTitleUltra);
     withEffectiveSettings(useUltra, () => {
       if (renderer) {
-        renderer.dispose();
-        renderer.domElement.remove();
+        releaseRenderer(renderer);
+        renderer = null;
       }
-      renderer = new THREE.WebGLRenderer({
-        antialias: !!S.antialias,
-        powerPreference: 'high-performance',
-        precision: 'highp',
-      });
+      const attempts = [
+        { antialias: !!S.antialias, powerPreference: 'high-performance', precision: 'highp' },
+        { antialias: false, powerPreference: 'default', failIfMajorPerformanceCaveat: false, precision: 'highp' },
+        { antialias: false, preserveDrawingBuffer: false },
+      ];
+      let lastErr = null;
+      for (let ai = 0; ai < attempts.length; ai++) {
+        try {
+          const r = new THREE.WebGLRenderer(attempts[ai]);
+          const gl = r.getContext && r.getContext();
+          if (gl && !(gl.isContextLost && gl.isContextLost())) {
+            renderer = r;
+            break;
+          }
+          releaseRenderer(r);
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (!renderer) {
+        _glContextLost = true;
+        showCrashBanner(
+          'WebGL unavailable',
+          'Could not initialize 3D graphics. Close other GPU-heavy tabs or reload in Potato Mode. ' + (lastErr ? ('(' + (lastErr.message || lastErr) + ')') : ''),
+          true
+        );
+        return;
+      }
+      _glContextLost = false;
+      _glRenderErrors = 0;
       try {
         const gl = renderer.getContext();
         const dbg = gl && gl.getExtension && gl.getExtension('WEBGL_debug_renderer_info');
@@ -2564,15 +2679,25 @@
       });
       renderer.domElement.addEventListener('webglcontextlost', e => {
         e.preventDefault();
+        _glContextLost = true;
+        console.warn('[webgl] Context lost');
+        showCrashBanner(
+          'Graphics driver reset',
+          'WebGL lost its connection to your GPU (common when graphics memory runs low or the driver resets). Try reloading in Potato Mode.',
+          true
+        );
       });
       renderer.domElement.addEventListener('webglcontextrestored', () => {
+        _glContextLost = false;
+        _glRenderErrors = 0;
+        hideCrashBanner();
         applyDisplay();
-        if ((state === 'title' || state === 'gate') && renderer && scene && camera) {
-          try { renderer.render(scene, camera); } catch (err) {}
+        if ((state === 'title' || state === 'gate') && scene && camera) {
+          safeRender();
         }
       });
     });
-    applyDisplay();
+    if (renderer) applyDisplay();
   }
 
   function getBaseFogDensity() {
@@ -2594,7 +2719,7 @@
 
   function applyDisplay() {
     if (!renderer) return;
-    const isTitleUltra = state === 'title' || state === 'gate';
+    const isTitleUltra = (state === 'title' || state === 'gate') && useTitleUltra();
     withEffectiveSettings(isTitleUltra, () => {
       const shEnabled = S.shadows !== 'off';
       const shType = THREE.PCFShadowMap;
@@ -2619,9 +2744,12 @@
       const touchCap = LO.isTouch ? (isTitleUltra ? 1.25 : 1.0) : (isTitleUltra ? 1.5 : (S.quality === 'ultra' ? 1.25 : 1.0));
       const maxDpr = touchCap;
       const capPr = (S.quality === 'potato' || S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, maxDpr);
-      const pr = _isSoftwareGl ? 1.0 : Math.min(maxDpr, capPr * S.renderScale);
+      const scaleVal = Number(S.renderScale) || 1;
+      const pr = _isSoftwareGl ? 1.0 : Math.max(0.35, Math.min(maxDpr, capPr * scaleVal));
+      const vw = Math.max(1, window.innerWidth || 1280);
+      const vh = Math.max(1, window.innerHeight || 720);
       renderer.setPixelRatio(pr);
-      renderer.setSize(window.innerWidth, window.innerHeight, false);
+      renderer.setSize(vw, vh, false);
       const isPotato = !isTitleUltra && S.quality === 'potato';
       document.body.classList.toggle('pixelated', !isTitleUltra && S.renderScale < 0.75);
       document.body.classList.toggle('low-perf', !isTitleUltra && (S.quality === 'potato' || S.quality === 'low' || S.lighting === 'simple'));
@@ -2846,6 +2974,20 @@
 
   function warmCompileScene(opts) {
     applyDisplay();
+    if (!isGlReady()) return;
+    if (S.quality === 'potato' || S.quality === 'low') {
+      if (opts && opts.prerenderSpawn && world && world.spawn) {
+        if (world.updatePineCulling) world.updatePineCulling(world.spawn, !!(LO.admin && LO.admin.noFog));
+        if (camera) {
+          camera.position.set(world.spawn.x, 1.65, world.spawn.z);
+          camera.lookAt(world.spawn.x, 1.65, world.spawn.z + 12);
+          camera.updateMatrixWorld();
+        }
+        safeRender();
+      }
+      _compiledWarmOnce = true;
+      return;
+    }
     let _prevMothRootVis = false, _prevMoth0Vis = false, _prevSneakyVis = false, _prevEvacVis = false;
     let _prevDebrisB = null, _prevDebrisVis = false, _prevTowerDishVis = false, _prevRoofDishVis = false;
     let _prevParkedVis = false, _prevFlashInt = 0, _prevBurstInt = 0;
@@ -2934,9 +3076,13 @@
         camera.updateMatrixWorld();
       }
     }
-    if (renderer && scene && camera) {
-      renderer.compile(scene, camera);
-      if (opts && opts.prerenderSpawn) renderer.render(scene, camera);
+    if (isGlReady() && scene && camera) {
+      try {
+        renderer.compile(scene, camera);
+      } catch (err) {
+        console.warn('[warmCompile] compile error:', err);
+      }
+      if (opts && opts.prerenderSpawn) safeRender();
     }
     if (fastone) {
       fastone.root.visible = false;
@@ -2966,14 +3112,15 @@
       moths.root.visible = _prevMothRootVis;
       if (moths.moths && moths.moths[0]) moths.moths[0].g.visible = _prevMoth0Vis;
     }
-    if (opts && opts.prerenderSpawn && renderer && scene && camera) {
-      renderer.render(scene, camera);
+    if (opts && opts.prerenderSpawn && isGlReady() && scene && camera) {
+      safeRender();
     }
     _compiledWarmOnce = true;
   }
 
   function buildWorld(seed, evSeed, forceUltra) {
-    const useUltra = forceUltra !== undefined ? !!forceUltra : (state === 'title' || state === 'gate');
+    const allowTitleUltra = useTitleUltra();
+    const useUltra = forceUltra !== undefined ? (!!forceUltra && allowTitleUltra) : ((state === 'title' || state === 'gate') && allowTitleUltra);
     _invState = {
       sirenHunted: false,
       tenantThreat: false,
@@ -2997,6 +3144,7 @@
       entitiesV285 = null;
       if (world && world.dispose) world.dispose();
       world = null;
+      if (LO.tex && LO.tex.clearOtherTiers) LO.tex.clearOtherTiers(S.textures, ['concrete', 'wood']);
       carrionSpotCache = null;
       scene = new THREE.Scene();
       scene.background = new THREE.Color(0x05070a);
@@ -5948,12 +6096,14 @@
     A.setEnvHum && A.setEnvHum(0);
     $('silent-one').style.opacity = 0;
     state = 'title';
-    withEffectiveSettings(true, () => {
-      if (!renderer || _builtRendererAntialias !== !!S.antialias) createRenderer(true);
+    const titleUltra = useTitleUltra();
+    withEffectiveSettings(titleUltra, () => {
+      if (!renderer || _builtRendererAntialias !== !!S.antialias) createRenderer(titleUltra);
     });
     ensurePendingRunSeeds(true);
-    if (!world || worldDirty || !_worldPristine || _builtWorldQuality !== ultraQualitySig() || !titleSpot || _builtWorldVer !== S.gameVersion || _builtWorldSeed !== pendingRunSeed) {
-      buildWorld(pendingRunSeed, pendingEvSeed, true);
+    const wantTitleSig = titleUltra ? ultraQualitySig() : currentQualitySig();
+    if (!world || worldDirty || !_worldPristine || _builtWorldQuality !== wantTitleSig || !titleSpot || _builtWorldVer !== S.gameVersion || _builtWorldSeed !== pendingRunSeed) {
+      buildWorld(pendingRunSeed, pendingEvSeed, titleUltra);
     } else {
       restoreTitleSceneVisibility();
     }
@@ -6349,23 +6499,33 @@
     await nextPaintFrame();
     if (myToken !== _loadToken || state !== 'loading') return;
 
-    withEffectiveSettings(false, () => {
-      if (!renderer || _builtRendererAntialias !== !!S.antialias) {
-        createRenderer(false);
-      }
-    });
-    resetRun(seed, evSeed);
-    if (myToken !== _loadToken || state !== 'loading') return;
+    try {
+      withEffectiveSettings(false, () => {
+        if (!renderer || _glContextLost || _builtRendererAntialias !== !!S.antialias) {
+          createRenderer(false);
+        }
+      });
+      resetRun(seed, evSeed);
+      if (myToken !== _loadToken || state !== 'loading') return;
 
-    if (Net && Net.isHost && Net.isHost() && Net.refreshAllLastSeen) Net.refreshAllLastSeen();
-    if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
+      if (Net && Net.isHost && Net.isHost() && Net.refreshAllLastSeen) Net.refreshAllLastSeen();
+      if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
 
-    setLoadingProgress(74, 'COMPILING SHADERS & LIGHTING...');
-    await nextPaintFrame();
-    if (myToken !== _loadToken || state !== 'loading') return;
+      setLoadingProgress(74, 'COMPILING SHADERS & LIGHTING...');
+      await nextPaintFrame();
+      if (myToken !== _loadToken || state !== 'loading') return;
 
-    warmCompileScene({ prerenderSpawn: true });
-    if (myToken !== _loadToken || state !== 'loading') return;
+      warmCompileScene({ prerenderSpawn: true });
+      if (myToken !== _loadToken || state !== 'loading') return;
+    } catch (err) {
+      console.error('[startGame] Failed to load run:', err);
+      showCrashBanner(
+        'Failed to load match',
+        ((err && err.message) || String(err)) + ' — try reloading in Potato Mode.',
+        true
+      );
+      return;
+    }
 
     if (Net && Net.isHost && Net.isHost() && Net.refreshAllLastSeen) Net.refreshAllLastSeen();
     if (Net && Net.isClient && Net.isClient() && Net.sendKeepalivePing) Net.sendKeepalivePing();
@@ -9903,8 +10063,15 @@
 
     if (world && world.sky) { world.sky.position.copy(camera.position); world.stars.position.copy(camera.position); }
     if (state === 'dead') {
-      if (deathShown && V().deathRoom) { deathRoom.update(dt, window.innerWidth / window.innerHeight, A.deathMusicTime()); deathRoom.render(renderer); }
-    } else if (state !== 'credits') renderer.render(scene, camera);
+      if (deathShown && V().deathRoom && isGlReady()) {
+        try {
+          deathRoom.update(dt, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), A.deathMusicTime());
+          deathRoom.render(renderer);
+        } catch (err) { console.error('[deathRoom] render error:', err); }
+      }
+    } else if (state !== 'credits') {
+      safeRender();
+    }
     if (pendingCapture) capturePhoto();
     updateFlashStrobe(dt);
 
@@ -10551,7 +10718,7 @@
               player.applyCamera && player.applyCamera(0.016, gameTime);
             }
           }
-          if (renderer && scene && camera) renderer.render(scene, camera);
+          safeRender();
           return { ok: true, pos: { x: baseX, y: baseY, z: baseZ }, mode: 'player' };
         }
         if (state !== 'spectate' && state !== 'play' && state !== 'paused') {
@@ -10578,7 +10745,7 @@
           lastSpecLabelText = '';
           updateSpectateLabel();
         }
-        if (renderer && scene && camera) renderer.render(scene, camera);
+        safeRender();
         return { ok: true, pos: { x: baseX, y: baseY, z: baseZ }, mode: 'camera' };
       }
 
@@ -10598,7 +10765,7 @@
                 player.applyCamera && player.applyCamera(0.016, gameTime);
               }
             }
-            if (renderer && scene && camera) renderer.render(scene, camera);
+            safeRender();
           }
           showHint(msg.label || (msg.targetName ? `Teleported to ${msg.targetName}.` : 'Teleported by Admin.'), 2400);
         } else if (kind === 'heal') {
@@ -12565,7 +12732,7 @@
   }
 
 function captureInGameSirenShot() {
-    if (!renderer || !scene || !camera || !world || !siren) return null;
+    if (!useTitleUltra() || !isGlReady() || !scene || !camera || !world || !siren) return null;
     try {
       const S0 = world.STREETS;
       const sx = S0[3], sz = 20;
@@ -12610,6 +12777,23 @@ function captureInGameSirenShot() {
 
 function boot() {
     if (enforceNonTestingRoute()) return;
+    window.addEventListener('error', ev => {
+      const msg = ev && (ev.message || (ev.error && ev.error.message));
+      if (!msg || msg === 'Script error.' || /websocket|resizeobserver/i.test(msg)) return;
+      console.error('[fatal]', ev.error || msg);
+      if (state === 'loading' || !_compiledWarmOnce) {
+        showCrashBanner('Game crashed', msg, true);
+      }
+    });
+    window.addEventListener('unhandledrejection', ev => {
+      const r = ev && ev.reason;
+      const msg = r ? (r.message || String(r)) : '';
+      if (!msg || /websocket|abort|play\(\) request|notallowed|peerjs|network/i.test(msg)) return;
+      console.error('[unhandledrejection]', r);
+      if (state === 'loading') {
+        showCrashBanner('Game crashed while loading', msg, true);
+      }
+    });
     document.body.classList.toggle('testing-build', !!LO.isTesting);
     document.body.classList.toggle('has-touch', !!LO.isTouch);
     window.addEventListener('pagehide', () => {
@@ -12624,15 +12808,16 @@ function boot() {
     try { document.fonts && document.fonts.load('40px Caveat'); } catch (e) { /* fallback fonts are fine */ }
     try {
       ensurePendingRunSeeds(true);
-      buildWorld(pendingRunSeed, pendingEvSeed, true);
+      const titleUltra = useTitleUltra();
+      buildWorld(pendingRunSeed, pendingEvSeed, titleUltra);
       setupTitleScene();
-      if (renderer && scene && camera) {
-        _inGameSirenBgUrl = captureInGameSirenShot();
+      if (isGlReady() && scene && camera) {
+        _inGameSirenBgUrl = titleUltra ? captureInGameSirenShot() : null;
         const bgImg = $('loading-bg');
         if (bgImg) bgImg.src = _inGameSirenBgUrl || LOADING_BG_SRC;
         setupTitleScene();
         updateTitle(0.02);
-        renderer.render(scene, camera);
+        safeRender();
       }
     } catch (e) {
       console.warn('[boot] Title scene init error:', e);
@@ -12725,7 +12910,7 @@ function boot() {
       clock.getDelta();
       try {
         updateTitle(0.016);
-        if (renderer && scene && camera) renderer.render(scene, camera);
+        safeRender();
       } catch (e) { /* non-fatal */ }
       if (!document.hidden && !_rafPending) {
         _rafPending = true;
