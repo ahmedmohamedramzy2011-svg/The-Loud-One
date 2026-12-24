@@ -6211,40 +6211,10 @@
     };
     {
       const n = isPotato ? 300 : S.quality === 'low' ? 540 : S.viewDistance === 'near' ? 820 : 1320;
-      const pineCullUniforms = {
-        uCullPos: { value: new THREE.Vector2(0, 0) },
-        uCullR2: { value: 1e9 },
-      };
-      const makePineInstMat = (baseMat, cacheKey) => {
-        const m = baseMat.clone();
-        m.customProgramCacheKey = () => cacheKey;
-        m.onBeforeCompile = (shader) => {
-          shader.uniforms.uCullPos = pineCullUniforms.uCullPos;
-          shader.uniforms.uCullR2 = pineCullUniforms.uCullR2;
-          shader.vertexShader = 'uniform vec2 uCullPos;\nuniform float uCullR2;\n' + shader.vertexShader;
-          shader.vertexShader = shader.vertexShader.replace(
-            '#include <project_vertex>',
-            '#ifdef USE_INSTANCING\n' +
-            'vec4 mvPosition = vec4( transformed, 1.0 );\n' +
-            'vec2 _pineDelta = instanceMatrix[3].xz - uCullPos;\n' +
-            'if (dot(_pineDelta, _pineDelta) > uCullR2) {\n' +
-            '\tgl_Position = vec4(2.0, 2.0, 2.0, 1.0);\n' +
-            '} else {\n' +
-            '\tmvPosition = modelViewMatrix * (instanceMatrix * mvPosition);\n' +
-            '\tgl_Position = projectionMatrix * mvPosition;\n' +
-            '}\n' +
-            '#else\n' +
-            '#include <project_vertex>\n' +
-            '#endif'
-          );
-        };
-        return m;
-      };
-      const pineBarkInst = makePineInstMat(M.pineBark, 'lo_pine_bark_gpucull_v1');
-      const pineLeavesInst = makePineInstMat(M.pineLeaves, 'lo_pine_leaves_gpucull_v1');
-      const trunk = new THREE.InstancedMesh(pineTrunkGeo, pineBarkInst, n);
-      const top = new THREE.InstancedMesh(pineCrownGeo, pineLeavesInst, n);
+      const trunk = new THREE.InstancedMesh(pineTrunkGeo, M.pineBark, n);
+      const top = new THREE.InstancedMesh(pineCrownGeo, M.pineLeaves, n);
       top.instanceMatrix = trunk.instanceMatrix;
+      if (trunk.instanceMatrix.setUsage) trunk.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       const pineCoords = new Float32Array(n * 2);
       const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3();
       const yAxis = new THREE.Vector3(0, 1, 0);
@@ -6324,7 +6294,6 @@
       W.pineCount = i;
       W.pineCoords = pineCoords;
       W.pineOrigMatrices = new Float32Array(trunk.instanceMatrix.array);
-      W._pineCullUniforms = pineCullUniforms;
     }
     // distant hills silhouette (low-poly 4-sided cones batched into 1 mesh)
     {
@@ -6982,25 +6951,9 @@
     // =========================================================
     //  UPDATE (flickering lights, pickups bobbing)
     // =========================================================
-    const syncWeatherFog = (u) => {
-      const noFog = !!(LO.admin && LO.admin.noFog);
-      const fog = scene && scene.fog;
-      if (fog && !noFog) {
-        u.uFogColor.value.copy(fog.color);
-        u.uFogDensity.value = fog.density !== undefined ? fog.density : 0.022;
-      } else {
-        u.uFogDensity.value = 0.0;
-      }
-    };
-    const getPointScale = () => {
-      const pr = Math.min(window.devicePixelRatio || 1, 2);
-      const h = (window.innerHeight || 720) * pr;
-      return Math.max(200, h * 0.5);
-    };
-
-    // ---------- wind-blown dust and leaves around the camera (GPU ShaderMaterial) ----------
+    // ---------- wind-blown dust and leaves around the camera (lightweight PointsMaterial) ----------
     {
-      const N = isPotato ? 1 : S.quality === 'low' ? 140 : S.textures === 'low' ? 220 : 380, BOX = 36, H = 10;
+      const N = isPotato ? 1 : S.quality === 'low' ? 120 : S.textures === 'low' ? 220 : 380, BOX = 36, H = 10;
       const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), phase = new Float32Array(N);
       for (let i = 0; i < N; i++) {
         pos[i * 3] = rand() * BOX; pos[i * 3 + 1] = rand() * H; pos[i * 3 + 2] = rand() * BOX;
@@ -7009,68 +6962,15 @@
         phase[i] = rand() * 10;
       }
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      const posAttr = new THREE.BufferAttribute(pos, 3);
+      if (posAttr.setUsage) posAttr.setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('position', posAttr);
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
-      const dMat = new THREE.ShaderMaterial({
-        uniforms: {
-          uTime: { value: 0 },
-          uCamPos: { value: new THREE.Vector3(0, 0, 0) },
-          uOffset: { value: new THREE.Vector3(0, 0, 0) },
-          uBox: { value: BOX },
-          uH: { value: H },
-          uStrength: { value: 0.5 },
-          uSettle: { value: 0.0 },
-          uScale: { value: getPointScale() },
-          uOpacity: { value: 0.7 },
-          uFogColor: { value: new THREE.Color(0x010102) },
-          uFogDensity: { value: 0.022 },
-        },
-        vertexShader: [
-          'attribute vec3 color;',
-          'attribute float aPhase;',
-          'uniform float uTime;',
-          'uniform vec3 uCamPos;',
-          'uniform vec3 uOffset;',
-          'uniform float uBox;',
-          'uniform float uH;',
-          'uniform float uStrength;',
-          'uniform float uSettle;',
-          'uniform float uScale;',
-          'uniform float uFogDensity;',
-          'varying vec3 vColor;',
-          'varying float vFogFactor;',
-          'void main() {',
-          '  float halfBox = uBox * 0.5;',
-          '  float act = 1.0 - uSettle;',
-          '  float flutterX = sin(uTime * 3.0 + aPhase) * 0.45 * uStrength * act;',
-          '  float flutterZ = cos(uTime * 2.3 + aPhase) * 0.45 * uStrength * act;',
-          '  float flutterY = sin(uTime * 3.0 + aPhase) * 0.35 * uStrength * act;',
-          '  vec3 p;',
-          '  p.x = mod(position.x + uOffset.x + flutterX - uCamPos.x + halfBox, uBox) - halfBox + uCamPos.x;',
-          '  p.z = mod(position.z + uOffset.z + flutterZ - uCamPos.z + halfBox, uBox) - halfBox + uCamPos.z;',
-          '  float rawY = mod(position.y - uOffset.y + flutterY, uH);',
-          '  p.y = mix(max(0.03, rawY), 0.03, uSettle);',
-          '  vColor = color;',
-          '  vec4 mvPos = modelViewMatrix * vec4(p, 1.0);',
-          '  float dist = max(0.25, -mvPos.z);',
-          '  gl_PointSize = clamp(0.06 * uScale / dist, 1.0, 12.0);',
-          '  float fd = uFogDensity * dist;',
-          '  vFogFactor = 1.0 - exp(-fd * fd);',
-          '  gl_Position = projectionMatrix * mvPos;',
-          '}',
-        ].join('\n'),
-        fragmentShader: [
-          'uniform float uOpacity;',
-          'uniform vec3 uFogColor;',
-          'varying vec3 vColor;',
-          'varying float vFogFactor;',
-          'void main() {',
-          '  vec3 col = mix(vColor, uFogColor, clamp(vFogFactor, 0.0, 1.0));',
-          '  gl_FragColor = vec4(col, uOpacity);',
-          '}',
-        ].join('\n'),
+      const dMat = new THREE.PointsMaterial({
+        size: 0.06,
+        vertexColors: true,
         transparent: true,
+        opacity: 0.7,
         depthWrite: false,
       });
       const pts = new THREE.Points(g, dMat);
@@ -7078,152 +6978,75 @@
       if (isPotato) pts.visible = false;
       scene.add(pts);
       W.dust = {
-        pts, mat: dMat, N, BOX, H,
-        settled: false, settle: 0,
-        windOffX: 0, windOffZ: 0, fallOff: 0, flutterT: 0,
+        pts, mat: dMat, pos, phase, N, BOX, H,
+        settled: false, _accDt: 0,
       };
     }
     W.windDir = new THREE.Vector3(1, 0, 0.45).normalize();
-    // strength 0..1; at 0 everything settles to the ground and goes still (GPU shader)
+    // strength 0..1; at 0 everything settles to the ground and goes still
     W.updateWind = function (dt, strength, cam, time) {
       const D = W.dust;
-      if (!D || !D.mat || !cam) return;
+      if (!D || !D.pos || !cam) return;
       if (isPotato) {
         if (D.pts && D.pts.visible) D.pts.visible = false;
         return;
       }
-      const u = D.mat.uniforms;
       const active = strength > 0.05;
-      const stepDt = Math.max(0, Math.min(0.1, dt || 0));
-      if (active) {
-        D.settle = Math.max(0, D.settle - stepDt * 1.4);
+      if (!active && D.settled) return;
+      if (S.quality === 'low') {
+        D._accDt += (dt || 0);
+        if (D._accDt < 0.032) return;
+        dt = Math.min(0.1, D._accDt);
+        D._accDt = 0;
       } else {
-        D.settle = Math.min(1, D.settle + stepDt * 0.35);
+        dt = Math.max(0, Math.min(0.1, dt || 0));
       }
-      if (D.settle < 0.999) {
-        const moveScale = 1 - D.settle;
-        const sp = 9 * Math.max(0, strength) * moveScale;
-        D.windOffX += W.windDir.x * sp * stepDt;
-        D.windOffZ += W.windDir.z * sp * stepDt;
-        D.fallOff += 0.25 * stepDt * moveScale;
-        D.flutterT += stepDt * moveScale;
-        // Keep accumulated offsets bounded within a large multiple of BOX/H for float precision
-        if (D.windOffX > 36000 || D.windOffX < -36000) D.windOffX %= D.BOX;
-        if (D.windOffZ > 36000 || D.windOffZ < -36000) D.windOffZ %= D.BOX;
-        if (D.fallOff > 10000) D.fallOff %= D.H;
+      const sp = 9 * strength, half = D.BOX * 0.5, wx = W.windDir.x * sp, wz = W.windDir.z * sp;
+      const p = D.pos, ph = D.phase, n = D.N, box = D.BOX, H = D.H;
+      let moving = false;
+      for (let i = 0; i < n; i++) {
+        const k = i * 3;
+        if (active) {
+          p[k] += (wx + Math.sin(time * 3 + ph[i]) * 0.45 * strength) * dt;
+          p[k + 2] += (wz + Math.cos(time * 2.3 + ph[i]) * 0.45 * strength) * dt;
+          p[k + 1] += (Math.sin(time * 3 + ph[i]) * 0.35 * strength - 0.25) * dt;
+          if (p[k + 1] < 0.03) p[k + 1] = H;
+          if (p[k + 1] > H) p[k + 1] = 0.03;
+          moving = true;
+        } else if (p[k + 1] > 0.03) {
+          p[k + 1] = Math.max(0.03, p[k + 1] - 0.35 * dt);
+          moving = true;
+        }
+        let dx = p[k] - cam.x;
+        if (dx > half) p[k] -= box; else if (dx < -half) p[k] += box;
+        let dz = p[k + 2] - cam.z;
+        if (dz > half) p[k + 2] -= box; else if (dz < -half) p[k + 2] += box;
       }
-      D.settled = !active && D.settle >= 0.999;
-      u.uTime.value = D.flutterT;
-      u.uCamPos.value.set(cam.x, cam.y || 0, cam.z);
-      u.uOffset.value.set(D.windOffX, D.fallOff, D.windOffZ);
-      u.uStrength.value = Math.max(0, Math.min(2.2, strength));
-      u.uSettle.value = D.settle;
-      u.uScale.value = getPointScale();
-      syncWeatherFog(u);
+      D.settled = !active && !moving;
+      D.pts.geometry.attributes.position.needsUpdate = true;
     };
 
-    // ---------- periodic rain & lightning storm visuals around the camera (GPU ShaderMaterial) ----------
-    const RAIN_MAX_ROOFS = 16;
+    // ---------- periodic rain & lightning storm visuals around the camera (lightweight LineBasicMaterial) ----------
+    const RAIN_MAX_ROOFS = 6;
     {
-      const RN = isPotato ? 110 : S.quality === 'low' ? 320 : (S.quality === 'high' || S.quality === 'ultra' ? 760 : 520);
+      const RN = isPotato ? 90 : S.quality === 'low' ? 220 : (S.quality === 'high' || S.quality === 'ultra' ? 760 : 520);
       const RBOX = 34, RH = 22;
       const pos = new Float32Array(RN * 6);
-      const seed = new Float32Array(RN * 6);
-      const spd = new Float32Array(RN * 2);
-      const endAttr = new Float32Array(RN * 2);
+      const bx = new Float32Array(RN), by = new Float32Array(RN), bz = new Float32Array(RN), spd = new Float32Array(RN);
       for (let i = 0; i < RN; i++) {
-        const sx = rand() * RBOX, sy = rand() * RH, sz = rand() * RBOX;
-        const v = 21 + rand() * 7.5;
-        const k = i * 6;
-        pos[k] = sx; pos[k + 1] = sy; pos[k + 2] = sz;
-        pos[k + 3] = sx; pos[k + 4] = sy; pos[k + 5] = sz;
-        seed[k] = sx; seed[k + 1] = sy; seed[k + 2] = sz;
-        seed[k + 3] = sx; seed[k + 4] = sy; seed[k + 5] = sz;
-        spd[i * 2] = v; spd[i * 2 + 1] = v;
-        endAttr[i * 2] = 0; endAttr[i * 2 + 1] = 1;
+        bx[i] = rand() * RBOX;
+        by[i] = rand() * RH;
+        bz[i] = rand() * RBOX;
+        spd[i] = 21 + rand() * 7.5;
       }
       const rg = new THREE.BufferGeometry();
-      rg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-      rg.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
-      rg.setAttribute('aSpeed', new THREE.BufferAttribute(spd, 1));
-      rg.setAttribute('aEnd', new THREE.BufferAttribute(endAttr, 1));
-      const roofBounds = [];
-      for (let ri = 0; ri < RAIN_MAX_ROOFS; ri++) roofBounds.push(new THREE.Vector4(0, 0, 0, 0));
-      const roofTops = new Float32Array(RAIN_MAX_ROOFS);
-      const rMat = new THREE.ShaderMaterial({
-        uniforms: {
-          uCamPos: { value: new THREE.Vector3(0, 0, 0) },
-          uWindOff: { value: new THREE.Vector2(0, 0) },
-          uFallOff: { value: 0 },
-          uWindVel: { value: new THREE.Vector2(0, 0) },
-          uStreakDt: { value: 0.036 },
-          uBox: { value: RBOX },
-          uH: { value: RH },
-          uMinY: { value: -0.2 },
-          uColor: { value: new THREE.Color(0x9ab0cc) },
-          uOpacity: { value: 0 },
-          uFogColor: { value: new THREE.Color(0x010102) },
-          uFogDensity: { value: 0.022 },
-          uRoofBounds: { value: roofBounds },
-          uRoofTops: { value: roofTops },
-          uRoofCount: { value: 0 },
-        },
-        vertexShader: [
-          'attribute vec3 aSeed;',
-          'attribute float aSpeed;',
-          'attribute float aEnd;',
-          'uniform vec3 uCamPos;',
-          'uniform vec2 uWindOff;',
-          'uniform float uFallOff;',
-          'uniform vec2 uWindVel;',
-          'uniform float uStreakDt;',
-          'uniform float uBox;',
-          'uniform float uH;',
-          'uniform float uMinY;',
-          'uniform float uFogDensity;',
-          'uniform vec4 uRoofBounds[16];',
-          'uniform float uRoofTops[16];',
-          'uniform int uRoofCount;',
-          'varying float vFogFactor;',
-          'void main() {',
-          '  float halfBox = uBox * 0.5;',
-          '  float x = mod(aSeed.x + uWindOff.x - uCamPos.x + halfBox, uBox) - halfBox + uCamPos.x;',
-          '  float z = mod(aSeed.z + uWindOff.y - uCamPos.z + halfBox, uBox) - halfBox + uCamPos.z;',
-          '  float y = mod(aSeed.y - uFallOff * aSpeed - uMinY, uH) + uMinY;',
-          '  bool hidden = false;',
-          '  for (int i = 0; i < 16; i++) {',
-          '    if (i >= uRoofCount) break;',
-          '    vec4 rb = uRoofBounds[i];',
-          '    if (x > rb.x && x < rb.y && z > rb.z && z < rb.w && y < uRoofTops[i]) {',
-          '      hidden = true;',
-          '      break;',
-          '    }',
-          '  }',
-          '  if (hidden) {',
-          '    vFogFactor = 1.0;',
-          '    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);',
-          '  } else {',
-          '    vec3 p = (aEnd < 0.5)',
-          '      ? vec3(x, y + aSpeed * uStreakDt, z)',
-          '      : vec3(x + uWindVel.x * uStreakDt, y, z + uWindVel.y * uStreakDt);',
-          '    vec4 mvPos = modelViewMatrix * vec4(p, 1.0);',
-          '    float fd = uFogDensity * max(0.0, -mvPos.z);',
-          '    vFogFactor = 1.0 - exp(-fd * fd);',
-          '    gl_Position = projectionMatrix * mvPos;',
-          '  }',
-          '}',
-        ].join('\n'),
-        fragmentShader: [
-          'uniform vec3 uColor;',
-          'uniform float uOpacity;',
-          'uniform vec3 uFogColor;',
-          'varying float vFogFactor;',
-          'void main() {',
-          '  vec3 col = mix(uColor, uFogColor, clamp(vFogFactor, 0.0, 1.0));',
-          '  gl_FragColor = vec4(col, uOpacity);',
-          '}',
-        ].join('\n'),
+      const rPosAttr = new THREE.BufferAttribute(pos, 3);
+      if (rPosAttr.setUsage) rPosAttr.setUsage(THREE.DynamicDrawUsage);
+      rg.setAttribute('position', rPosAttr);
+      const rMat = new THREE.LineBasicMaterial({
+        color: 0x9ab0cc,
         transparent: true,
+        opacity: 0,
         depthWrite: false,
       });
       const lines = new THREE.LineSegments(rg, rMat);
@@ -7231,10 +7054,8 @@
       lines.visible = false;
       scene.add(lines);
       W.rain = {
-        lines, mat: rMat, N: RN, BOX: RBOX, H: RH,
-        windOffX: 0, windOffZ: 0, fallOff: 0,
-        _nearRoofs: [], _roofBounds: roofBounds, _roofTops: roofTops,
-        _lastRoofX: 1e9, _lastRoofZ: 1e9,
+        lines, mat: rMat, pos, bx, by, bz, spd, N: RN, BOX: RBOX, H: RH,
+        _nearRoofs: [], _lastRoofX: 1e9, _lastRoofZ: 1e9, _accDt: 0,
       };
 
       const BOLT_SEGS = 12;
@@ -7352,18 +7173,24 @@
       }
 
       const R = W.rain;
-      if (!R || !R.mat || !cam) return;
+      if (!R || !R.mat || !R.pos || !cam) return;
       if (rInt <= 0.01) {
         if (R.lines.visible) R.lines.visible = false;
-        R.fallOff = 0;
+        R._accDt = 0;
         return;
       }
       const activeN = Math.max(40, Math.floor(R.N * Math.pow(rInt, 0.72)));
       R.lines.visible = true;
-      R.lines.geometry.setDrawRange(0, activeN * 2);
+      R.mat.opacity = 0.14 + rInt * 0.38 + fl * 0.18;
 
-      const u = R.mat.uniforms;
-      u.uOpacity.value = 0.14 + rInt * 0.38 + fl * 0.18;
+      if (isPotato || S.quality === 'low') {
+        R._accDt += (dt || 0);
+        if (R._accDt < 0.032) return;
+        dt = Math.min(0.1, R._accDt);
+        R._accDt = 0;
+      } else {
+        dt = Math.max(0, Math.min(0.1, dt || 0));
+      }
 
       const half = R.BOX * 0.5;
       if ((cam.x - R._lastRoofX) * (cam.x - R._lastRoofX) + (cam.z - R._lastRoofZ) * (cam.z - R._lastRoofZ) > 9) {
@@ -7384,33 +7211,43 @@
             const bx = (b.minX + b.maxX) * 0.5 - cam.x, bz = (b.minZ + b.maxZ) * 0.5 - cam.z;
             return (ax * ax + az * az) - (bx * bx + bz * bz);
           });
+          R._nearRoofs.length = RAIN_MAX_ROOFS;
         }
-        const rc = Math.min(RAIN_MAX_ROOFS, R._nearRoofs.length);
-        for (let ri = 0; ri < rc; ri++) {
-          const b = R._nearRoofs[ri];
-          R._roofBounds[ri].set(b.minX, b.maxX, b.minZ, b.maxZ);
-          R._roofTops[ri] = b.H || 10;
-        }
-        u.uRoofCount.value = rc;
       }
 
-      const stepDt = Math.max(0, Math.min(0.1, dt || 0));
       const wx = W.windDir.x * (2.6 + rInt * 3.8);
       const wz = W.windDir.z * (2.6 + rInt * 3.8);
-      R.windOffX += wx * stepDt;
-      R.windOffZ += wz * stepDt;
-      R.fallOff += stepDt;
-      if (R.windOffX > 34000 || R.windOffX < -34000) R.windOffX %= R.BOX;
-      if (R.windOffZ > 34000 || R.windOffZ < -34000) R.windOffZ %= R.BOX;
-      if (R.fallOff > 10000) R.fallOff %= 1000;
-
-      u.uCamPos.value.set(cam.x, cam.y || 1.6, cam.z);
-      u.uWindOff.value.set(R.windOffX, R.windOffZ);
-      u.uFallOff.value = R.fallOff;
-      u.uWindVel.value.set(wx, wz);
-      u.uStreakDt.value = 0.032 + rInt * 0.012;
-      u.uMinY.value = Math.max(-0.2, (cam.y || 1.6) - 4.5);
-      syncWeatherFog(u);
+      const streakDt = 0.032 + rInt * 0.012;
+      const minY = Math.max(-0.2, (cam.y || 1.6) - 4.5);
+      const roofs = R._nearRoofs, rc = roofs.length;
+      const p = R.pos, bx = R.bx, by = R.by, bz = R.bz, spd = R.spd, box = R.BOX, H = R.H;
+      let k = 0;
+      for (let i = 0; i < activeN; i++) {
+        let x = bx[i] + wx * dt;
+        let z = bz[i] + wz * dt;
+        let y = by[i] - spd[i] * dt;
+        if (x - cam.x > half) x -= box; else if (x - cam.x < -half) x += box;
+        if (z - cam.z > half) z -= box; else if (z - cam.z < -half) z += box;
+        if (y < minY) {
+          y += H;
+          if (y < minY) y = minY + H;
+        }
+        bx[i] = x; by[i] = y; bz[i] = z;
+        let hidden = false;
+        for (let ri = 0; ri < rc; ri++) {
+          const b = roofs[ri];
+          if (x > b.minX && x < b.maxX && z > b.minZ && z < b.maxZ && y < (b.H || 10)) {
+            hidden = true;
+            break;
+          }
+        }
+        if (hidden) continue;
+        p[k] = x; p[k + 1] = y + spd[i] * streakDt; p[k + 2] = z;
+        p[k + 3] = x + wx * streakDt; p[k + 4] = y; p[k + 5] = z + wz * streakDt;
+        k += 6;
+      }
+      R.lines.geometry.setDrawRange(0, k / 3);
+      R.lines.geometry.attributes.position.needsUpdate = true;
     };
 
     W.scatterBirdsAt = function (pos, radius, time) {
@@ -8843,23 +8680,6 @@
       const n = W.pineCount || 0;
       const wantR = (!pos || forceAll) ? 9999 : (isPotato ? 64 : (S.viewDistance === 'near' ? 86 : S.viewDistance === 'far' ? 168 : 118));
       const px = pos ? pos.x : 0, pz = pos ? pos.z : 0;
-      if (W._pineCullUniforms) {
-        if (W.pineTrunk.count !== n || W.pineTop.count !== n) {
-          W.pineTrunk.instanceMatrix.array.set(W.pineOrigMatrices);
-          W.pineTrunk.count = n;
-          W.pineTop.count = n;
-          W.pineTrunk.instanceMatrix.updateRange = { offset: 0, count: n * 16 };
-          W.pineTrunk.instanceMatrix.needsUpdate = true;
-        }
-        W.pineTrunk.visible = n > 0;
-        W.pineTop.visible = n > 0;
-        W._pineCullUniforms.uCullPos.value.set(px, pz);
-        W._pineCullUniforms.uCullR2.value = wantR >= 9000 ? 1e9 : (wantR + 14) * (wantR + 14);
-        W._lastPineCullX = px;
-        W._lastPineCullZ = pz;
-        W._lastPineCullR = wantR;
-        return;
-      }
       const d2 = pos ? ((px - W._lastPineCullX) * (px - W._lastPineCullX) + (pz - W._lastPineCullZ) * (pz - W._lastPineCullZ)) : 9e9;
       if (W._lastPineCullR === wantR && (wantR >= 9000 || d2 < 36.0)) return;
       W._lastPineCullX = px;
@@ -9066,12 +8886,11 @@
       W.flyingDebris.length = 0;
       W.pineCoords = null;
       W.pineOrigMatrices = null;
-      W._pineCullUniforms = null;
       W._titleStaticCull = null;
       W._titleSpecialRoots = null;
       W._keepStaticGeos = null;
-      if (W.dust) { W.dust.mat = null; }
-      if (W.rain) { W.rain.mat = null; W.rain._roofBounds = null; W.rain._roofTops = null; W.rain._nearRoofs.length = 0; }
+      if (W.dust) { W.dust.pos = null; W.dust.phase = null; W.dust.mat = null; }
+      if (W.rain) { W.rain.pos = null; W.rain.bx = null; W.rain.by = null; W.rain.bz = null; W.rain.spd = null; W.rain.mat = null; W.rain._nearRoofs.length = 0; }
     };
 
     W.spawn = new THREE.Vector3(1.2, 0, -HALF + 6);

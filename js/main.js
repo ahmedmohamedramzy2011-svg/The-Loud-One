@@ -2542,7 +2542,7 @@
       renderer = new THREE.WebGLRenderer({
         antialias: !!S.antialias,
         powerPreference: 'high-performance',
-        precision: (S.quality === 'potato' || S.quality === 'low') ? 'mediump' : 'highp',
+        precision: 'highp',
       });
       try {
         const gl = renderer.getContext();
@@ -2551,7 +2551,7 @@
         _isSoftwareGl = /swiftshader|llvmpipe|softpipe|software|mesa offscreen|microsoft basic render/i.test(rName);
       } catch (e) { _isSoftwareGl = false; }
       renderer.outputEncoding = THREE.sRGBEncoding;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMapping = (!useUltra && S.quality === 'potato') ? THREE.LinearToneMapping : THREE.ACESFilmicToneMapping;
       renderer.shadowMap.enabled = S.shadows !== 'off';
       renderer.shadowMap.type = THREE.PCFShadowMap;
       _builtRendererAntialias = !!S.antialias;
@@ -2631,6 +2631,8 @@
       document.body.classList.toggle('sub-large', S.subtitleSize === 'large');
       document.body.classList.toggle('sub-xl', S.subtitleSize === 'xl');
       document.body.classList.toggle('reduced-fx', !!S.reducedFlashShake);
+      const wantTone = isPotato ? THREE.LinearToneMapping : THREE.ACESFilmicToneMapping;
+      if (renderer.toneMapping !== wantTone) renderer.toneMapping = wantTone;
       renderer.toneMappingExposure = _nvgHemiSaved
         ? Math.max(1.15 * S.brightness * 1.45, 1.6)
         : 1.15 * S.brightness;
@@ -5151,12 +5153,12 @@
         world.pineTrunk.visible = false;
         world.pineTop.visible = false;
       } else {
-        if (world._pineCullUniforms) world._pineCullUniforms.uCullR2.value = 1e9;
         const n = world.pineCount || 0;
         const coords = world.pineCoords;
         const src = world.pineOrigMatrices;
         const dstT = world.pineTrunk.instanceMatrix.array;
         const dstC = world.pineTop.instanceMatrix.array;
+        const sharedBuf = (dstC === dstT);
         const camX = _titleCullCam.position.x, camZ = _titleCullCam.position.z;
         const nearR2 = 22 * 22;
         const maxR2 = (cullFar + 18) * (cullFar + 18);
@@ -5173,7 +5175,7 @@
           }
           const sOff = i * 16, dOff = k * 16;
           dstT.set(src.subarray(sOff, sOff + 16), dOff);
-          dstC.set(src.subarray(sOff, sOff + 16), dOff);
+          if (!sharedBuf) dstC.set(src.subarray(sOff, sOff + 16), dOff);
           k++;
         }
         world.pineTrunk.count = k;
@@ -5182,9 +5184,11 @@
         world.pineTop.visible = k > 0;
         if (k > 0) {
           world.pineTrunk.instanceMatrix.updateRange = { offset: 0, count: k * 16 };
-          world.pineTop.instanceMatrix.updateRange = { offset: 0, count: k * 16 };
           world.pineTrunk.instanceMatrix.needsUpdate = true;
-          world.pineTop.instanceMatrix.needsUpdate = true;
+          if (!sharedBuf) {
+            world.pineTop.instanceMatrix.updateRange = { offset: 0, count: k * 16 };
+            world.pineTop.instanceMatrix.needsUpdate = true;
+          }
         }
       }
     }
@@ -5308,16 +5312,19 @@
     }
     if (world.pineTrunk && world.pineTop && world.pineOrigMatrices) {
       const n = world.pineCount || 0;
+      const sharedBuf = (world.pineTop.instanceMatrix === world.pineTrunk.instanceMatrix);
       world.pineTrunk.instanceMatrix.array.set(world.pineOrigMatrices);
-      world.pineTop.instanceMatrix.array.set(world.pineOrigMatrices);
+      if (!sharedBuf) world.pineTop.instanceMatrix.array.set(world.pineOrigMatrices);
       world.pineTrunk.count = n;
       world.pineTop.count = n;
       world.pineTrunk.visible = true;
       world.pineTop.visible = true;
       world.pineTrunk.instanceMatrix.updateRange = { offset: 0, count: n * 16 };
-      world.pineTop.instanceMatrix.updateRange = { offset: 0, count: n * 16 };
       world.pineTrunk.instanceMatrix.needsUpdate = true;
-      world.pineTop.instanceMatrix.needsUpdate = true;
+      if (!sharedBuf) {
+        world.pineTop.instanceMatrix.updateRange = { offset: 0, count: n * 16 };
+        world.pineTop.instanceMatrix.needsUpdate = true;
+      }
       world._lastPineCullR = -1;
     }
     if (world.moonLight) {
