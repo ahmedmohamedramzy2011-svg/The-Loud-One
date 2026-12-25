@@ -377,8 +377,11 @@ window.LO = window.LO || {};
 
     const lightOn = this.alive && !this.downed && !this.hidden && !this.firstPersonHidden && this.flashOn;
     this.lightActive = lightOn;
-    this.cone.visible = visible && lightOn;
-    this.headlampLensMat.color.setHex(lightOn ? 0xfff4cf : 0x2a2a2a);
+    if (this.cone.visible !== (visible && lightOn)) this.cone.visible = visible && lightOn;
+    if (this._lastLensOn !== lightOn) {
+      this._lastLensOn = lightOn;
+      this.headlampLensMat.color.setHex(lightOn ? 0xfff4cf : 0x2a2a2a);
+    }
 
     if (this.burstPower > 0.05 && !this.firstPersonHidden) {
       this.burstPower *= Math.exp(-dt * 24);
@@ -388,6 +391,7 @@ window.LO = window.LO || {};
 
     if (!visible) return;
 
+    const legs = this.legs;
     if (this.downed) {
       // Collapsed crawl posture
       this.hip.position.y = 0.25 + (this.moving ? Math.abs(Math.sin(this.walkPhase * 0.6)) * 0.03 : 0);
@@ -399,10 +403,11 @@ window.LO = window.LO || {};
       this.armR.rotation.x += (0.85 - this.armR.rotation.x) * k;
       this.armR.rotation.z += (0 - this.armR.rotation.z) * k;
       if (this.moving) this.walkPhase += dt * 4.5;
-      this.legs.forEach(L => {
+      for (let li = 0; li < legs.length; li++) {
+        const L = legs[li];
         L.thigh.rotation.x += (1.12 - L.thigh.rotation.x) * k;
         L.knee.rotation.x += (0.88 - L.knee.rotation.x) * k;
-      });
+      }
       if (!this.downedSprite) {
         const ds = makeDownedSprite();
         this.downedSprite = ds.sprite;
@@ -413,15 +418,21 @@ window.LO = window.LO || {};
       }
       if (this.tagSprite) this.tagSprite.visible = false;
       if (this.downedSprite) {
-        const dist = camPos ? Math.hypot(this.pos.x - camPos.x, this.pos.z - camPos.z) : 0;
-        this.downedSprite.visible = dist < 38;
-        this.downedSprite.material.opacity = Math.max(0.25, Math.min(0.98, (38 - dist) / 10));
-        this.downedSprite.position.y = 1.32 + Math.sin(performance.now() * 0.006) * 0.05;
+        const dx = camPos ? this.pos.x - camPos.x : 0;
+        const dz = camPos ? this.pos.z - camPos.z : 0;
+        const d2 = dx * dx + dz * dz;
+        const showDown = d2 < 38 * 38;
+        if (this.downedSprite.visible !== showDown) this.downedSprite.visible = showDown;
+        if (showDown) {
+          const dist = Math.sqrt(d2);
+          this.downedSprite.material.opacity = Math.max(0.25, Math.min(0.98, (38 - dist) / 10));
+          this.downedSprite.position.y = 1.32 + Math.sin(performance.now() * 0.006) * 0.05;
+        }
       }
       return;
     }
 
-    if (this.downedSprite) this.downedSprite.visible = false;
+    if (this.downedSprite && this.downedSprite.visible) this.downedSprite.visible = false;
 
     // Crouch posture
     const ck = this.crouch;
@@ -437,12 +448,14 @@ window.LO = window.LO || {};
       this.walkPhase += dt * rate;
       const s = Math.sin(this.walkPhase);
       const amp = this.sprinting ? 0.68 : (ck > 0.5 ? 0.30 : 0.46);
-      this.legs.forEach(L => {
+      const kneeMult = this.sprinting ? 0.75 : 0.42;
+      for (let li = 0; li < legs.length; li++) {
+        const L = legs[li];
         const lp = this.walkPhase + (L.side > 0 ? Math.PI : 0);
         const sw = Math.sin(lp) * amp;
         L.thigh.rotation.x = sw + ck * 0.35;
-        L.knee.rotation.x = Math.max(0, -Math.cos(lp)) * (this.sprinting ? 0.75 : 0.42) + ck * 0.55;
-      });
+        L.knee.rotation.x = Math.max(0, -Math.cos(lp)) * kneeMult + ck * 0.55;
+      }
       this.hip.position.y += Math.abs(Math.cos(this.walkPhase)) * 0.035;
       this.armL.rotation.x = -s * amp * 0.8;
 
@@ -451,8 +464,8 @@ window.LO = window.LO || {};
       if (sgn !== this.lastStepSign) {
         this.lastStepSign = sgn;
         if (camPos && LO.audio && LO.audio.footstepAt) {
-          const d = Math.hypot(this.pos.x - camPos.x, this.pos.z - camPos.z);
-          if (d < 36) {
+          const dx = this.pos.x - camPos.x, dz = this.pos.z - camPos.z;
+          if (dx * dx + dz * dz < 36 * 36) {
             const indoor = this.world && this.world.isIndoor ? this.world.isIndoor(this.pos) : false;
             const inForest = this.world && this.world.isForest ? this.world.isForest(this.pos) : false;
             LO.audio.footstepAt(this.pos, this.sprinting ? 'run' : ck > 0.5 ? 'crouch' : 'walk', indoor, inForest);
@@ -460,10 +473,11 @@ window.LO = window.LO || {};
         }
       }
     } else {
-      this.legs.forEach(L => {
+      for (let li = 0; li < legs.length; li++) {
+        const L = legs[li];
         L.thigh.rotation.x += (ck * 0.35 - L.thigh.rotation.x) * k;
         L.knee.rotation.x += (ck * 0.55 - L.knee.rotation.x) * k;
-      });
+      }
       this.armL.rotation.x += (0 - this.armL.rotation.x) * k;
     }
 
@@ -474,12 +488,17 @@ window.LO = window.LO || {};
     this.armR.rotation.x += (targetArmRx - this.armR.rotation.x) * k;
     this.armR.rotation.z += ((this.cameraUp ? -0.25 : 0) - this.armR.rotation.z) * k;
 
-    // Nametag visibility fades beyond 20m
+    // Nametag visibility fades beyond 24m
     if (this.tagSprite && camPos) {
-      const dist = Math.hypot(this.pos.x - camPos.x, this.pos.z - camPos.z);
-      this.tagSprite.visible = dist < 24;
-      this.tagSprite.material.opacity = Math.max(0, Math.min(0.9, (24 - dist) / 8));
-      this.tagSprite.position.y = 2.02 - ck * 0.42;
+      const dx = this.pos.x - camPos.x, dz = this.pos.z - camPos.z;
+      const d2 = dx * dx + dz * dz;
+      const showTag = d2 < 24 * 24;
+      if (this.tagSprite.visible !== showTag) this.tagSprite.visible = showTag;
+      if (showTag) {
+        const dist = Math.sqrt(d2);
+        this.tagSprite.material.opacity = Math.max(0, Math.min(0.9, (24 - dist) / 8));
+        this.tagSprite.position.y = 2.02 - ck * 0.42;
+      }
     }
   };
 

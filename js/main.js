@@ -559,9 +559,6 @@
     }
     return totalAlive > 0 && escapedAlive === totalAlive;
   }
-  function anyLivingPlayerAtopTower() {
-    return getTowerPresence().onTower > 0;
-  }
   function anyLivingPlayerOnZipline() {
     if (state === 'play' && player && player.alive !== false && player.onZipline) return true;
     if (Net && Net.isCoop && Net.isCoop() && remotePlayers) {
@@ -1044,6 +1041,14 @@
     const stepsEl = hudEl('objSteps', () => $('obj-steps'));
     if (!stepsEl || !world) return;
     const ext = !!(V().extendedMission);
+    const gc = ext ? gensCount() : 0;
+    const phase = ext ? mission.phase : '';
+    const stalled = ext && phase === 'uploading' && isUploadStalledForDish();
+    const upPct = ext ? Math.min(100, Math.round((mission.uploadProgress / (mission.uploadDuration || 50)) * 100)) : 0;
+    const evSecN = (ext && phase === 'evacuate') ? Math.max(0, Math.ceil(mission.evacTimer)) : -1;
+    const sig = `${ext ? 1 : 0}|${evidenceCount}|${EVIDENCE_NEEDED}|${gc}|${phase}|${stalled ? 1 : 0}|${upPct}|${evSecN}`;
+    if (sig === _hc.objStepsSig) return;
+    _hc.objStepsSig = sig;
     const evDone = evidenceCount >= EVIDENCE_NEEDED;
     let html = '';
     const addStep = (cls, label, val) => {
@@ -1054,19 +1059,16 @@
       addStep(evDone ? 'done' : 'active', 'Photograph Evidence', `${evidenceCount}/${EVIDENCE_NEEDED}`);
       addStep(evDone ? 'active' : 'pending', 'Await Rescue Signal', evDone ? 'ACTIVE' : '');
     } else {
-      const gc = gensCount();
       const gensDone = gc >= 3;
-      const isUp = mission.phase === 'uploading';
-      const isEvac = mission.phase === 'evacuate';
-      const stalled = isUp && isUploadStalledForDish();
+      const isUp = phase === 'uploading';
+      const isEvac = phase === 'evacuate';
       addStep(evDone ? 'done' : 'active', 'Photograph Evidence', `${evidenceCount}/${EVIDENCE_NEEDED}`);
       addStep(gensDone ? 'done' : (evDone || gc > 0 ? 'active' : 'pending'), 'Restore Generators', `${gc}/3`);
-      const upPct = Math.min(100, Math.round((mission.uploadProgress / (mission.uploadDuration || 50)) * 100));
       const upCls = isEvac ? 'done' : ((isUp || (evDone && gensDone)) ? 'active' : 'pending');
       const upLabel = stalled ? 'Install Satellite Dish' : 'Cell Tower Uplink';
       const upVal = isEvac ? 'DONE' : (stalled ? '50%' : (isUp ? `${upPct}%` : ''));
       addStep(upCls, upLabel, upVal);
-      const evSec = isEvac ? `${Math.max(0, Math.ceil(mission.evacTimer))}s` : '';
+      const evSec = isEvac ? `${evSecN}s` : '';
       addStep(isEvac ? 'urgent' : 'pending', 'Evacuate at Patrol Car', evSec);
     }
     if (html !== _hc.objStepsHtml) {
@@ -8110,7 +8112,7 @@
     }
 
     // Subtle storm HUD badge showing active noise masking
-    const sBadge = $('storm-hud-badge');
+    const sBadge = hudEl('stormBadge', () => $('storm-hud-badge'));
     if (sBadge) {
       const showStorm = state === 'play' && storm.rain >= 0.32 && !A.still && adminWindOverride !== 'still';
       if (sBadge.hidden === showStorm) sBadge.hidden = !showStorm;
@@ -8180,7 +8182,7 @@
       A.setWind(0, 0, 1.2);
       A.setForestWindRustle && A.setForestWindRustle(0, 0, 0, 0.2);
       A.setStillness(false);
-      document.body.classList.remove('still');
+      if (_hc.bodyStill !== false) { _hc.bodyStill = false; document.body.classList.remove('still'); }
       world.updateWind(dt, 0.35 + storm.rain * 0.45, camera.position, gameTime);
       return;
     }
@@ -8198,7 +8200,7 @@
     A.setForestWindRustle && A.setForestWindRustle(still ? 0 : windStrength, gust, world.forestProximity ? world.forestProximity(player.pos) : 0, still ? 0.01 : 0.75);
     // when the wind dies, everything else dies with it: sounds, voices, text
     A.setStillness(still);
-    document.body.classList.toggle('still', still);
+    if (_hc.bodyStill !== still) { _hc.bodyStill = still; document.body.classList.toggle('still', still); }
     world.updateWind(dt, windStrength * (0.6 + gust * 0.6), camera.position, gameTime);
   }
 
@@ -9830,28 +9832,32 @@
           }
           // entity proximity layer: rustling forest + wind chimes grow in frequency and volume when any entity is nearby
           let entNear = Math.max(0, 1 - d / 46);
-          if (fastone && fastone.state !== 'idle' && fastone.root) {
-            const df = Math.hypot(fastone.root.position.x - player.pos.x, fastone.root.position.z - player.pos.z);
-            entNear = Math.max(entNear, Math.max(0, 1 - df / 32));
+          let fastDist = 999;
+          if (fastone && fastone.state !== 'idle' && fastone.pos) {
+            const fdx = fastone.pos.x - player.pos.x, fdz = fastone.pos.z - player.pos.z;
+            const fd2 = fdx * fdx + fdz * fdz;
+            if (fd2 < 42 * 42) fastDist = Math.sqrt(fd2);
+            if (fastDist < 32) entNear = Math.max(entNear, 1 - fastDist / 32);
           }
           if (sneaky && sneaky.attacking) entNear = Math.max(entNear, 0.85);
           if (moths && moths.moths) {
-            let dm = 999;
-            for (let mi = 0; mi < moths.moths.length; mi++) {
-              const m = moths.moths[mi];
+            let dm2 = 22 * 22;
+            const mArr = moths.moths;
+            for (let mi = 0; mi < mArr.length; mi++) {
+              const m = mArr[mi];
               if (!m.active) continue;
-              const distM = Math.hypot(m.g.position.x - player.pos.x, m.g.position.z - player.pos.z);
-              if (distM < dm) dm = distM;
+              const mdx = m.g.position.x - player.pos.x, mdz = m.g.position.z - player.pos.z;
+              const d2 = mdx * mdx + mdz * mdz;
+              if (d2 < dm2) dm2 = d2;
             }
-            if (dm < 22) entNear = Math.max(entNear, Math.max(0, 1 - dm / 22) * 0.72);
+            if (dm2 < 484) entNear = Math.max(entNear, Math.max(0, 1 - Math.sqrt(dm2) / 22) * 0.72);
           }
           A.setProximityAmbient && A.setProximityAmbient(verNow.proximityAmbient && !A.still ? entNear : 0);
           const sirenGrowlAmt = (A.still || d >= 44) ? 0 : Math.pow(1 - d / 44, 1.35) * (siren.state === 'hunt' ? 1.0 : siren.state === 'wander' ? 0.45 : 0.78);
           A.setSirenGrowl && A.setSirenGrowl(sirenGrowlAmt, siren.pos);
           let fastGrowlAmt = 0;
-          if (!A.still && fastone && fastone.state !== 'idle' && fastone.state !== 'cooldown' && fastone.pos) {
-            const dfG = Math.hypot(fastone.pos.x - player.pos.x, fastone.pos.z - player.pos.z);
-            if (dfG < 42) fastGrowlAmt = Math.pow(1 - dfG / 42, 1.25);
+          if (!A.still && fastone && fastone.state !== 'idle' && fastone.state !== 'cooldown' && fastDist < 42) {
+            fastGrowlAmt = Math.pow(1 - fastDist / 42, 1.25);
           }
           A.setFastGrowl && A.setFastGrowl(fastGrowlAmt, fastone && fastone.pos);
           A.updateBirdsong && A.updateBirdsong(simDt, player.pos, player.indoor, world.HALF, !!verNow.extBirdsong, birdDisturbed && !!verNow.birdFade);
@@ -9902,7 +9908,21 @@
       if (world && world.updateWind) world.updateWind(dt, 0.5, camera.position, gameTime);
       const skipCull = !!(cutCtx && cutCtx.skipWorldCull);
       const skipLamps = !!(cutCtx && cutCtx.skipWorldLamps);
-      if (world) world.update(dt, gameTime += dt, { still: false, enabled: !!V().forestBirds, pos: camera.position, skipPineCull: skipCull, skipFenceCull: skipCull, skipLamps });
+      if (world) {
+        _worldUpdateOpts.pos = camera.position;
+        _worldUpdateOpts.disturbed = false;
+        _worldUpdateOpts.still = false;
+        _worldUpdateOpts.enabled = !!V().forestBirds;
+        _worldUpdateOpts.threats = null;
+        _worldUpdateOpts.onScatter = null;
+        _worldUpdateOpts.skipPineCull = skipCull;
+        _worldUpdateOpts.skipFenceCull = skipCull;
+        _worldUpdateOpts.skipLamps = skipLamps;
+        world.update(dt, gameTime += dt, _worldUpdateOpts);
+        _worldUpdateOpts.skipPineCull = false;
+        _worldUpdateOpts.skipFenceCull = false;
+        _worldUpdateOpts.skipLamps = false;
+      }
     } else if (state === 'spectate') {
       gameTime += dt;
       LO.ambush.now = gameTime;
@@ -13506,21 +13526,22 @@ function boot() {
   else boot();
 
   function updateCoopTeamHUD() {
-    const el = document.getElementById('coop-team-hud');
+    const el = hudEl('coopTeamHud', () => document.getElementById('coop-team-hud'));
     if (!el) return;
     if (!window.LO || !LO.Net || LO.Net.mode === 'solo') {
-      el.classList.remove('show');
+      if (_hc.coopHudShow !== false) { _hc.coopHudShow = false; el.classList.remove('show'); }
       if (lastCoopHudHtml !== '') {
         lastCoopHudHtml = '';
         el.innerHTML = '';
       }
       return;
     }
-    el.classList.add('show');
-    const list = Array.isArray(LO.Net.players) ? LO.Net.players.filter(p => p && !p.hiddenAdmin) : [];
+    if (_hc.coopHudShow !== true) { _hc.coopHudShow = true; el.classList.add('show'); }
+    const rawPlayers = Array.isArray(LO.Net.players) ? LO.Net.players : [];
     let html = '';
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
+    for (let i = 0; i < rawPlayers.length; i++) {
+      const p = rawPlayers[i];
+      if (!p || p.hiddenAdmin) continue;
       const rp = p.id !== LO.Net.localId ? remotePlayers.get(p.id) : null;
       const hp = p.id === LO.Net.localId && player ? player.health : (rp ? rp.health : p.health);
       const isDead = p.left || p.alive === false;

@@ -578,30 +578,33 @@ window.LO = window.LO || {};
     return triggered;
   };
 
+  Hazards.prototype._addPlayerNoise = function (player, siren, radius, kind) {
+    if (!player) return;
+    if (player.addNoise) player.addNoise(radius);
+    else if (!(LO.admin && LO.admin.zeroNoise)) {
+      player.spike = Math.max(player.spike || 0, radius);
+      player.noiseRadius = Math.max(player.noiseRadius || 0, player.spike);
+    }
+    if (siren && siren.hearNoise && !(LO.admin && LO.admin.zeroNoise)) siren.hearNoise(player.pos, radius);
+    if (this.onNoise && !(LO.admin && LO.admin.zeroNoise)) this.onNoise(player.pos, radius, kind || 'hazard');
+  };
+
   Hazards.prototype.update = function (dt, player, siren, time) {
     const V = LO.ver ? LO.ver() : { hazards: true };
     const enabled = V.hazards !== false && !(LO.admin && LO.admin.noHazards);
-    this.root.visible = enabled;
+    if (this.root.visible !== enabled) this.root.visible = enabled;
     if (!enabled) return;
 
     const pPos = player && player.pos ? player.pos : null;
     const crouching = !!(player && (player.crouching || player.crouch > 0.5));
-    const moving = !!(player && !player.hidden && (player.moving || player.speedNow > 0.45 || (player.vel && Math.hypot(player.vel.x, player.vel.z) > 0.45)));
+    const moving = !!(player && !player.hidden && (player.moving || player.speedNow > 0.45 || (player.vel && (player.vel.x * player.vel.x + player.vel.z * player.vel.z) > 0.2025)));
     const invuln = !!(LO.admin && (LO.admin.god || LO.admin.godMode));
-    const addPlayerNoise = (radius, kind) => {
-      if (!player) return;
-      if (player.addNoise) player.addNoise(radius);
-      else if (!(LO.admin && LO.admin.zeroNoise)) {
-        player.spike = Math.max(player.spike || 0, radius);
-        player.noiseRadius = Math.max(player.noiseRadius || 0, player.spike);
-      }
-      if (siren && siren.hearNoise && !(LO.admin && LO.admin.zeroNoise)) siren.hearNoise(player.pos, radius);
-      if (this.onNoise && !(LO.admin && LO.admin.zeroNoise)) this.onNoise(player.pos, radius, kind || 'hazard');
-    };
+    const addPlayerNoise = (radius, kind) => this._addPlayerNoise(player, siren, radius, kind);
 
+    const qual = (LO.settings && LO.settings.quality) || 'medium';
     const vd = (LO.settings && LO.settings.viewDistance) || 'medium';
     const noFog = !!(LO.admin && LO.admin.noFog);
-    const hazCullR = (!pPos || noFog) ? 9999 : (vd === 'near' ? 85 : vd === 'far' ? 165 : 115);
+    const hazCullR = (!pPos || noFog) ? 9999 : (qual === 'potato' ? 56 : (vd === 'near' ? 85 : vd === 'far' ? 165 : 115));
     const hazCullR2 = hazCullR * hazCullR;
 
     for (let i = 0; i < this.list.length; i++) {
@@ -620,14 +623,15 @@ window.LO = window.LO || {};
         const on = cyc < h.activeLen;
         const warning = !on && cyc > h.cycleLen - h.warnLen;
         h.activeNow = on;
+        const nextMode = on ? 2 : (warning ? 1 : 0);
         if (on) {
-          const pulse = 0.55 + Math.abs(Math.sin(time * 28 + h.phase)) * 0.45;
-          h.arcMat.opacity = pulse;
-          h.arcMat.color.setHex(0x88e8ff);
+          h.arcMat.opacity = 0.55 + Math.abs(Math.sin(time * 28 + h.phase)) * 0.45;
+          if (h._pMode !== nextMode) { h._pMode = nextMode; h.arcMat.color.setHex(0x88e8ff); }
         } else if (warning) {
           h.arcMat.opacity = 0.25 + 0.25 * Math.sin(time * 42);
-          h.arcMat.color.setHex(0xffc966);
-        } else {
+          if (h._pMode !== nextMode) { h._pMode = nextMode; h.arcMat.color.setHex(0xffc966); }
+        } else if (h._pMode !== 0) {
+          h._pMode = 0;
           h.arcMat.opacity = 0;
         }
         if (pPos && on && h.hitCd <= 0 && !player.hidden) {
@@ -665,15 +669,19 @@ window.LO = window.LO || {};
         const venting = cyc >= h.quietLen + h.warnLen;
         h.activeNow = venting;
         if (venting) {
-          h.plume.visible = true;
+          if (h._sMode !== 2) { h._sMode = 2; h.plume.visible = true; }
           h.steamMat.opacity = 0.42 + Math.sin(time * 24 + h.phase) * 0.12;
           const sc = 0.92 + Math.sin(time * 32) * 0.1;
           h.plume.scale.set(sc, 1.0 + Math.cos(time * 20) * 0.08, sc);
         } else if (warning) {
-          h.plume.visible = true;
-          h.steamMat.opacity = 0.16;
-          h.plume.scale.set(0.45, 0.35, 0.45);
-        } else {
+          if (h._sMode !== 1) {
+            h._sMode = 1;
+            h.plume.visible = true;
+            h.steamMat.opacity = 0.16;
+            h.plume.scale.set(0.45, 0.35, 0.45);
+          }
+        } else if (h._sMode !== 0) {
+          h._sMode = 0;
           h.plume.visible = false;
           h.steamMat.opacity = 0;
         }

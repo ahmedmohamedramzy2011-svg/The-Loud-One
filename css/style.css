@@ -1760,7 +1760,7 @@ body.still #bars label, body.still #health-num, body.still .hide-text {
 #exposure { position: absolute; left: 50%; top: 52%; transform: translate(-50%, -50%) scale(var(--s, 0.3)); opacity: 0; filter: blur(var(--b, 6px)); transition: opacity 0.3s; }
 #exposure svg { height: 46vh; width: auto; display: block; }
 #exposure.twitch { animation: expoTwitch 0.18s infinite; }
-@keyframes expoTwitch { 0% { margin-left: 0; } 50% { margin-left: 5px; } 100% { margin-left: -4px; } }
+@keyframes expoTwitch { 0% { translate: 0 0; } 50% { translate: 5px 0; } 100% { translate: -4px 0; } }
 #exposure-face { position: fixed; inset: 0; z-index: 46; pointer-events: none; display: none; align-items: center; justify-content: center; background: radial-gradient(ellipse, rgba(30,30,30,0.5), #000 80%); }
 #exposure-face svg { height: 90vh; width: auto; filter: blur(2px) contrast(1.4); }
 #exposure-face.go { display: flex; animation: tenantJump 0.7s ease-out forwards; }
@@ -1780,7 +1780,7 @@ body.still #bars label, body.still #health-num, body.still .hide-text {
 #tenant-eye svg { width: min(22vw, 220px); height: auto; display: block; animation: tenantEye 3.2s infinite; }
 @keyframes tenantEye { 0%, 90%, 100% { transform: scaleY(1); } 93% { transform: scaleY(0.08); } }
 #hide-overlay.restless #tenant-eye { animation: eyeJitter 0.12s infinite; }
-@keyframes eyeJitter { 0% { margin-left: 0; margin-top: 0; } 50% { margin-left: 4px; margin-top: -3px; } 100% { margin-left: -3px; margin-top: 2px; } }
+@keyframes eyeJitter { 0% { translate: 0 0; } 50% { translate: 4px -3px; } 100% { translate: -3px 2px; } }
 
 /* ---------- Admin / Testing Panel ---------- */
 body:not(.testing-build) .admin-only { display: none !important; }
@@ -1788,13 +1788,6 @@ body:not(.testing-build) .admin-only { display: none !important; }
   margin-left: 8px; padding: 2px 6px; font-size: 10px; letter-spacing: 1.5px;
   border: 1px solid rgba(56,170,255,0.45); color: #8ad3ff; background: rgba(56,170,255,0.12);
 }
-#admin-footer-btn {
-  background: none; border: none; border-bottom: 1px dashed rgba(232,226,212,0.2);
-  color: #888; font-family: var(--font-body); font-size: 12px; letter-spacing: 2px;
-  padding: 6px 2px; margin: -6px 0; cursor: pointer; transition: color 0.15s, border-color 0.15s;
-}
-#admin-footer-btn:hover, #admin-footer-btn:focus-visible { color: var(--red); border-bottom-color: var(--red); outline: none; }
-body.touch #admin-footer-btn { touch-action: manipulation; }
 
 #admin-auth-modal { z-index: 70; }
 #admin-panel { z-index: 65; }

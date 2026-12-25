@@ -7131,15 +7131,19 @@
       const fullbright = !!(LO.admin && LO.admin.fullbright);
 
       if (W.stars && W.stars.material) {
-        W.stars.material.opacity = 0.45 * (1 - rInt * 0.85);
+        const sOp = 0.45 * (1 - rInt * 0.85);
+        if (W._lastStarOp !== sOp) { W._lastStarOp = sOp; W.stars.material.opacity = sOp; }
       }
       if (W.moonHalo && W.moonHalo.material) {
-        W.moonHalo.material.opacity = 1 - rInt * 0.72;
+        const mOp = 1 - rInt * 0.72;
+        if (W._lastMoonOp !== mOp) { W._lastMoonOp = mOp; W.moonHalo.material.opacity = mOp; }
       }
       if (W.skyMat) {
         if (fl > 0.01 && !fullbright) {
+          W._skyFlashActive = true;
           W.skyMat.color.setRGB(1 + fl * 4.2, 1 + fl * 5.0, 1 + fl * 7.2);
-        } else {
+        } else if (W._skyFlashActive !== false) {
+          W._skyFlashActive = false;
           W.skyMat.color.setRGB(1, 1, 1);
         }
       }
@@ -7152,8 +7156,10 @@
           W.hemi.intensity = W.baseLight.hemi * lightBoost * (1 - rInt * 0.22) + fl * 1.35;
           W.moonLight.intensity = W.baseLight.moon * lightBoost * (1 - rInt * 0.65) + fl * 2.15;
           if (fl > 0.02) {
+            W._moonPosDefault = false;
             W.moonLight.position.set((boltX || -0.45) * 110, 128, (boltZ || 0.85) * 110);
-          } else {
+          } else if (W._moonPosDefault !== true) {
+            W._moonPosDefault = true;
             W.moonLight.position.set(-60, 120, 110);
           }
         }
@@ -7343,8 +7349,24 @@
           else b.scareBoost = Math.max(0, b.scareBoost - dt * 0.22);
           const mul = still ? 0.45 : (1 + b.scareBoost * 0.85);
           b.ang += b.speed * mul * dt;
+          if (lowCull) {
+            const cdx = pPos.x - b.cx, cdz = pPos.z - b.cz;
+            const maxR = birdCullR + b.rx + b.rz;
+            if (cdx * cdx + cdz * cdz > maxR * maxR) {
+              if (g.visible) g.visible = false;
+              continue;
+            }
+          }
           const nx = b.cx + Math.cos(b.ang) * b.rx;
           const nz = b.cz + Math.sin(b.ang) * b.rz;
+          if (lowCull) {
+            const fdx = pPos.x - nx, fdz = pPos.z - nz;
+            if (fdx * fdx + fdz * fdz > birdCullR2) {
+              if (g.visible) g.visible = false;
+              continue;
+            }
+            if (!g.visible) g.visible = true;
+          }
           const ny = b.alt + Math.sin(t * 0.9 + b.phase) * b.bobAmp + b.scareBoost * 6.5;
           const tx = -Math.sin(b.ang) * b.rx * (b.speed >= 0 ? 1 : -1);
           const tz = Math.cos(b.ang) * b.rz * (b.speed >= 0 ? 1 : -1);
@@ -7497,6 +7519,29 @@
         }
       }
     };
+
+    function spawnTowerEmWave(em, time, maxR, dur, peakOp, tilt) {
+      for (let wi = 0; wi < em.waves.length; wi++) {
+        const w = em.waves[wi];
+        if (!w.active) {
+          w.active = true;
+          w.age = 0;
+          w.dur = dur;
+          w.maxR = maxR;
+          w.peakOp = peakOp;
+          w.tilt = tilt || 0;
+          w.mesh.visible = true;
+          w.mesh.rotation.set(w.tilt, (wi * 1.1) % 3.14, 0);
+          w.mesh.scale.setScalar(1.2);
+          w.mat.opacity = peakOp;
+          w.vMesh.visible = maxR > 30;
+          w.vMesh.rotation.set(Math.PI * 0.5, (wi * 0.85 + time) % 6.28, 0);
+          w.vMesh.scale.setScalar(1.2);
+          w.vMat.opacity = peakOp * 0.45;
+          return;
+        }
+      }
+    }
 
     W.update = function (dt, time, birdCtx) {
       W.updateBirds(dt, time, birdCtx);
@@ -7662,46 +7707,24 @@
         // Cell tower electromagnetic waves / signal rings (erupt across Hollow Creek at 100% uplink)
         if (ct.emSystem) {
           const em = ct.emSystem;
-          const spawnEmWave = (maxR, dur, peakOp, tilt) => {
-            for (let wi = 0; wi < em.waves.length; wi++) {
-              const w = em.waves[wi];
-              if (!w.active) {
-                w.active = true;
-                w.age = 0;
-                w.dur = dur;
-                w.maxR = maxR;
-                w.peakOp = peakOp;
-                w.tilt = tilt || 0;
-                w.mesh.visible = true;
-                w.mesh.rotation.set(w.tilt, (wi * 1.1) % 3.14, 0);
-                w.mesh.scale.setScalar(1.2);
-                w.mat.opacity = peakOp;
-                w.vMesh.visible = maxR > 30;
-                w.vMesh.rotation.set(Math.PI * 0.5, (wi * 0.85 + time) % 6.28, 0);
-                w.vMesh.scale.setScalar(1.2);
-                w.vMat.opacity = peakOp * 0.45;
-                return;
-              }
-            }
-          };
           if (em.surgeQueue > 0) {
             em.surgeStepCd -= dt;
             if (em.surgeStepCd <= 0) {
               const idx = em.surgeQueue--;
               em.surgeStepCd = 0.22;
-              spawnEmWave(155, 2.35, 0.85, (idx % 2 ? 0.14 : -0.10));
+              spawnTowerEmWave(em, time, 155, 2.35, 0.85, (idx % 2 ? 0.14 : -0.10));
             }
           } else if (ct.state === 'done') {
             em.pulseCd -= dt;
             if (em.pulseCd <= 0) {
               em.pulseCd = 1.05;
-              spawnEmWave(140, 2.2, 0.68, Math.sin(time * 1.7) * 0.18);
+              spawnTowerEmWave(em, time, 140, 2.2, 0.68, Math.sin(time * 1.7) * 0.18);
             }
           } else if (ct.state === 'uploading') {
             em.pulseCd -= dt;
             if (em.pulseCd <= 0) {
               em.pulseCd = 1.15;
-              spawnEmWave(14, 1.05, 0.34, 0);
+              spawnTowerEmWave(em, time, 14, 1.05, 0.34, 0);
             }
           }
 
@@ -7810,9 +7833,18 @@
         }
       }
       if (W.basementKey && !W.basementKey.taken && W.basementKey.glow) {
-        const ks = 0.8 + 0.22 * Math.sin(time * 3.6);
-        W.basementKey.glow.scale.set(0.95 * ks, 0.95 * ks, 1);
+        const bk = W.basementKey;
+        let pulseKey = true;
+        if (pPos && !noFog) {
+          const kdx = pPos.x - bk.pos.x, kdz = pPos.z - bk.pos.z;
+          if (kdx * kdx + kdz * kdz > 42 * 42) pulseKey = false;
+        }
+        if (pulseKey) {
+          const ks = 0.8 + 0.22 * Math.sin(time * 3.6);
+          bk.glow.scale.set(0.95 * ks, 0.95 * ks, 1);
+        }
       }
+      let inOrNearBasement = false;
       if (W.secretBasement) {
         const sb = W.secretBasement;
         const targetOpen = sb.locked ? 0 : 1;
@@ -7820,7 +7852,11 @@
           sb.openT += (targetOpen - sb.openT) * Math.min(1, dt * 4.5);
           if (sb.doorPivot) sb.doorPivot.rotation.y = sb.openT * (sb.swingSign || -1) * (sb.openAngle || 1.57);
         }
-        if (pPos && (pPos.y < -0.15 || (sb.openT > 0.2 && Math.hypot(pPos.x - sb.doorPos.x, pPos.z - sb.doorPos.z) < 8.5))) {
+        if (pPos) {
+          const bdx = pPos.x - sb.doorPos.x, bdz = pPos.z - sb.doorPos.z;
+          inOrNearBasement = pPos.y < -0.15 || (sb.openT > 0.2 && (bdx * bdx + bdz * bdz) < 72.25);
+        }
+        if (inOrNearBasement) {
           const stabActive = !(W.signalStabilizer && W.signalStabilizer.taken);
           if (sb.haloGroup) {
             sb.haloGroup.rotation.y = time * (stabActive ? 0.45 : 0.14);
@@ -7845,12 +7881,12 @@
             for (let li = 0; li < sb.blinkLeds.length; li++) {
               const led = sb.blinkLeds[li];
               const on = Math.sin(time * 4.2 + led.phase) > -0.15;
-              led.mat.color.setHex(on ? led.base : 0x10161c);
+              if (led._on !== on) { led._on = on; led.mat.color.setHex(on ? led.base : 0x10161c); }
             }
           }
         }
       }
-      if (W.signalStabilizer && !W.signalStabilizer.taken) {
+      if (inOrNearBasement && W.signalStabilizer && !W.signalStabilizer.taken) {
         const st = W.signalStabilizer;
         if (st.ringA) { st.ringA.rotation.x = time * 1.3; st.ringA.rotation.y = time * 0.8; }
         if (st.ringB) { st.ringB.rotation.z = -time * 1.05; st.ringB.rotation.x = Math.PI * 0.25 + time * 0.55; }
@@ -7910,7 +7946,7 @@
             if (slot && slot.light) slot.light.intensity = 0;
           }
         }
-      } else if (pPos && (pPos.y < -0.15 || (W.secretBasement && W.secretBasement.openT > 0.2 && Math.hypot(pPos.x - W.secretBasement.doorPos.x, pPos.z - W.secretBasement.doorPos.z) < 8.5)) && W.secretBasement && W.interiorPool && W.interiorPool.length) {
+      } else if (inOrNearBasement && W.secretBasement && W.interiorPool && W.interiorPool.length) {
         const sb = W.secretBasement;
         const stabActive = !(W.signalStabilizer && W.signalStabilizer.taken);
         const s0 = W.interiorPool[0];

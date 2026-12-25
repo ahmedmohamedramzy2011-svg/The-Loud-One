@@ -892,7 +892,7 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
   FastOne.prototype.update = function (dt, playerOrList, camera, siren, time) {
     this.updateSplinters(dt);
     const isMulti = Array.isArray(playerOrList);
-    const allPlayers = isMulti ? playerOrList : [playerOrList];
+    const allPlayers = isMulti ? playerOrList : (this._singlePlayerBuf ? (this._singlePlayerBuf[0] = playerOrList, this._singlePlayerBuf) : (this._singlePlayerBuf = [playerOrList]));
     const localPlayer = allPlayers[0];
 
     if (LO.admin && LO.admin.freezeAllEntities) {
@@ -906,10 +906,6 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
       return;
     }
 
-    const resolveTarget = () => {
-      if (!isMulti) return localPlayer;
-      return allPlayers.find(p => p && p.id === this.targetPlayerId) || null;
-    };
     const isTargetLocal = t => !isMulti || (t && t === localPlayer);
     const getHidingSpot = t => {
       if (!t) return null;
@@ -921,7 +917,14 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
       return null;
     };
 
-    let player = resolveTarget();
+    let player = localPlayer;
+    if (isMulti) {
+      player = null;
+      for (let i = 0; i < allPlayers.length; i++) {
+        const p = allPlayers[i];
+        if (p && p.id === this.targetPlayerId) { player = p; break; }
+      }
+    }
 
     if (this.state !== 'idle' && (!player || player.calm || !player.alive || player.downed)) {
       this.clearHighlight();
@@ -930,7 +933,8 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         this.state = 'forest_retreat';
         this.forestT = 0;
         const rp = (player && player.pos) || { x: 0, z: 0 };
-        this.retreatDir = new V3(this.pos.x - rp.x, 0, this.pos.z - rp.z).normalize();
+        this._retreatDir.set(this.pos.x - rp.x, 0, this.pos.z - rp.z).normalize();
+        this.retreatDir = this._retreatDir;
       }
     }
 
@@ -941,6 +945,9 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         this.cooldown = Math.max(0, this.cooldown - dt * chaosScale);
         return;
       }
+      const net = LO.Net;
+      const isCoop = !!(net && net.isCoop && net.isCoop());
+      if (isCoop && net.isClient && net.isClient()) return;
       // Pick eligible targets (alive, not calm, not hiding, not near Siren Head)
       const eligible = this._eligibleBuf;
       eligible.length = 0;
@@ -955,24 +962,21 @@ FastOne.prototype.triggerLocalAttack = function (localPlayer, time) {
         }
         eligible.push(p);
       }
-      const isCoopClient = window.LO && LO.Net && LO.Net.isCoop && LO.Net.isCoop() && LO.Net.isClient && LO.Net.isClient();
-    const isCoopHost = window.LO && LO.Net && LO.Net.isCoop && LO.Net.isCoop() && LO.Net.isHost && LO.Net.isHost();
-    if (isCoopClient) return;
-    // spawn timer pauses when no player is eligible
-    if (!eligible.length) return;
-    this.timer -= dt * chaosScale;
-    if (this.timer > 0) return;
-    const minGap = (LO.ambush && LO.ambush.minGap) || 20;
-    const minReady = Math.max(LO.ambush.gapUntil || 0, (LO.ambush.lastEndAt !== undefined ? LO.ambush.lastEndAt : -999) + minGap);
-    if (LO.ambush.active || LO.ambush.now < minReady) {
-      this.timer = 0;
+      // spawn timer pauses when no player is eligible
+      if (!eligible.length) return;
+      this.timer -= dt * chaosScale;
+      if (this.timer > 0) return;
+      const minGap = (LO.ambush && LO.ambush.minGap) || 20;
+      const minReady = Math.max(LO.ambush.gapUntil || 0, (LO.ambush.lastEndAt !== undefined ? LO.ambush.lastEndAt : -999) + minGap);
+      if (LO.ambush.active || LO.ambush.now < minReady) {
+        this.timer = 0;
+        return;
+      }
+      if (isCoop && net.isHost && net.isHost() && net.broadcast) {
+        net.broadcast({ type: 'fast_wave' });
+      }
+      this.triggerLocalAttack(localPlayer, time);
       return;
-    }
-    if (isCoopHost && LO.Net.broadcast) {
-      LO.Net.broadcast({ type: 'fast_wave' });
-    }
-    this.triggerLocalAttack(localPlayer, time);
-    return;
     }
 
     if (this.state === 'forest_stalk') {

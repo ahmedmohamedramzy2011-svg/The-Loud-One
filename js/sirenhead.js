@@ -391,6 +391,7 @@
     const weatherMuffle = (LO.storm && typeof LO.storm.muffle === 'number') ? LO.storm.muffle : 1;
     let heard = false, strength = 0, heardP = null;
 
+    const dHear = ((LO.getActiveDifficulty ? LO.getActiveDifficulty().hearMult : 1) || 1) * (LO.activeRunMods && LO.activeRunMods.bloodMoon ? 1.25 : 1);
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
       const pdx = p.pos.x - this.pos.x, pdz = p.pos.z - this.pos.z;
@@ -403,7 +404,6 @@
         directSpotClose = true;
         directP = p;
       }
-      const dHear = ((LO.getActiveDifficulty ? LO.getActiveDifficulty().hearMult : 1) || 1) * (LO.activeRunMods && LO.activeRunMods.bloodMoon ? 1.25 : 1);
       const pRad = (p.noiseRadius || 0) * HEAR * weatherMuffle * dHear;
       if (!adminIgnore && !p.hidden && pRad > 0 && pd < pRad) {
         const st = 1 - pd / pRad;
@@ -441,26 +441,29 @@
       let detectedP = null, bestDetectScore = 0;
       if (!adminIgnore) {
         const blds = W && W.buildings;
-        const losBlocked = (p) => {
-          if (!blds || !W.segmentHitsBox) return false;
-          for (let bi = 0; bi < blds.length; bi++) {
-            const b = blds[bi];
-            if (b.smashed) continue;
-            if (W.segmentHitsBox(this.pos.x, this.pos.z, p.pos.x, p.pos.z, b.minX, b.maxX, b.minZ, b.maxZ, 0.35)) return true;
-          }
-          return false;
-        };
+        const canBoxLos = !!(blds && W.segmentHitsBox);
+        const hearBaseB = HEAR * 0.78 * weatherMuffle * dHear;
         for (let i = 0; i < players.length; i++) {
           const p = players[i];
           if (p.hidden || p.inBasement) continue;
           const pdx = p.pos.x - this.pos.x, pdz = p.pos.z - this.pos.z;
-          const pd = Math.hypot(pdx, pdz);
+          const pd = Math.sqrt(pdx * pdx + pdz * pdz);
           const dot = pd > 0.01 ? ((pdx / pd) * sinY + (pdz / pd) * cosY) : 1;
-          const dHearB = ((LO.getActiveDifficulty ? LO.getActiveDifficulty().hearMult : 1) || 1) * (LO.activeRunMods && LO.activeRunMods.bloodMoon ? 1.25 : 1);
-          const bRad = (p.noiseRadius || 0) * HEAR * 0.78 * weatherMuffle * dHearB;
+          const bRad = (p.noiseRadius || 0) * hearBaseB;
           const heardHere = bRad > 0 && pd < bRad;
           const sightCone = (!p.indoor || pd < 14) && ((pd < 24 && dot > 0.05) || (p.flashOn && pd < 42 && dot > 0.25));
-          const seenHere = sightCone && !losBlocked(p);
+          let seenHere = false;
+          if (sightCone) {
+            let blocked = false;
+            if (canBoxLos) {
+              for (let bi = 0; bi < blds.length; bi++) {
+                const b = blds[bi];
+                if (b.smashed) continue;
+                if (W.segmentHitsBox(this.pos.x, this.pos.z, p.pos.x, p.pos.z, b.minX, b.maxX, b.minZ, b.maxZ, 0.35)) { blocked = true; break; }
+              }
+            }
+            seenHere = !blocked;
+          }
           if (heardHere || seenHere) {
             const score = (seenHere ? 2 : 1) / Math.max(1, pd);
             if (!detectedP || score > bestDetectScore) {

@@ -324,14 +324,14 @@
     const stareLimit = V.mothLimit || LIGHT_LIMIT;
     const W = this.world;
     const isMulti = Array.isArray(playerOrList);
-    const allPlayers = isMulti ? playerOrList : [playerOrList];
+    const allPlayers = isMulti ? playerOrList : (this._singlePlayerBuf ? (this._singlePlayerBuf[0] = playerOrList, this._singlePlayerBuf) : (this._singlePlayerBuf = [playerOrList]));
     const localPlayer = allPlayers[0];
     camera.getWorldDirection(_fwd);
     this.maxLit = 0;
     this.nearestLit = null;
 
     if (localPlayer && localPlayer.calm) {
-      this.moths.forEach(m => { m.g.visible = false; m.lit = 0; });
+      for (let i = 0; i < this.moths.length; i++) { this.moths[i].g.visible = false; this.moths[i].lit = 0; }
       LO.audio.setMothFlutter(0);
       return;
     }
@@ -344,18 +344,18 @@
     // Gather all active flashlights (local + remote players in co-op)
     const beams = this._beams || (this._beams = []);
     let beamCount = 0;
-    const allocBeam = () => {
-      if (beamCount < beams.length) return beams[beamCount++];
-      const b = { p: null, origin: new V3(), dir: new V3(), isLocal: false };
-      beams.push(b);
-      beamCount++;
-      return b;
-    };
     for (let pi = 0; pi < allPlayers.length; pi++) {
       const p = allPlayers[pi];
       if (!p || !p.alive || p.calm || p.hidden || !p.flashOn) continue;
       if (pi === 0 && p.flash && p.flash.intensity <= 0.5) continue;
-      const b = allocBeam();
+      let b;
+      if (beamCount < beams.length) {
+        b = beams[beamCount++];
+      } else {
+        b = { p: null, origin: new V3(), dir: new V3(), isLocal: false };
+        beams.push(b);
+        beamCount++;
+      }
       b.p = p;
       if (pi === 0 && camera) {
         b.origin.copy(camP);

@@ -37,7 +37,6 @@ LO.VOICE_DATA = {
 
   // Player (Jett) — Signal Stabilized True Ending
   "A heavy brass key tagged B1... there must be a hidden basement somewhere in town.": "/assets/aistudio/ElevenLabs_2026-12-19T11_41_25_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_1c76646a.mp3",
-  "That unlocked it. What is down here?": "/assets/aistudio/ElevenLabs_2026-12-19T11_42_00_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_84412ece.mp3",
   "A Signal Stabilizer... if I pair this with the satellite dish on the tower, I can wipe out the creatures without leveling the town.": "/assets/aistudio/ElevenLabs_2026-12-19T11_42_23_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_90b5055f.mp3",
   "Stabilizer is locked in. Same frequency, zero collateral. Hold on, Hollow Creek!": "/assets/aistudio/ElevenLabs_2026-12-19T11_43_09_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_010b9b71.mp3",
   "It actually worked... every single building is still standing. They're all gone.": "/assets/aistudio/ElevenLabs_2026-12-19T11_43_35_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_ec286aaf.mp3",

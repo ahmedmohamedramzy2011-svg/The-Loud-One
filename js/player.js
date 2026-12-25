@@ -830,7 +830,10 @@
       // analog touch joystick
       const tm = this.touchMove;
       let analog = 1;
-      if (tm && Math.hypot(tm.x, tm.y) > 0.15) { fwd = -tm.y; str = tm.x; analog = Math.min(1, Math.hypot(tm.x, tm.y)); }
+      if (tm) {
+        const tLen = Math.hypot(tm.x, tm.y);
+        if (tLen > 0.15) { fwd = -tm.y; str = tm.x; analog = Math.min(1, tLen); }
+      }
       moving = fwd !== 0 || str !== 0;
       if (!moving && this.sprintToggled && LO.settings.sprintMode === 'toggle') {
         // Keep toggle armed briefly only if moving forward
@@ -1020,7 +1023,7 @@
 
       if (this.posHistory) {
         const lastH = this.posHistory[this.posHistory.length - 1];
-        if (!lastH || Math.hypot(this.pos.x - lastH.x, this.pos.z - lastH.z) >= 0.9) {
+        if (!lastH || ((this.pos.x - lastH.x) * (this.pos.x - lastH.x) + (this.pos.z - lastH.z) * (this.pos.z - lastH.z)) >= 0.81) {
           this.posHistory.push({ x: this.pos.x, z: this.pos.z, t: time || 0 });
           if (this.posHistory.length > 44) this.posHistory.shift();
         }

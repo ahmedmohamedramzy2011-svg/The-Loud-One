@@ -135,9 +135,11 @@
       const hearFlash = LO.NOISE.flashlight * 1.3 * (player.indoor ? 0.6 : 1);
       const sirenNear = siren && siren.distToPlayer !== undefined && siren.distToPlayer < hearFlash + 4;
      if (sirenNear || player.hidden || player.hideAnim) return;
-    const isCoopClient = window.LO && LO.Net && LO.Net.isCoop && LO.Net.isCoop() && LO.Net.isClient && LO.Net.isClient();
-    const isCoopHost = window.LO && LO.Net && LO.Net.isCoop && LO.Net.isCoop() && LO.Net.isHost && LO.Net.isHost();
-    if (isCoopClient && !this.waveActive) return;
+      const net = LO.Net;
+      const isCoop = !!(net && net.isCoop && net.isCoop());
+      const isCoopClient = isCoop && !!(net.isClient && net.isClient());
+      const isCoopHost = isCoop && !!(net.isHost && net.isHost());
+      if (isCoopClient && !this.waveActive) return;
     const chaosScale = (LO.admin && LO.admin.chaosMode) ? 2.5 : 1;
     this.timer -= dt * chaosScale;
     if (this.timer > 0) return;
@@ -244,16 +246,25 @@
     const minGapH = (LO.ambush && LO.ambush.minGap) || 20;
     const minReadyH = Math.max(LO.ambush.gapUntil || 0, (LO.ambush.lastEndAt !== undefined ? LO.ambush.lastEndAt : -999) + minGapH);
     if (LO.ambush.active || LO.ambush.now < minReadyH) return null;
-    const eligible = (players || []).filter(p => {
-      if (!p || !p.alive || p.downed || p.calm || p.hidden || p.hideAnim || p.inBasement) return false;
-      const hearFlash = LO.NOISE.flashlight * 1.3 * (p.indoor ? 0.6 : 1);
-      const dSiren = siren && siren.pos ? Math.hypot(p.pos.x - siren.pos.x, p.pos.z - siren.pos.z) : 999;
-      return dSiren >= hearFlash + 4;
-    });
-    if (!eligible.length) return null;
+    const srcPlayers = players || [];
+    let eligCount = 0;
+    const buf = this._eligibleBuf || (this._eligibleBuf = []);
+    buf.length = 0;
+    const sPos = siren && siren.pos ? siren.pos : null;
+    for (let i = 0; i < srcPlayers.length; i++) {
+      const p = srcPlayers[i];
+      if (!p || !p.alive || p.downed || p.calm || p.hidden || p.hideAnim || p.inBasement) continue;
+      if (sPos) {
+        const req = LO.NOISE.flashlight * 1.3 * (p.indoor ? 0.6 : 1) + 4;
+        const dx = p.pos.x - sPos.x, dz = p.pos.z - sPos.z;
+        if (dx * dx + dz * dz < req * req) continue;
+      }
+      buf[eligCount++] = p;
+    }
+    if (!eligCount) return null;
     this.timer -= dt;
     if (this.timer > 0) return null;
-    const target = eligible[(Math.random() * eligible.length) | 0];
+    const target = buf[(Math.random() * eligCount) | 0];
     LO.ambush.active = 'sneaky';
     LO.ambush.lastSpawnAt = LO.ambush.now;
     this.hostPendingTarget = target.id;

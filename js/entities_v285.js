@@ -1920,12 +1920,12 @@ window.LO = window.LO || {};
           h.scentLeft -= dt;
           // Evaluate whether player is retracing their breadcrumb trail
           const hist = player.posHistory || [];
-          const speedH = Math.hypot(player.vel.x, player.vel.z);
+          const speedH = Math.sqrt(player.vel.x * player.vel.x + player.vel.z * player.vel.z);
           let backDot = 0;
           if (hist.length >= 5 && speedH > 1.15 && !player.hidden) {
             const oldPt = hist[Math.max(0, hist.length - 6)];
             const tx = oldPt.x - pPos.x, tz = oldPt.z - pPos.z;
-            const tLen = Math.hypot(tx, tz) || 1;
+            const tLen = Math.sqrt(tx * tx + tz * tz) || 1;
             backDot = (player.vel.x / speedH) * (tx / tLen) + (player.vel.z / speedH) * (tz / tLen);
           }
           if (backDot > 0.44) {
@@ -1935,7 +1935,7 @@ window.LO = window.LO || {};
           }
 
           const dx = pPos.x - h.pos.x, dz = pPos.z - h.pos.z;
-          const curDist = Math.hypot(dx, dz) || 1;
+          const curDist = Math.sqrt(dx * dx + dz * dz) || 1;
           if (V.v291) {
             // Skulk visibly right behind the player (~4.6–6.2m shadow range) so turning around reveals it
             const tailIdx = Math.max(0, hist.length - 4);
@@ -1945,7 +1945,7 @@ window.LO = window.LO || {};
             const tgtX = shadowPt ? (shadowPt.x * 0.45 + rearX * 0.55) : rearX;
             const tgtZ = shadowPt ? (shadowPt.z * 0.45 + rearZ * 0.55) : rearZ;
             const tdx = tgtX - h.pos.x, tdz = tgtZ - h.pos.z;
-            const tDist = Math.hypot(tdx, tdz) || 1;
+            const tDist = Math.sqrt(tdx * tdx + tdz * tdz) || 1;
             const pursueSpd = curDist > 7.5 ? 7.6 : 5.4;
             const moveStep = Math.min(tDist, pursueSpd * dt);
             if (tDist > 0.25) {
@@ -1967,8 +1967,9 @@ window.LO = window.LO || {};
             h.legs[li].rotation.x = Math.sin(h.phase + (li % 2 ? Math.PI : 0)) * 0.35;
           }
 
-          const contactDist = Math.hypot(pPos.x - h.pos.x, pPos.z - h.pos.z);
-          if (V.v291 && !player.hidden && !player.hideAnim && h.touchCd <= 0 && contactDist < 2.15) {
+          const cdx = pPos.x - h.pos.x, cdz = pPos.z - h.pos.z;
+          const contactD2 = cdx * cdx + cdz * cdz;
+          if (V.v291 && !player.hidden && !player.hideAnim && h.touchCd <= 0 && contactD2 < 2.15 * 2.15) {
             h.touchCd = 1.35;
             LO.audio.trailhoundAttack && LO.audio.trailhoundAttack();
             LO.audio.setTrailhoundSniff && LO.audio.setTrailhoundSniff(false);

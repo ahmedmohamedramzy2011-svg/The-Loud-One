@@ -146,7 +146,6 @@
     if (voiceReverbTap) voiceReverbTap.gain.setTargetAtTime(preset.voiceTap, t, 0.24);
     if (sfxReverbTap) sfxReverbTap.gain.setTargetAtTime(preset.sfxTap * sfxScale, t, 0.24);
   };
-  A.getReverbZone = () => curReverbZone || 'street';
 
   const COOP_AUDIO_SCALE = 0.52;
   function coopScale() {
@@ -346,7 +345,6 @@
       ensureVoiceLoaded('Okay. Evidence. Footprints, wreckage, anything that proves that thing was here.');
     }, 2400);
   }
-  A.getBreathingDuration = () => (samples.panting ? samples.panting.duration : 0);
   let deathSrc = null, deathStart = 0;
   A.DEATH_TV_ON = 2.31;     // the click + CRT whine of the TV switching on
   A.DEATH_TAPE = 3.3;       // whine has faded: the tape starts
@@ -382,7 +380,6 @@
     ringSrc = s;
     s.onended = () => { if (ringSrc === s) ringSrc = null; };
   };
-  A.sampleNames = () => Object.keys(samples);
   // the death sound. fast = the short version (noise + TV-off), otherwise the long recording.
   let deathT0 = null;
   A.deathElapsed = function () { return (ctx && deathT0 !== null) ? Math.max(0, ctx.currentTime - deathT0) : null; };
@@ -1521,21 +1518,6 @@
   };
 
   let tvoffScheduled = -99;
-  // an old TV switching off. The recorded switch-off is scheduled with the death noise;
-  // this synthesized one is only a fallback if that recording isn't available.
-  A.tvOff = function () {
-    if (!ctx) return;
-    if (samples.tvoff && ctx.currentTime - tvoffScheduled < 6) return;
-    const t = ctx.currentTime;
-    const o = ctx.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(9000, t); o.frequency.exponentialRampToValueAtTime(300, t + 0.45);
-    const g = ctx.createGain(); env(g, t, 0.003, 0.08, 0.45, 0.0001);
-    o.connect(g); g.connect(sfxBus); o.start(t); o.stop(t + 0.5);
-    const th = ctx.createOscillator(); th.type = 'sine';
-    th.frequency.setValueAtTime(90, t); th.frequency.exponentialRampToValueAtTime(35, t + 0.25);
-    const g2 = ctx.createGain(); env(g2, t, 0.002, 0.6, 0.25, 0.0001);
-    th.connect(g2); g2.connect(sfxBus); th.start(t); th.stop(t + 0.3);
-  };
 
   // ---------- police radio: key-up chirp and squelch tail around each transmission ----------
   A.radioIn = function () {
@@ -2558,7 +2540,7 @@
 
   function startScheduler() {
     setInterval(() => {
-      if (!ctx) return;
+      if (!ctx || ctx.state !== 'running') return;
       heartTick();
       chimeTick();
       birdTick();
@@ -2620,20 +2602,6 @@
     if (next === lastSubMode) return;
     lastSubMode = next;
     el.className = next;
-  };
-  const cueLast = {};
-  A.subCue = function (role, text, opts) {
-    if (!S.subtitles) return;
-    if (LO.ver && !LO.ver().dynamicSubs) return;
-    if (role !== 'siren' && role !== 'player' && role !== 'radio') return;
-    opts = opts || {};
-    const now = performance.now();
-    const cd = opts.cooldownMs === undefined ? 1400 : opts.cooldownMs;
-    if (cueLast[role] && now - cueLast[role] < cd) return;
-    cueLast[role] = now;
-    const meta = SUB_ROLES[role] || { name: role, cls: role };
-    const who = opts.who !== undefined ? opts.who : meta.name;
-    showSub(who, text, meta.cls, opts.ms || 2400, opts);
   };
   function showSub(who, text, cls, ms, opts) {
     if (!S.subtitles) return;
@@ -2868,8 +2836,6 @@
   let currentRec = null;
   let sirenRec = null;
   let sirenVoiceCurve = null;
-  A.recordedLines = () => Object.keys(voiceSamples).length;
-  A.isPlayingRecording = () => !!(currentRec || sirenRec);
   A.stopVoices = function () {
     voiceGen++;
     queue.length = 0;
@@ -2879,7 +2845,6 @@
     speaking = false;
     A.clearSubs();
   };
-  A.isSpeaking = () => speaking;
 
   // ---------- Environmental hazard SFX (v2.7.6) ----------
   function hazardBus(pos, ref) {
@@ -3969,29 +3934,6 @@
     env(bg, t, 0.02, 0.42, 1.8, 0.0001);
     sub.connect(bg); bg.connect(sfxBus);
     sub.start(t); sub.stop(t + 1.9);
-  };
-
-  A.playStabilizerBeam = function (pitch) {
-    if (!ctx || A.still) return;
-    const t = ctx.currentTime;
-    const p = pitch || 1;
-    const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(1250 * p, t);
-    o.frequency.exponentialRampToValueAtTime(220 * p, t + 0.48);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.frequency.setValueAtTime(1400 * p, t); bp.Q.value = 2.6;
-    const g = ctx.createGain();
-    env(g, t, 0.008, 0.24, 0.52, 0.0001);
-    o.connect(bp); bp.connect(g); g.connect(sfxBus);
-    o.start(t); o.stop(t + 0.55);
-    const ch = ctx.createOscillator();
-    ch.type = 'sine';
-    ch.frequency.setValueAtTime(784 * p, t);
-    const cg = ctx.createGain();
-    env(cg, t, 0.01, 0.14, 0.45, 0.0001);
-    ch.connect(cg); cg.connect(sfxBus);
-    ch.start(t); ch.stop(t + 0.48);
   };
 
   A.playDoorUnlock = function () {
