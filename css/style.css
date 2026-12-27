@@ -2213,6 +2213,7 @@ body:not(.testing-build) .admin-only { display: none !important; }
 .adm-log-cat.cat-squad { border-color: rgba(80, 200, 120, 0.52); color: #b7f5ca; background: rgba(40, 140, 80, 0.16); }
 .adm-log-cat.cat-world { border-color: rgba(56, 170, 255, 0.55); color: #9be0ff; background: rgba(56, 170, 255, 0.16); }
 .adm-log-cat.cat-local { border-color: rgba(200, 200, 200, 0.35); color: var(--ink-dim); background: rgba(255, 255, 255, 0.05); }
+.adm-log-cat.cat-anti-cheat { border-color: rgba(255, 70, 70, 0.72); color: #ff9f9f; background: rgba(209, 26, 26, 0.28); }
 .adm-log-action {
   font-weight: bold;
   letter-spacing: 0.8px;
@@ -2228,6 +2229,100 @@ body:not(.testing-build) .admin-only { display: none !important; }
   color: var(--ink);
   word-break: break-word;
 }
+.adm-ac-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.adm-ac-stat {
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  padding: 7px 10px;
+}
+.adm-ac-stat-lbl {
+  font-family: var(--font-title);
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  color: var(--ink-dim);
+}
+.adm-ac-stat-val {
+  font-size: 14px;
+  font-weight: bold;
+  color: #fff;
+  margin-top: 2px;
+}
+.adm-ac-stat-val.ok { color: #7ef2a6; }
+.adm-ac-stat-val.warn { color: #ffd475; }
+.adm-ac-stat-val.danger { color: #ff7a7a; }
+.adm-ac-meter {
+  position: relative;
+  height: 12px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  margin: 6px 0 4px;
+}
+.adm-ac-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #42c97a 0%, #f0b429 45%, #e53e3e 85%);
+  transition: width 0.2s linear;
+}
+.adm-ac-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.45);
+}
+.adm-ac-legend {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--ink-dim);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.adm-ac-peer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+}
+.adm-ac-peer + .adm-ac-peer { margin-top: 6px; }
+.adm-ac-peer-info { flex: 1; min-width: 0; }
+.adm-ac-peer-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.adm-ac-step {
+  font-family: var(--font-title);
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  padding: 1px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: var(--ink-dim);
+}
+.adm-ac-step.step-0 { border-color: rgba(80, 200, 120, 0.45); color: #9cf5b9; background: rgba(40, 140, 80, 0.14); }
+.adm-ac-step.step-1 { border-color: rgba(130, 185, 255, 0.5); color: #b5d5ff; background: rgba(56, 130, 255, 0.16); }
+.adm-ac-step.step-2 { border-color: rgba(255, 190, 72, 0.6); color: #ffe0a3; background: rgba(200, 130, 20, 0.2); }
+.adm-ac-step.step-3 { border-color: rgba(255, 120, 60, 0.65); color: #ffc09c; background: rgba(220, 80, 20, 0.24); }
+.adm-ac-step.step-4 { border-color: rgba(255, 70, 70, 0.8); color: #ffadad; background: rgba(209, 26, 26, 0.34); }
+.adm-ac-src {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.04);
+}
+.adm-ac-src.src-external { border-color: rgba(255, 110, 110, 0.5); color: #ffb3b3; }
+.adm-ac-src.src-remote_client { border-color: rgba(255, 185, 80, 0.5); color: #ffdfa0; }
 
 /* ---------- Town Survey Map (v2.7.1) ---------- */
 #map-hud-badge {

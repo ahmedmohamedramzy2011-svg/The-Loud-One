@@ -121,6 +121,16 @@
   // Host-side per-peer movement trackers for co-op sanity checks.
   const _remoteTrackers = new Map();
 
+  // Rolling violation history for the Admin Panel Anti-Cheat tab (max 120, newest first).
+  const MAX_RECENT_VIOLATIONS = 120;
+  let _recentViolations = [];
+  function pushViolationEntry(entry) {
+    _recentViolations.unshift(entry);
+    if (_recentViolations.length > MAX_RECENT_VIOLATIONS) {
+      _recentViolations.length = MAX_RECENT_VIOLATIONS;
+    }
+  }
+
   // Callbacks wired strictly via sealed bridge from main.js.
   let _hooks = {
     onWarn: null,
@@ -228,6 +238,17 @@
 
     const escalated = step > _lastStep;
     if (escalated) _lastStep = step;
+
+    pushViolationEntry({
+      ts: now,
+      scope: 'LOCAL',
+      target: 'Local Player',
+      step,
+      code,
+      detail: detail || '',
+      source,
+      heat: Number(_heat.toFixed(2)),
+    });
 
     // Step 1: soft correction (already applied by caller or via opts).
     if (o.revertPos) revertPos(player);
@@ -762,6 +783,17 @@
       tr.lastFlagAt = now;
       try { _hooks.onHostRemoteFlag({ peerId, step, code, detail, heat: tr.heat, source: 'REMOTE_CLIENT' }); } catch (e) {}
     }
+    pushViolationEntry({
+      ts: now,
+      scope: 'REMOTE',
+      target: peerId,
+      peerId,
+      step,
+      code,
+      detail: detail || '',
+      source: 'REMOTE_CLIENT',
+      heat: Number(tr.heat.toFixed(2)),
+    });
     return { ok: step < 4, step, code, detail, source: 'REMOTE_CLIENT' };
   }
 
@@ -802,6 +834,51 @@
     return token;
   }
 
+  function _getSnapshot() {
+    const now = _nowDate();
+    const remotes = [];
+    _remoteTrackers.forEach((tr, peerId) => {
+      if (!tr) return;
+      let step = 1;
+      if (tr.heat >= STEP_KICK_HEAT) step = 4;
+      else if (tr.heat >= STEP_QUARANTINE_HEAT) step = 3;
+      else if (tr.heat >= STEP_WARN_HEAT) step = 2;
+      else if (tr.heat < 0.05) step = 0;
+      remotes.push({
+        peerId,
+        heat: Number(tr.heat.toFixed(2)),
+        step,
+        lastFlagAt: tr.lastFlagAt || 0,
+      });
+    });
+    return {
+      exempt: isAdminExempt(),
+      heat: Number(_heat.toFixed(2)),
+      lastStep: _lastStep,
+      thresholds: {
+        warn: STEP_WARN_HEAT,
+        quarantine: STEP_QUARANTINE_HEAT,
+        kick: STEP_KICK_HEAT,
+      },
+      quarantineRemainingMs: Math.max(0, _quarantineUntil - now),
+      graceRemainingMs: Math.max(0, _graceUntil - now),
+      hostAuth: {
+        god: _hostAuthGod,
+        speedMult: _hostAuthSpeedMult,
+        speedRemainingMs: _hostAuthSpeedUntil === 0
+          ? (_hostAuthSpeedMult > 1 ? -1 : 0)
+          : Math.max(0, _hostAuthSpeedUntil - now),
+        adrenalineRemainingMs: Math.max(0, _hostAuthAdrenalineUntil - now),
+      },
+      remoteTrackers: remotes,
+      recent: _recentViolations.slice(),
+    };
+  }
+
+  function _clearHistory() {
+    _recentViolations.length = 0;
+  }
+
   // Sealed bridge object returned ONLY once to main.js during synchronous startup.
   const bridge = _objFreeze({
     init(hooks) {
@@ -821,6 +898,8 @@
     flagExternalAttempt,
     checkRemotePacket,
     clearRemotePeer,
+    getSnapshot: _getSnapshot,
+    clearHistory: _clearHistory,
     playerApi: _objFreeze({
       allowHealthGain: _allowHealthGain,
       allowBatteryGain: _allowBatteryGain,

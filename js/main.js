@@ -10327,12 +10327,29 @@
         case 'quit': closeRunSummary(); ui.fadeOut(0.6); setTimeout(goTitle, 650); break;
       }
     });
+    let _f9SpamTimes = [];
     window.addEventListener('keydown', e => {
       if (e.ctrlKey && e.shiftKey && e.code === 'F9' && state !== 'gate') {
         e.preventDefault();
+        const isVerifiedAdm = !!(LO.isTesting && LO.AdminAuth && LO.AdminAuth.getToken() && LO.admin);
+        if (!isVerifiedAdm && !e.repeat && _acBridge && _acBridge.flagExternalAttempt) {
+          const nowTs = Date.now();
+          _f9SpamTimes = _f9SpamTimes.filter(t => (nowTs - t) <= 6000);
+          _f9SpamTimes.push(nowTs);
+          if (_f9SpamTimes.length >= 5) {
+            if (adminAuthOpen) closeAdminAuthModal(true);
+            _acBridge.flagExternalAttempt(
+              'ADMIN_PANEL_SPAM',
+              `Rapid Ctrl+Shift+F9 spam (${_f9SpamTimes.length}x in 6s)`,
+              2.4,
+              player
+            );
+            return;
+          }
+        }
         if (adminAuthOpen) {
           closeAdminAuthModal(true);
-        } else if (LO.isTesting && LO.AdminAuth && LO.AdminAuth.getToken() && LO.admin) {
+        } else if (isVerifiedAdm) {
           ensureAdminInit();
           LO.admin.toggle(state);
         } else {
@@ -12929,7 +12946,9 @@ function boot() {
     if (_acBridge && _acBridge.init) {
       _acBridge.init({
         onWarn(msg) {
-          if (state === 'play' || state === 'spectate') showHint(msg, 4200);
+          if (state === 'play' || state === 'paused' || state === 'spectate' || state === 'title') {
+            showHint(msg, 4200);
+          }
         },
         onFlag(info) {
           const src = info.source || 'EXTERNAL';
@@ -13380,6 +13399,97 @@ function boot() {
           exempt: !!(LO.AntiCheat && LO.AntiCheat.isExempt && LO.AntiCheat.isExempt()),
           heat: (LO.AntiCheat && LO.AntiCheat.getHeat) ? LO.AntiCheat.getHeat() : 0,
         };
+      },
+      getAntiCheatTelemetry() {
+        if (!LO.isLocalAdmin || !LO.isLocalAdmin()) return null;
+        const snap = (_acBridge && _acBridge.getSnapshot)
+          ? _acBridge.getSnapshot()
+          : {
+              exempt: !!(LO.AntiCheat && LO.AntiCheat.isExempt && LO.AntiCheat.isExempt()),
+              heat: (LO.AntiCheat && LO.AntiCheat.getHeat) ? LO.AntiCheat.getHeat() : 0,
+              lastStep: 0,
+              thresholds: { warn: 2.0, quarantine: 4.0, kick: 6.5 },
+              quarantineRemainingMs: 0,
+              graceRemainingMs: 0,
+              hostAuth: { god: false, speedMult: 1, speedRemainingMs: 0, adrenalineRemainingMs: 0 },
+              remoteTrackers: [],
+              recent: [],
+            };
+        const trackerMap = new Map();
+        (snap.remoteTrackers || []).forEach(r => trackerMap.set(r.peerId, r));
+        const players = [];
+        if (Net && Net.isCoop && Net.isCoop() && Array.isArray(Net.players)) {
+          Net.players.forEach(p => {
+            if (!p || p.left || p.hiddenAdmin) return;
+            const tr = trackerMap.get(p.id);
+            players.push({
+              id: p.id,
+              name: p.name || p.id,
+              isLocal: p.id === Net.localId,
+              isHost: p.id === 'host',
+              isAdmin: !!(p.id === Net.localId && snap.exempt),
+              heat: p.id === Net.localId ? snap.heat : (tr ? tr.heat : 0),
+              step: p.id === Net.localId ? snap.lastStep : (tr ? tr.step : 0),
+              lastFlagAt: tr ? tr.lastFlagAt : 0,
+            });
+          });
+        }
+        // Merge recent local/host snapshot entries with room audit ANTI-CHEAT logs (so remote admins see them too).
+        const merged = [];
+        const seen = new Set();
+        const addEntry = (e) => {
+          if (!e) return;
+          const k = `${Math.floor((e.ts || 0) / 500)}|${e.target}|${e.step}|${e.code}|${e.detail}`;
+          if (seen.has(k)) return;
+          seen.add(k);
+          merged.push(e);
+        };
+        (snap.recent || []).forEach(e => {
+          const pl = (e.peerId && Net && Net.getPlayer) ? Net.getPlayer(e.peerId) : null;
+          addEntry(Object.assign({}, e, {
+            target: pl ? (pl.name || e.target) : e.target,
+          }));
+        });
+        const audit = (Net && Net.getAdminLogs) ? Net.getAdminLogs() : [];
+        audit.forEach(log => {
+          if (!log || String(log.category || '').toUpperCase() !== 'ANTI-CHEAT') return;
+          const actStr = String(log.action || '').toUpperCase();
+          let step = 0;
+          if (actStr.includes('AUTO-KICK') || actStr.includes('STEP 4')) step = 4;
+          else if (actStr.includes('STEP 3')) step = 3;
+          else if (actStr.includes('STEP 2')) step = 2;
+          else if (actStr.includes('STEP 1')) step = 1;
+          const rawDetail = String(log.detail || '');
+          const srcMatch = rawDetail.match(/^\[([A-Z0-9_\-]+)\]\s*(.*)$/i);
+          const source = srcMatch ? srcMatch[1].toUpperCase() : 'REMOTE_CLIENT';
+          const rest = srcMatch ? srcMatch[2] : rawDetail;
+          const codeMatch = rest.match(/^([A-Z0-9_\-]+)/i);
+          const code = codeMatch ? codeMatch[1].toUpperCase() : actStr;
+          addEntry({
+            ts: log.ts || Date.now(),
+            scope: 'ROOM',
+            target: log.target || '-',
+            step,
+            action: actStr,
+            code,
+            detail: rest,
+            source,
+            heat: null,
+          });
+        });
+        merged.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+        if (merged.length > 120) merged.length = 120;
+        return Object.assign({}, snap, {
+          inCoop: !!(Net && Net.isCoop && Net.isCoop()),
+          isHost: !!(Net && Net.isHost && Net.isHost()),
+          players,
+          entries: merged,
+        });
+      },
+      clearAntiCheatLogs() {
+        if (!LO.isLocalAdmin || !LO.isLocalAdmin()) return false;
+        if (_acBridge && _acBridge.clearHistory) _acBridge.clearHistory();
+        return true;
       },
       testAntiCheatStep(stepNum) {
         if (!LO.isLocalAdmin || !LO.isLocalAdmin()) return { ok: false, msg: 'Verified admin required.' };

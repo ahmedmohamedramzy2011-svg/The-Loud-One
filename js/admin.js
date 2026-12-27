@@ -1786,7 +1786,7 @@
     }
 
     const H = host();
-    if (!inRun() && admin.activeTab !== 'multiplayer' && admin.activeTab !== 'logs') {
+    if (!inRun() && admin.activeTab !== 'multiplayer' && admin.activeTab !== 'logs' && admin.activeTab !== 'anticheat') {
       const banner = document.createElement('div');
       banner.className = 'adm-banner';
       const txt = document.createElement('span');
@@ -3181,6 +3181,294 @@
       card.appendChild(listEl);
       body.appendChild(card);
       }
+    } else if (admin.activeTab === 'anticheat') {
+      const Net = LO.Net;
+      const inCoop = !!(Net && Net.isCoop && Net.isCoop());
+      const tel = (H && H.getAntiCheatTelemetry) ? H.getAntiCheatTelemetry() : null;
+      const thresh = (tel && tel.thresholds) ? tel.thresholds : { warn: 2.0, quarantine: 4.0, kick: 6.5 };
+      const maxHeat = Math.max(1, Number(thresh.kick) || 6.5);
+      const curHeat = tel ? (Number(tel.heat) || 0) : 0;
+      const heatPct = Math.max(0, Math.min(100, (curHeat / maxHeat) * 100));
+      const allEntries = (tel && Array.isArray(tel.entries)) ? tel.entries : [];
+      const filter = admin.acFilter || 'ALL';
+      const filtered = allEntries.filter(e => {
+        if (!e) return false;
+        if (filter === 'ALL') return true;
+        if (filter === 'EXTERNAL') return String(e.source || '').toUpperCase() === 'EXTERNAL';
+        if (filter === 'REMOTE_CLIENT') return String(e.source || '').toUpperCase() === 'REMOTE_CLIENT';
+        if (filter === 'STEP 2+') return (Number(e.step) || 0) >= 2;
+        if (filter === 'STEP 4') return (Number(e.step) || 0) >= 4;
+        return true;
+      });
+      admin._acLastSig = `${allEntries.length}|${allEntries[0] ? allEntries[0].ts : 0}|${tel && tel.players ? tel.players.length : 0}`;
+
+      // Card 1: Local status & live heat meter
+      const ovCard = document.createElement('div');
+      ovCard.className = 'adm-card';
+      const ovHead = document.createElement('div');
+      ovHead.className = 'adm-card-title';
+      ovHead.textContent = 'LIVE ANTI-CHEAT STATUS & HEAT LEVEL';
+      ovCard.appendChild(ovHead);
+
+      const stats = document.createElement('div');
+      stats.className = 'adm-ac-stats';
+      const mkStat = (lbl, val, cls, idKey) => {
+        const box = document.createElement('div');
+        box.className = 'adm-ac-stat';
+        const l = document.createElement('div');
+        l.className = 'adm-ac-stat-lbl';
+        l.textContent = lbl;
+        const v = document.createElement('div');
+        v.className = 'adm-ac-stat-val' + (cls ? ' ' + cls : '');
+        v.textContent = val;
+        if (idKey) v.dataset.acLive = idKey;
+        box.append(l, v);
+        return box;
+      };
+      const stepLabels = ['CLEAN', 'STEP 1 (SOFT)', 'STEP 2 (WARN)', 'STEP 3 (PENALTY)', 'STEP 4 (REMOVAL)'];
+      const curStep = tel ? Math.max(0, Math.min(4, Number(tel.lastStep) || 0)) : 0;
+      const quarTxt = (tel && tel.quarantineRemainingMs > 0) ? `${(tel.quarantineRemainingMs / 1000).toFixed(1)}s` : 'None';
+      const graceTxt = (tel && tel.graceRemainingMs > 0) ? `${(tel.graceRemainingMs / 1000).toFixed(1)}s` : 'None';
+      const ha = (tel && tel.hostAuth) || {};
+      const authParts = [];
+      if (ha.god) authParts.push('GOD');
+      if (ha.speedMult && ha.speedMult > 1) authParts.push(`SPD ${ha.speedMult}x`);
+      if (ha.adrenalineRemainingMs > 0) authParts.push(`ADR ${(ha.adrenalineRemainingMs / 1000).toFixed(0)}s`);
+      stats.append(
+        mkStat('PROTECTION', tel && tel.exempt ? 'EXEMPT (ADMIN)' : 'ACTIVE', tel && tel.exempt ? 'ok' : 'warn', 'exempt'),
+        mkStat('LOCAL HEAT', `${curHeat.toFixed(1)} / ${maxHeat.toFixed(1)}`, curHeat >= thresh.kick ? 'danger' : (curHeat >= thresh.warn ? 'warn' : 'ok'), 'heat'),
+        mkStat('CURRENT STEP', stepLabels[curStep], curStep >= 4 ? 'danger' : (curStep >= 2 ? 'warn' : 'ok'), 'step'),
+        mkStat('PENALTY / GRACE', `${quarTxt} / ${graceTxt}`, '', 'timers'),
+        mkStat('HOST GRANTS', authParts.length ? authParts.join(' · ') : 'None', authParts.length ? 'ok' : '', 'grants'),
+        mkStat('LOGGED FLAGS', String(allEntries.length), allEntries.length ? 'warn' : '', 'count')
+      );
+      ovCard.appendChild(stats);
+
+      const meter = document.createElement('div');
+      meter.className = 'adm-ac-meter';
+      const fill = document.createElement('div');
+      fill.className = 'adm-ac-fill';
+      fill.dataset.acLive = 'fill';
+      fill.style.width = `${heatPct.toFixed(1)}%`;
+      const warnTick = document.createElement('div');
+      warnTick.className = 'adm-ac-tick';
+      warnTick.style.left = `${Math.min(100, (thresh.warn / maxHeat) * 100).toFixed(1)}%`;
+      warnTick.title = `Step 2 Warning (${thresh.warn})`;
+      const penTick = document.createElement('div');
+      penTick.className = 'adm-ac-tick';
+      penTick.style.left = `${Math.min(100, (thresh.quarantine / maxHeat) * 100).toFixed(1)}%`;
+      penTick.title = `Step 3 Penalty (${thresh.quarantine})`;
+      meter.append(fill, warnTick, penTick);
+      const legend = document.createElement('div');
+      legend.className = 'adm-ac-legend';
+      legend.innerHTML = `<span>0.0 CLEAN</span><span>${thresh.warn.toFixed(1)} WARN</span><span>${thresh.quarantine.toFixed(1)} PENALTY</span><span>${maxHeat.toFixed(1)} 0.1s KICK</span>`;
+      ovCard.append(meter, legend);
+      body.appendChild(ovCard);
+
+      // Card 2: Co-op peer heat levels
+      const peerCard = document.createElement('div');
+      peerCard.className = 'adm-card';
+      const pHead = document.createElement('div');
+      pHead.className = 'adm-card-title';
+      pHead.textContent = inCoop ? `CO-OP PEER HEAT LEVELS (${tel && tel.players ? tel.players.length : 0})` : 'CO-OP PEER HEAT LEVELS';
+      peerCard.appendChild(pHead);
+      if (!inCoop || !tel || !tel.players || !tel.players.length) {
+        const emp = document.createElement('div');
+        emp.className = 'adm-muted';
+        emp.textContent = 'Solo session — join or host a co-op match to monitor live peer heat levels.';
+        peerCard.appendChild(emp);
+      } else {
+        tel.players.forEach(pl => {
+          const prow = document.createElement('div');
+          prow.className = 'adm-ac-peer';
+          const info = document.createElement('div');
+          info.className = 'adm-ac-peer-info';
+          const top = document.createElement('div');
+          top.className = 'adm-ac-peer-top';
+          const nm = document.createElement('b');
+          nm.textContent = pl.name + (pl.isLocal ? ' (You)' : '') + (pl.isHost ? ' [Host]' : '');
+          const stBadge = document.createElement('span');
+          const ps = Math.max(0, Math.min(4, Number(pl.step) || 0));
+          stBadge.className = `adm-ac-step step-${ps}`;
+          stBadge.textContent = pl.isAdmin ? 'ADMIN EXEMPT' : stepLabels[ps];
+          const ht = document.createElement('span');
+          ht.className = 'adm-muted';
+          ht.style.marginLeft = 'auto';
+          ht.dataset.acPeerHeat = pl.id;
+          ht.textContent = `${(Number(pl.heat) || 0).toFixed(1)} / ${maxHeat.toFixed(1)}`;
+          top.append(nm, stBadge, ht);
+          const pm = document.createElement('div');
+          pm.className = 'adm-ac-meter';
+          pm.style.height = '7px';
+          const pf = document.createElement('div');
+          pf.className = 'adm-ac-fill';
+          pf.dataset.acPeerFill = pl.id;
+          pf.style.width = `${Math.max(0, Math.min(100, ((Number(pl.heat) || 0) / maxHeat) * 100)).toFixed(1)}%`;
+          pm.appendChild(pf);
+          info.append(top, pm);
+          prow.appendChild(info);
+          if (!pl.isLocal && !pl.isAdmin && tel.isHost && H && H.sendAdminCommand) {
+            const kb = document.createElement('button');
+            kb.type = 'button';
+            kb.className = 'adm-mini-btn danger';
+            kb.textContent = '0.1s Kick';
+            kb.onclick = () => {
+              LO.audio && LO.audio.click(true);
+              H.sendAdminCommand('timeout_kick', pl.id, { reason: 'Removed by anti-cheat (ADMIN_REVIEW).' });
+              setStatus(`Triggered 0.1s timeout kick on ${pl.name}.`);
+            };
+            prow.appendChild(kb);
+          }
+          peerCard.appendChild(prow);
+        });
+      }
+      body.appendChild(peerCard);
+
+      // Card 3: Recent violation flags & anti-cheat logs
+      const logCard = document.createElement('div');
+      logCard.className = 'adm-card';
+      const lHead = document.createElement('div');
+      lHead.className = 'adm-sess-head';
+      const lTitle = document.createElement('div');
+      lTitle.className = 'adm-card-title';
+      lTitle.style.marginBottom = '0';
+      lTitle.style.borderBottom = 'none';
+      lTitle.style.paddingBottom = '0';
+      lTitle.textContent = `RECENT VIOLATION FLAGS (${filtered.length}${filter !== 'ALL' ? ` / ${allEntries.length}` : ''})`;
+      const lCtrls = document.createElement('div');
+      lCtrls.style.display = 'flex';
+      lCtrls.style.flexWrap = 'wrap';
+      lCtrls.style.gap = '6px';
+
+      const refBtn = document.createElement('button');
+      refBtn.type = 'button';
+      refBtn.className = 'adm-btn';
+      refBtn.textContent = 'Refresh';
+      refBtn.onclick = () => {
+        LO.audio && LO.audio.click(true);
+        if (inCoop && H && H.sendAdminCommand) H.sendAdminCommand('request_logs', 'all', null);
+        renderBody();
+        setStatus('Refreshed anti-cheat telemetry.');
+      };
+
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'adm-btn';
+      copyBtn.textContent = 'Copy Flags';
+      copyBtn.disabled = filtered.length === 0;
+      copyBtn.onclick = () => {
+        LO.audio && LO.audio.click(true);
+        const lines = filtered.map(e => {
+          const tsStr = e.ts ? new Date(e.ts).toISOString() : '';
+          return `[${tsStr}] [${e.source || 'EXTERNAL'}] [STEP ${e.step || 0}] [${e.code || 'TAMPER'}] ${e.target || '-'}: ${e.detail || ''}`;
+        }).join('\n');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(lines).catch(() => {});
+        }
+        setStatus(`Copied ${filtered.length} anti-cheat flags to clipboard.`);
+      };
+
+      const clrBtn = document.createElement('button');
+      clrBtn.type = 'button';
+      clrBtn.className = 'adm-btn danger';
+      clrBtn.textContent = 'Clear History';
+      clrBtn.disabled = allEntries.length === 0;
+      clrBtn.onclick = () => {
+        LO.audio && LO.audio.click(true);
+        if (H && H.clearAntiCheatLogs) H.clearAntiCheatLogs();
+        setStatus('Cleared local anti-cheat violation history.');
+        renderBody();
+      };
+      lCtrls.append(refBtn, copyBtn, clrBtn);
+      lHead.append(lTitle, lCtrls);
+      logCard.appendChild(lHead);
+
+      const fBar = document.createElement('div');
+      fBar.className = 'adm-log-toolbar';
+      ['ALL', 'EXTERNAL', 'REMOTE_CLIENT', 'STEP 2+', 'STEP 4'].forEach(cat => {
+        const cnt = allEntries.filter(e => {
+          if (!e) return false;
+          if (cat === 'ALL') return true;
+          if (cat === 'EXTERNAL') return String(e.source || '').toUpperCase() === 'EXTERNAL';
+          if (cat === 'REMOTE_CLIENT') return String(e.source || '').toUpperCase() === 'REMOTE_CLIENT';
+          if (cat === 'STEP 2+') return (Number(e.step) || 0) >= 2;
+          if (cat === 'STEP 4') return (Number(e.step) || 0) >= 4;
+          return false;
+        }).length;
+        const fb = document.createElement('button');
+        fb.type = 'button';
+        fb.className = 'adm-mini-btn' + (filter === cat ? ' active' : '');
+        fb.textContent = `${cat} (${cnt})`;
+        fb.onclick = () => {
+          LO.audio && LO.audio.click(true);
+          admin.acFilter = cat;
+          renderBody();
+        };
+        fBar.appendChild(fb);
+      });
+      logCard.appendChild(fBar);
+
+      const listEl = document.createElement('div');
+      listEl.className = 'adm-log-list';
+      if (!filtered.length) {
+        const emp = document.createElement('div');
+        emp.className = 'adm-muted';
+        emp.textContent = allEntries.length
+          ? `No violation flags match "${filter}".`
+          : 'Clean session — no anti-cheat violations detected yet.';
+        listEl.appendChild(emp);
+      } else {
+        filtered.forEach(entry => {
+          const row = document.createElement('div');
+          row.className = 'adm-log-row';
+          const top = document.createElement('div');
+          top.className = 'adm-log-top';
+
+          const timeEl = document.createElement('span');
+          timeEl.className = 'adm-log-time';
+          timeEl.textContent = entry.ts
+            ? new Date(entry.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+            : '--:--:--';
+
+          const stNum = Math.max(0, Math.min(4, Number(entry.step) || 0));
+          const stepEl = document.createElement('span');
+          stepEl.className = `adm-ac-step step-${stNum}`;
+          stepEl.textContent = entry.action && stNum === 0 ? entry.action : `STEP ${stNum}`;
+
+          const srcKey = String(entry.source || 'EXTERNAL').toUpperCase();
+          const srcEl = document.createElement('span');
+          srcEl.className = `adm-ac-src src-${srcKey.toLowerCase()}`;
+          srcEl.textContent = srcKey;
+
+          const codeEl = document.createElement('span');
+          codeEl.className = 'adm-log-action';
+          codeEl.textContent = String(entry.code || 'TAMPER').toUpperCase();
+
+          const tgtEl = document.createElement('span');
+          tgtEl.className = 'adm-log-actor';
+          tgtEl.textContent = `${entry.target || '-'}${typeof entry.heat === 'number' ? ` · heat ${entry.heat.toFixed(1)}` : ''}`;
+
+          top.append(timeEl, stepEl, srcEl, codeEl, tgtEl);
+
+          const detailEl = document.createElement('div');
+          detailEl.className = 'adm-log-detail';
+          detailEl.textContent = entry.detail || 'Flagged by anti-cheat';
+
+          row.append(top, detailEl);
+          listEl.appendChild(row);
+        });
+      }
+      logCard.appendChild(listEl);
+      body.appendChild(logCard);
+
+      // Card 4: Quick simulation controls
+      body.appendChild(group('QUICK SIMULATION (NO PENALTY)', [
+        btn('Step 1: Soft Fix Notice', 'ac-test', 1),
+        btn('Step 2: Warning Banner', 'ac-test', 2),
+        btn('Step 3: 5s Penalty Preview', 'ac-test', 3),
+        btn('Step 4: 0.1s Timeout Kick', 'ac-test', 4, 'danger'),
+        btn('Clear Preview', 'ac-test-clear'),
+      ]));
     } else if (admin.activeTab === 'logs') {
       const Net = LO.Net;
       const inCoop = !!(Net && Net.isCoop && Net.isCoop());
@@ -3256,7 +3544,7 @@
 
       const filterBar = document.createElement('div');
       filterBar.className = 'adm-log-toolbar';
-      ['ALL', 'MODERATION', 'VOICE', 'SQUAD', 'WORLD', 'LOCAL'].forEach(cat => {
+      ['ALL', 'ANTI-CHEAT', 'MODERATION', 'VOICE', 'SQUAD', 'WORLD', 'LOCAL'].forEach(cat => {
         const cnt = cat === 'ALL'
           ? allLogs.length
           : allLogs.filter(e => e && String(e.category || 'LOCAL').toUpperCase() === cat).length;
@@ -3486,6 +3774,54 @@
     if (uiAccum >= 0.12) {
       uiAccum = 0;
       refreshLiveUI();
+      if (admin.activeTab === 'anticheat') {
+        const H = host();
+        const acBody = $('adm-body');
+        if (H && H.getAntiCheatTelemetry && acBody) {
+          const tel = H.getAntiCheatTelemetry();
+          if (tel) {
+            const thresh = tel.thresholds || { warn: 2.0, quarantine: 4.0, kick: 6.5 };
+            const maxHeat = Math.max(1, Number(thresh.kick) || 6.5);
+            const curHeat = Number(tel.heat) || 0;
+            const sig = `${tel.entries.length}|${tel.entries[0] ? tel.entries[0].ts : 0}|${tel.players.length}`;
+            if (sig !== admin._acLastSig) {
+              renderBody();
+            } else {
+              const stepLabels = ['CLEAN', 'STEP 1 (SOFT)', 'STEP 2 (WARN)', 'STEP 3 (PENALTY)', 'STEP 4 (REMOVAL)'];
+              const cs = Math.max(0, Math.min(4, Number(tel.lastStep) || 0));
+              const setTxt = (k, t, cls) => {
+                const el = acBody.querySelector(`[data-ac-live="${k}"]`);
+                if (el) {
+                  if (el.textContent !== t) el.textContent = t;
+                  if (cls !== undefined) el.className = 'adm-ac-stat-val' + (cls ? ' ' + cls : '');
+                }
+              };
+              setTxt('exempt', tel.exempt ? 'EXEMPT (ADMIN)' : 'ACTIVE', tel.exempt ? 'ok' : 'warn');
+              setTxt('heat', `${curHeat.toFixed(1)} / ${maxHeat.toFixed(1)}`, curHeat >= thresh.kick ? 'danger' : (curHeat >= thresh.warn ? 'warn' : 'ok'));
+              setTxt('step', stepLabels[cs], cs >= 4 ? 'danger' : (cs >= 2 ? 'warn' : 'ok'));
+              const qt = tel.quarantineRemainingMs > 0 ? `${(tel.quarantineRemainingMs / 1000).toFixed(1)}s` : 'None';
+              const gt = tel.graceRemainingMs > 0 ? `${(tel.graceRemainingMs / 1000).toFixed(1)}s` : 'None';
+              setTxt('timers', `${qt} / ${gt}`);
+              const ha = tel.hostAuth || {};
+              const ap = [];
+              if (ha.god) ap.push('GOD');
+              if (ha.speedMult && ha.speedMult > 1) ap.push(`SPD ${ha.speedMult}x`);
+              if (ha.adrenalineRemainingMs > 0) ap.push(`ADR ${(ha.adrenalineRemainingMs / 1000).toFixed(0)}s`);
+              setTxt('grants', ap.length ? ap.join(' · ') : 'None', ap.length ? 'ok' : '');
+              const fill = acBody.querySelector('[data-ac-live="fill"]');
+              if (fill) fill.style.width = `${Math.max(0, Math.min(100, (curHeat / maxHeat) * 100)).toFixed(1)}%`;
+              if (Array.isArray(tel.players)) {
+                tel.players.forEach(pl => {
+                  const ph = acBody.querySelector(`[data-ac-peer-heat="${pl.id}"]`);
+                  if (ph) ph.textContent = `${(Number(pl.heat) || 0).toFixed(1)} / ${maxHeat.toFixed(1)}`;
+                  const pf = acBody.querySelector(`[data-ac-peer-fill="${pl.id}"]`);
+                  if (pf) pf.style.width = `${Math.max(0, Math.min(100, ((Number(pl.heat) || 0) / maxHeat) * 100)).toFixed(1)}%`;
+                });
+              }
+            }
+          }
+        }
+      }
     }
     if (admin.activeTab === 'multiplayer') {
       sessPollAccum += dt;
@@ -3523,7 +3859,7 @@
             host().sendAdminCommand('request_autokick', 'all', null);
           }
         }
-        if (admin.activeTab === 'logs' && LO.Net && LO.Net.isCoop && LO.Net.isCoop() && host() && host().sendAdminCommand) {
+        if ((admin.activeTab === 'logs' || admin.activeTab === 'anticheat') && LO.Net && LO.Net.isCoop && LO.Net.isCoop() && host() && host().sendAdminCommand) {
           host().sendAdminCommand('request_logs', 'all', null);
         }
       };
