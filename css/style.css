@@ -1811,13 +1811,13 @@ body:not(.testing-build) .admin-only { display: none !important; }
 .adm-telemetry b { color: var(--red); font-weight: normal; margin-right: 4px; letter-spacing: 1px; }
 
 .adm-tabs {
-  display: flex; gap: 4px; padding: 8px 20px 0; border-bottom: 1px solid var(--line);
-  background: rgba(0,0,0,0.25); flex-shrink: 0; overflow-x: auto;
+  display: flex; flex-wrap: wrap; gap: 3px; padding: 8px 16px 0; border-bottom: 1px solid var(--line);
+  background: rgba(0,0,0,0.25); flex-shrink: 0;
 }
 .adm-tabs button {
   background: none; border: 1px solid transparent; border-bottom: none; color: var(--ink-dim);
-  font-family: var(--font-title); font-size: 14px; letter-spacing: 2px;
-  padding: 7px 11px; cursor: pointer; white-space: nowrap; transition: all 0.15s;
+  font-family: var(--font-title); font-size: 12.5px; letter-spacing: 1.4px;
+  padding: 7px 9px; cursor: pointer; white-space: nowrap; transition: all 0.15s;
 }
 .adm-tabs button:hover { color: var(--ink); }
 .adm-tabs button.active {

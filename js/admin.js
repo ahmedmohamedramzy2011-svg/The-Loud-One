@@ -1915,11 +1915,11 @@
         btn('Restore All Flocks', 'v285-crow-reset'),
         toggleBtn('Disable Carrion Flocks', 'noCrowFlock', 'Disables crow roost alerts'),
       ]));
-    } else if (admin.activeTab === 'hazards') {
+
       const haz = H && H.getHazards && H.getHazards();
       const sum = haz && haz.getSummary ? haz.getSummary() : null;
       const summaryNote = sum
-        ? `Powerlines:${sum.powerline} · Traps:${sum.beartrapActive}/${sum.beartrap} · Steam:${sum.steam} · Glass:${sum.glass} · Boards:${sum.floorboard} · Tin:${sum.tinIntact}/${sum.tindebris}`
+        ? `HAZARDS LIVE — Powerlines:${sum.powerline} · Traps:${sum.beartrapActive}/${sum.beartrap} · Steam:${sum.steam} · Glass:${sum.glass} · Boards:${sum.floorboard} · Tin:${sum.tinIntact}/${sum.tindebris}`
         : 'Hazards spawn during active play.';
       const banner = document.createElement('div');
       banner.className = 'adm-banner';
