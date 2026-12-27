@@ -7,6 +7,15 @@ window.LO = window.LO || {};
   const PREFIX = 'loudone-';
   const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const MAX_PLAYERS = 4;
+
+  // Sealed anti-cheat & admin_fx bridge bound once at startup by main.js.
+  let _acNetApi = null;
+  let _acAdminFxHandler = null;
+  let _acNetBound = false;
+  function _dispatchAdminFx(msg, source) {
+    if (!_acAdminFxHandler || !msg || typeof msg !== 'object') return;
+    try { _acAdminFxHandler(msg, source); } catch (e) {}
+  }
   const DEFAULT_ICE_SERVERS = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
@@ -1960,7 +1969,7 @@ window.LO = window.LO || {};
         accepted = false;
         this.conns.delete(peerId);
         this.remoteStates.delete(peerId);
-        if (LO.AntiCheat && LO.AntiCheat.clearRemotePeer) LO.AntiCheat.clearRemotePeer(peerId);
+        if (_acNetApi && _acNetApi.clearRemotePeer) _acNetApi.clearRemotePeer(peerId);
         this._disposeVoiceEntry(peerId);
         const idx = this.players.findIndex(p => p.id === peerId);
         if (idx >= 0) {
@@ -2070,15 +2079,17 @@ window.LO = window.LO || {};
               seenPlayer.hideSpotIdx = st.hidden ? st.hideSpotIdx : -1;
               if (typeof st.health === 'number') seenPlayer.health = st.health;
             }
-            if (this.inGame && !this._loadingBarrierActive && !conn._isVerifiedAdmin && LO.AntiCheat && LO.AntiCheat.checkRemotePacket) {
+            if (this.inGame && !this._loadingBarrierActive && !conn._isVerifiedAdmin && _acNetApi && _acNetApi.checkRemotePacket) {
               const inGrace = now < (this._watchdogGraceUntil || 0) || now < ((conn && conn._graceUntil) || 0);
               const acMult = (seenPlayer && typeof seenPlayer.adminSpeedMult === 'number' && seenPlayer.adminSpeedMult > 1)
                 ? seenPlayer.adminSpeedMult
                 : 1;
-              const acRes = LO.AntiCheat.checkRemotePacket(peerId, st, prev, now, {
+              const acAdrenaline = !!(seenPlayer && now < (seenPlayer._acAdrenalineUntil || 0));
+              const acRes = _acNetApi.checkRemotePacket(peerId, st, prev, now, {
                 skip: !!(seenPlayer && seenPlayer.hiddenAdmin),
                 grace: inGrace,
                 speedMult: acMult,
+                adrenalineGrace: acAdrenaline,
               });
               if (acRes && acRes.ok === false) {
                 const who = seenPlayer ? seenPlayer.name : peerId;
@@ -2087,7 +2098,7 @@ window.LO = window.LO || {};
                   action: 'AUTO-KICK',
                   actor: 'Anti-Cheat',
                   target: who,
-                  detail: `${acRes.code}: ${acRes.detail}`,
+                  detail: `[REMOTE_CLIENT] ${acRes.code}: ${acRes.detail}`,
                   scope: 'ROOM',
                 });
                 this.kickPeer(peerId, `Removed by anti-cheat (${acRes.code}).`);
@@ -2109,20 +2120,24 @@ window.LO = window.LO || {};
 
           if (msg.type === 'ac_flag') {
             if (!conn._isVerifiedAdmin && !(seenPlayer && seenPlayer.hiddenAdmin)) {
-              const step = Math.max(1, Math.min(4, Number(msg.step) || 1));
+              const lastFlag = conn._lastAcFlagAt || 0;
+              if (now - lastFlag < 1200 && Number(msg.step) < 4) return;
+              conn._lastAcFlagAt = now;
+              const step = Math.max(1, Math.min(4, Math.floor(Number(msg.step) || 1)));
               const code = String(msg.code || 'TAMPER').replace(/[^\w\-]/g, '').slice(0, 32);
               const detail = String(msg.detail || '').slice(0, 120);
+              const src = String(msg.source || 'EXTERNAL').replace(/[^\w\-]/g, '').slice(0, 20);
               const who = seenPlayer ? seenPlayer.name : peerId;
               this.addAdminLog({
                 category: 'ANTI-CHEAT',
                 action: `STEP ${step}`,
                 actor: 'Anti-Cheat',
                 target: who,
-                detail: `${code}${detail ? ' — ' + detail : ''}`,
+                detail: `[${src}] ${code}${detail ? ' — ' + detail : ''}`,
                 scope: 'ROOM',
               });
               if (this.onAntiCheatFlag) {
-                try { this.onAntiCheatFlag(peerId, who, step, code, detail); } catch (e) {}
+                try { this.onAntiCheatFlag(peerId, who, step, code, detail, src); } catch (e) {}
               }
               if (step >= 4) {
                 this.kickPeer(peerId, `Removed by anti-cheat (${code}).`);
@@ -2212,7 +2227,22 @@ window.LO = window.LO || {};
           }
 
           if (msg.type === 'admin_cmd') {
-            if (!conn._isVerifiedAdmin) return;
+            if (!conn._isVerifiedAdmin) {
+              const lastAttempt = conn._lastBadAdminCmdAt || 0;
+              if (now - lastAttempt > 3000) {
+                conn._lastBadAdminCmdAt = now;
+                const who = seenPlayer ? seenPlayer.name : peerId;
+                this.addAdminLog({
+                  category: 'ANTI-CHEAT',
+                  action: 'BLOCKED',
+                  actor: 'Anti-Cheat',
+                  target: who,
+                  detail: `[REMOTE_CLIENT] Unauthorized admin_cmd (${String(msg.cmd || '').slice(0, 24)})`,
+                  scope: 'ROOM',
+                });
+              }
+              return;
+            }
             if (this.onAdminCommand) this.onAdminCommand(peerId, msg);
             return;
           }
@@ -2612,6 +2642,7 @@ window.LO = window.LO || {};
                 }
                 if (msg.type === 'admin_auth_ack') {
                   if (msg.authorized === false) {
+                    if (_acNetApi && _acNetApi.revokeAdminSession) _acNetApi.revokeAdminSession();
                     if (LO.AdminAuth && LO.AdminAuth.clear) LO.AdminAuth.clear();
                   }
                   return;
@@ -2649,10 +2680,12 @@ window.LO = window.LO || {};
                   return;
                 }
                 if (msg.type === 'admin_fx') {
+                  // Only trust admin_fx packets arriving directly from the verified host connection.
+                  if (this.mode !== 'client' || this.hostConn !== conn) return;
                   if (msg.kind === 'mute' && msg.global !== undefined) {
                     this.globalMute = !!msg.muted;
                   }
-                  if (this.onAdminEffect) this.onAdminEffect(msg);
+                  _dispatchAdminFx(msg, 'HOST_ADMIN_FX');
                   return;
                 }
                 if (msg.type === 'global_mute_sync') {
@@ -3008,16 +3041,42 @@ window.LO = window.LO || {};
       return false;
     },
 
+    grantRemoteGrace(targetId, ms) {
+      if (this.mode !== 'host') return;
+      const until = Date.now() + Math.max(500, Math.min(15000, Number(ms) || 2500));
+      const apply = (id) => {
+        const c = this.conns.get(id);
+        if (c) c._graceUntil = Math.max(c._graceUntil || 0, until);
+      };
+      if (!targetId || targetId === 'all') {
+        this.conns.forEach((c, id) => { if (c) c._graceUntil = Math.max(c._graceUntil || 0, until); });
+      } else if (targetId !== 'host') {
+        apply(targetId);
+      }
+    },
+
+    authorizeRemoteBoost(targetId, durationSec) {
+      if (this.mode !== 'host') return;
+      const dur = Math.max(0, Number(durationSec) || 0);
+      const until = dur > 0 ? (Date.now() + dur * 1000 + 2500) : 0;
+      if (!targetId || targetId === 'all') {
+        this.players.forEach(p => { if (p && !p.left) p._acAdrenalineUntil = until; });
+      } else {
+        const p = this.getPlayer(targetId);
+        if (p) p._acAdrenalineUntil = until;
+      }
+    },
+
     broadcastAdminFx(fx, targetId) {
       if (this.mode !== 'host' || !fx) return;
       const pkt = Object.assign({}, fx, { type: 'admin_fx' });
       const tgt = targetId || 'all';
       if (tgt === 'host') {
-        if (this.onAdminEffect) this.onAdminEffect(pkt);
+        _dispatchAdminFx(pkt, 'LOCAL_HOST_ADMIN');
         return;
       }
       if (tgt === 'all') {
-        if (this.onAdminEffect) this.onAdminEffect(pkt);
+        _dispatchAdminFx(pkt, 'LOCAL_HOST_ADMIN');
         this.broadcast(pkt);
         return;
       }
@@ -3551,6 +3610,34 @@ window.LO = window.LO || {};
   };
 
   LO.Net = Net;
+  Net.bindAntiCheat = function (api, adminFxHandler) {
+    if (_acNetBound || !api || typeof api !== 'object') return false;
+    _acNetApi = api;
+    _acAdminFxHandler = typeof adminFxHandler === 'function' ? adminFxHandler : null;
+    _acNetBound = true;
+    try { delete Net.bindAntiCheat; } catch (e) {}
+    // Trap external attempts to call or hijack Net.onAdminEffect directly from outside code.
+    try {
+      const trap = () => {
+        if (_acNetApi && _acNetApi.flagExternalAttempt) {
+          _acNetApi.flagExternalAttempt('SPOOFED_ADMIN_FX', 'Blocked external call to Net.onAdminEffect()', 3.0);
+        }
+      };
+      Object.defineProperty(Net, 'onAdminEffect', {
+        get() { return trap; },
+        set() {
+          if (_acNetApi && _acNetApi.flagExternalAttempt) {
+            _acNetApi.flagExternalAttempt('SPOOFED_ADMIN_FX', 'Blocked external overwrite of Net.onAdminEffect', 3.0);
+          }
+        },
+        configurable: false,
+        enumerable: false,
+      });
+    } catch (e) {
+      Net.onAdminEffect = null;
+    }
+    return true;
+  };
 
   if (typeof window !== 'undefined') {
     const syncHostHeartbeatOnResume = () => {

@@ -30,6 +30,20 @@
   const S = LO.settings;
   const A = LO.audio;
   const Net = LO.Net;
+  const _acBridge = (LO.AntiCheat && typeof LO.AntiCheat.claimBridge === 'function')
+    ? LO.AntiCheat.claimBridge()
+    : null;
+  let _trustedAdminFxFn = null;
+  if (_acBridge) {
+    if (LO.Player && typeof LO.Player.bindAntiCheat === 'function') {
+      LO.Player.bindAntiCheat(_acBridge.playerApi);
+    }
+    if (Net && typeof Net.bindAntiCheat === 'function') {
+      Net.bindAntiCheat(_acBridge.netApi, (msg, source) => {
+        if (typeof _trustedAdminFxFn === 'function') _trustedAdminFxFn(msg, source);
+      });
+    }
+  }
   const $ = id => document.getElementById(id);
   const EVIDENCE_NEEDED = 5;
 
@@ -6084,7 +6098,7 @@
     resetNetSyncCache();
     resetAfkActivity();
     afkKicking = false;
-    if (LO.AntiCheat && LO.AntiCheat.reset) LO.AntiCheat.reset();
+    if (_acBridge && _acBridge.reset) _acBridge.reset();
     if (Net && Net.isCoop()) {
       // Everyone in the roster is leaving with us: treat them all as gone so a
       // stale DEAD/HP status can never linger, and drop their meshes.
@@ -6221,10 +6235,10 @@
     const spawnPos = world.spawn.clone();
     spawnPos.x += slotOff;
     player.reset(spawnPos, Math.PI);
-    if (LO.AntiCheat) {
-      LO.AntiCheat.reset && LO.AntiCheat.reset();
-      LO.AntiCheat.grantGrace && LO.AntiCheat.grantGrace(4000);
-      LO.AntiCheat.syncBaseline && LO.AntiCheat.syncBaseline(player);
+    if (_acBridge) {
+      _acBridge.reset && _acBridge.reset();
+      _acBridge.grantGrace && _acBridge.grantGrace(4000);
+      _acBridge.syncBaseline && _acBridge.syncBaseline(player);
     }
     moths.reset();
     LO.ambush = { active: null, gapUntil: 0, now: 0 };
@@ -6641,9 +6655,9 @@
     const spawnPos = world.spawn.clone();
     spawnPos.x += slotOff;
     player.reset(spawnPos, Math.PI);
-    if (LO.AntiCheat) {
-      LO.AntiCheat.grantGrace && LO.AntiCheat.grantGrace(3500);
-      LO.AntiCheat.syncBaseline && LO.AntiCheat.syncBaseline(player);
+    if (_acBridge) {
+      _acBridge.grantGrace && _acBridge.grantGrace(3500);
+      _acBridge.syncBaseline && _acBridge.syncBaseline(player);
     }
     const ver = V();
     applyAdminLighting();
@@ -10484,6 +10498,7 @@
             if (inp) { inp.value = ''; inp.focus(); }
             return;
           }
+          if (_acBridge && _acBridge.grantAdminSession) _acBridge.grantAdminSession(json.token);
           if (LO.AdminAuth && LO.AdminAuth.set) LO.AdminAuth.set(json.token);
           if (LO.Net && LO.Net.verifyAdminProofToHost) LO.Net.verifyAdminProofToHost();
           const returnCtx = adminAuthReturn;
@@ -10655,9 +10670,9 @@
         player.vel.set(0, 0, 0);
         player.onGround = true;
         player.fallPeakY = finalY;
-        if (LO.AntiCheat) {
-          LO.AntiCheat.grantGrace && LO.AntiCheat.grantGrace(2000);
-          LO.AntiCheat.syncBaseline && LO.AntiCheat.syncBaseline(player);
+        if (_acBridge) {
+          _acBridge.grantGrace && _acBridge.grantGrace(2000);
+          _acBridge.syncBaseline && _acBridge.syncBaseline(player);
         }
         if (player.applyCamera) player.applyCamera(0.016, gameTime);
         if (Net && Net.isCoop && Net.isCoop()) syncLocalPlayerNetState();
@@ -10694,10 +10709,8 @@
         player.adminInvertTimer = 0;
         player.adminNoiseTimer = 0;
         player.adminGod = false;
-        if (LO.AntiCheat) {
-          LO.AntiCheat.setHostAuthorized && LO.AntiCheat.setHostAuthorized('god', false);
-          LO.AntiCheat.setHostAuthorized && LO.AntiCheat.setHostAuthorized('speed', 1, 0);
-          LO.AntiCheat.grantGrace && LO.AntiCheat.grantGrace(2500);
+        if (_acBridge && _acBridge.approveAdminAction) {
+          _acBridge.approveAdminAction('revive', null, player);
         }
         state = 'play';
         player.enabled = !(LO.admin && LO.admin.open);
@@ -10792,9 +10805,13 @@
         return { ok: true, pos: { x: baseX, y: baseY, z: baseZ }, mode: 'camera' };
       }
 
-      LO.Net.onAdminEffect = msg => {
+      _trustedAdminFxFn = (msg, source) => {
         if (!msg || typeof msg !== 'object') return;
         const kind = msg.kind;
+        // Pre-approve genuine host/admin actions so they never trigger anti-cheat penalties.
+        if (_acBridge && _acBridge.approveAdminAction) {
+          _acBridge.approveAdminAction(kind, msg, player);
+        }
         if (kind === 'teleport') {
           if (msg.cameraOnly || !player || !player.alive || state === 'spectate' || (Net && Net.localHiddenAdmin)) {
             applyCameraWarp(msg.x, msg.y, msg.z, msg.targetId, msg.targetName, msg.lookX, msg.lookY, msg.lookZ);
@@ -10825,6 +10842,7 @@
             player.adminInvertTimer = 0;
             player.adminNoiseTimer = 0;
             setAdminBlind(false);
+            if (_acBridge && _acBridge.syncBaseline) _acBridge.syncBaseline(player);
             if (Net && Net.isCoop()) syncLocalPlayerNetState();
             updateCoopTeamHUD();
             showHint('Restored to 100 HP & cleared debuffs (Admin).', 2600);
@@ -10842,6 +10860,7 @@
         } else if (kind === 'set_hp_one') {
           if (player && player.alive) {
             player.health = 1;
+            if (_acBridge && _acBridge.syncBaseline) _acBridge.syncBaseline(player);
             player.shake = Math.max(player.shake || 0, 1.0);
             A.staticBurst && A.staticBurst(null, 0.55, 0.75);
             if (Net && Net.isCoop()) syncLocalPlayerNetState();
@@ -10883,7 +10902,7 @@
           if (player) {
             const m = Math.max(0.05, Math.min(8, Number(msg.mult) || 1));
             const speedDur = Math.max(0, Number(msg.duration) || 0);
-            if (LO.AntiCheat && LO.AntiCheat.setHostAuthorized) LO.AntiCheat.setHostAuthorized('speed', m, speedDur);
+            if (_acBridge && _acBridge.setHostAuthorized) _acBridge.setHostAuthorized('speed', m, speedDur);
             player.adminSpeedMult = m;
             player.adminSpeedTimer = speedDur;
             if (Math.abs(m - 1) < 0.05) {
@@ -10953,7 +10972,7 @@
         } else if (kind === 'god_grant') {
           if (player) {
             const godOn = !!msg.enabled;
-            if (LO.AntiCheat && LO.AntiCheat.setHostAuthorized) LO.AntiCheat.setHostAuthorized('god', godOn);
+            if (_acBridge && _acBridge.setHostAuthorized) _acBridge.setHostAuthorized('god', godOn);
             player.adminGod = godOn;
             showHint(player.adminGod ? 'Invincibility GRANTED by Admin!' : 'Invincibility REVOKED by Admin.', 2800);
           }
@@ -11080,6 +11099,7 @@
         if (cmd === 'tp_to') {
           const pPos = getPlayerPos(targetId);
           if (!extra.cameraOnly) {
+            if (Net.grantRemoteGrace) Net.grantRemoteGrace(senderId, 2500);
             Net.broadcastAdminFx({
               kind: 'teleport',
               x: pPos.x + 1.5,
@@ -11111,6 +11131,7 @@
           targets.forEach((tid, idx) => {
             if (tid === senderId) return;
             const ang = idx * 1.4;
+            if (Net.grantRemoteGrace) Net.grantRemoteGrace(tid, 2500);
             Net.broadcastAdminFx({
               kind: 'teleport',
               x: sPos.x + Math.cos(ang) * 1.8,
@@ -11127,6 +11148,7 @@
               const tx = siren.pos.x + Math.sin(a) * 4.5;
               const tz = siren.pos.z + Math.cos(a) * 4.5;
               const ty = (world && world.floorHeightAt) ? world.floorHeightAt(tx, tz, 1) : 0;
+              if (Net.grantRemoteGrace) Net.grantRemoteGrace(tid, 2500);
               Net.broadcastAdminFx({
                 kind: 'teleport',
                 x: tx,
@@ -11161,6 +11183,7 @@
                 break;
               }
             }
+            if (Net.grantRemoteGrace) Net.grantRemoteGrace(tid, 2500);
             Net.broadcastAdminFx({ kind: 'teleport', x: sx, y: sy, z: sz, label: 'Randomly scattered across Hollow Creek!' }, tid);
           });
           recordAudit('SQUAD', 'SCATTER TP', `Randomly teleported ${targetLabel}`);
@@ -11168,6 +11191,10 @@
           if (targetId && targetId !== 'all' && targetId !== senderId) {
             const sPos = senderPos();
             const tPos = getPlayerPos(targetId);
+            if (Net.grantRemoteGrace) {
+              Net.grantRemoteGrace(senderId, 2500);
+              Net.grantRemoteGrace(targetId, 2500);
+            }
             Net.broadcastAdminFx({ kind: 'teleport', x: tPos.x, y: tPos.y, z: tPos.z, label: `Swapped positions with ${targetLabel}!` }, senderId);
             Net.broadcastAdminFx({ kind: 'teleport', x: sPos.x, y: sPos.y, z: sPos.z, label: `Swapped positions with ${actorLabel}!` }, targetId);
             recordAudit('SQUAD', 'SWAP', `Swapped positions between ${actorLabel} and ${targetLabel}`);
@@ -11238,12 +11265,14 @@
             const rp = remotePlayers.get(tid);
             if (rp) { rp.alive = true; rp.health = 100; if (rp.root) rp.root.visible = true; }
             const off = extra.atSender ? { x: sPos.x + Math.cos(idx) * 1.8, y: sPos.y, z: sPos.z + Math.sin(idx) * 1.8 } : (world && world.spawn ? world.spawn : { x: 0, y: 0, z: 0 });
+            if (Net.grantRemoteGrace) Net.grantRemoteGrace(tid, 3000);
             Net.broadcastAdminFx({ kind: 'revive', x: off.x, y: off.y || 0, z: off.z }, tid);
             Net.broadcast({ type: 'player_revived', id: tid, health: 100 });
           });
           updateCoopTeamHUD();
           recordAudit('SQUAD', 'REVIVE', `Revived ${targetLabel}`);
         } else if (cmd === 'eject_hide') {
+          if (Net.grantRemoteGrace) Net.grantRemoteGrace(targetId, 1500);
           Net.broadcastAdminFx({ kind: 'eject_hide' }, targetId);
           recordAudit('SQUAD', 'EJECT HIDE', `Ejected ${targetLabel} from hiding spot`);
         } else if (cmd === 'freeze') {
@@ -11281,6 +11310,7 @@
           recordAudit('MODERATION', 'DRAIN STAMINA', `Drained stamina & winded ${targetLabel} (${dur}s)`);
         } else if (cmd === 'adrenaline_boost') {
           const dur = Math.max(2, Number(extra.duration) || 10);
+          if (Net.authorizeRemoteBoost) Net.authorizeRemoteBoost(targetId, dur);
           Net.broadcastAdminFx({ kind: 'adrenaline_boost', duration: dur }, targetId);
           recordAudit('SQUAD', 'ADRENALINE', `Granted ${dur}s Adrenaline Surge to ${targetLabel}`);
         } else if (cmd === 'blind') {
@@ -12690,10 +12720,10 @@
             player.downed = false;
             player.alive = true;
             player.bleedout = 0;
-            if (LO.AntiCheat && LO.AntiCheat.allowHealthGain) LO.AntiCheat.allowHealthGain(40);
+            if (_acBridge && _acBridge.approveAdminAction) _acBridge.approveAdminAction('player_revived', { health: 35 }, player);
             player.health = 35;
             player.reviveGrace = 2.8;
-            if (LO.AntiCheat && LO.AntiCheat.syncBaseline) LO.AntiCheat.syncBaseline(player);
+            if (_acBridge && _acBridge.syncBaseline) _acBridge.syncBaseline(player);
             const db = $('downed-banner'); if (db) db.hidden = true;
             A.reviveSuccess && A.reviveSuccess();
             showHint(`Revived by ${reviverName}!`, 3000);
@@ -12714,10 +12744,10 @@
             player.downed = false;
             player.alive = true;
             player.bleedout = 0;
-            if (LO.AntiCheat && LO.AntiCheat.allowHealthGain) LO.AntiCheat.allowHealthGain(hpVal + 2);
+            if (_acBridge && _acBridge.approveAdminAction) _acBridge.approveAdminAction('player_revived', { health: hpVal }, player);
             player.health = hpVal;
             player.reviveGrace = 2.8;
-            if (LO.AntiCheat && LO.AntiCheat.syncBaseline) LO.AntiCheat.syncBaseline(player);
+            if (_acBridge && _acBridge.syncBaseline) _acBridge.syncBaseline(player);
             const db = $('downed-banner'); if (db) db.hidden = true;
             A.reviveSuccess && A.reviveSuccess();
             showHint(msg.reviverName ? `Revived by ${msg.reviverName}!` : 'Revived!', 3000);
@@ -12867,21 +12897,22 @@ function boot() {
     }
     syncVersionUI();
     wireMenus();
-    if (LO.AntiCheat && LO.AntiCheat.init) {
-      LO.AntiCheat.init({
+    if (_acBridge && _acBridge.init) {
+      _acBridge.init({
         onWarn(msg) {
           if (state === 'play' || state === 'spectate') showHint(msg, 4200);
         },
         onFlag(info) {
+          const src = info.source || 'EXTERNAL';
           if (Net && Net.isClient && Net.isClient() && Net.sendToHost) {
-            Net.sendToHost({ type: 'ac_flag', step: info.step, code: info.code, detail: info.detail });
+            Net.sendToHost({ type: 'ac_flag', step: info.step, code: info.code, detail: info.detail, source: src });
           } else if (Net && Net.isHost && Net.isHost() && Net.addAdminLog) {
             Net.addAdminLog({
               category: 'ANTI-CHEAT',
               action: `STEP ${info.step}`,
               actor: 'Anti-Cheat',
               target: Net.localName || 'Host',
-              detail: `${info.code}${info.detail ? ' — ' + info.detail : ''}`,
+              detail: `[${src}] ${info.code}${info.detail ? ' — ' + info.detail : ''}`,
               scope: 'ROOM',
             });
           }
@@ -12902,12 +12933,13 @@ function boot() {
           if (!Net || !Net.isHost || !Net.isHost()) return;
           const rp = Net.getPlayer && Net.getPlayer(ev.peerId);
           const who = (rp && rp.name) || ev.peerId;
+          const src = ev.source || 'REMOTE_CLIENT';
           Net.addAdminLog && Net.addAdminLog({
             category: 'ANTI-CHEAT',
             action: ev.step >= 4 ? 'AUTO-KICK' : `STEP ${ev.step}`,
             actor: 'Anti-Cheat',
             target: who,
-            detail: `${ev.code} — ${ev.detail}`,
+            detail: `[${src}] ${ev.code} — ${ev.detail}`,
             scope: 'ROOM',
           });
           if (ev.step >= 3 && (state === 'play' || state === 'spectate')) {
@@ -12917,7 +12949,7 @@ function boot() {
       });
     }
     if (Net) {
-      Net.onAntiCheatFlag = (peerId, who, step, code) => {
+      Net.onAntiCheatFlag = (peerId, who, step, code, detail, source) => {
         if (step >= 3 && (state === 'play' || state === 'spectate')) {
           showHint(`Anti-cheat Step ${step}: ${who} (${code}).`, 3400);
         }
