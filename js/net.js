@@ -2092,16 +2092,17 @@ window.LO = window.LO || {};
                 adrenalineGrace: acAdrenaline,
               });
               if (acRes && acRes.ok === false) {
+                if (conn._acTimeoutKicking) return;
                 const who = seenPlayer ? seenPlayer.name : peerId;
                 this.addAdminLog({
                   category: 'ANTI-CHEAT',
                   action: 'AUTO-KICK',
                   actor: 'Anti-Cheat',
                   target: who,
-                  detail: `[REMOTE_CLIENT] ${acRes.code}: ${acRes.detail}`,
+                  detail: `[REMOTE_CLIENT] ${acRes.code}: ${acRes.detail} (0.1s Timeout Kick)`,
                   scope: 'ROOM',
                 });
-                this.kickPeer(peerId, `Removed by anti-cheat (${acRes.code}).`);
+                this.timeoutKickPeer(peerId, `Removed by anti-cheat (${acRes.code}).`);
                 return;
               }
             }
@@ -2140,7 +2141,7 @@ window.LO = window.LO || {};
                 try { this.onAntiCheatFlag(peerId, who, step, code, detail, src); } catch (e) {}
               }
               if (step >= 4) {
-                this.kickPeer(peerId, `Removed by anti-cheat (${code}).`);
+                this.timeoutKickPeer(peerId, `Removed by anti-cheat (${code}).`);
               }
             }
             return;
@@ -3113,6 +3114,23 @@ window.LO = window.LO || {};
         return true;
       }
       return false;
+    },
+
+    timeoutKickPeer(peerId, reason) {
+      if (this.mode !== 'host' || !peerId || peerId === 'host' || peerId === this.localId) return false;
+      const conn = this.conns.get(peerId);
+      const kickMsg = reason || 'Removed by anti-cheat.';
+      if (!conn) return this.kickPeer(peerId, kickMsg);
+      if (conn._acTimeoutKicking) return true;
+      conn._acTimeoutKicking = true;
+      try {
+        conn.send({ type: 'admin_fx', kind: 'timeout_kick', reason: kickMsg });
+      } catch (e) {}
+      setTimeout(() => {
+        const pl = this.getPlayer(peerId);
+        if (pl && !pl.left) this.kickPeer(peerId, kickMsg);
+      }, 2650);
+      return true;
     },
 
     _rebuildBanSetsFromRecords() {

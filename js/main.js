@@ -981,6 +981,8 @@
     }
     setAdminBlind(false);
     mission.berserkKickReason = kickReason;
+    mission.berserkPreviewOnly = !!(opts && opts.previewOnly);
+    mission.berserkAfterKick = (opts && typeof opts.afterKick === 'function') ? opts.afterKick : null;
     if (!fromNet && !localOnly && Net && Net.isHost && Net.isHost()) {
       Net.broadcast({ type: 'berserk_timeout' });
     }
@@ -1040,7 +1042,34 @@
     if (t >= 2.25) {
       if (LO.TVFX && LO.TVFX.clear) LO.TVFX.clear();
       const kr = mission.berserkKickReason;
+      const previewOnly = !!mission.berserkPreviewOnly;
+      const afterKick = mission.berserkAfterKick;
       mission.berserkKickReason = '';
+      mission.berserkPreviewOnly = false;
+      mission.berserkAfterKick = null;
+      if (previewOnly) {
+        const fEl = $('fade');
+        if (fEl) { fEl.style.transition = 'opacity 0.6s'; fEl.style.opacity = '0'; }
+        state = 'play';
+        if (siren) {
+          siren.glowOverride = undefined;
+          siren._rushStartPos = null;
+          siren._rushFwd = null;
+          if (siren.spawnFar) siren.spawnFar();
+        }
+        if (moths && moths.root) moths.root.visible = true;
+        if (player) player.enabled = !(LO.admin && LO.admin.open);
+        if (camera) { camera.fov = S.fov; camera.rotation.z = 0; camera.updateProjectionMatrix(); }
+        show('hud');
+        A.silenceWorld && A.silenceWorld(false);
+        A.playMusic && A.playMusic('explore', 1.2);
+        if (kr) showHint(kr, 5500);
+        if (player && player.enabled) lockPointer();
+        return;
+      }
+      if (typeof afterKick === 'function') {
+        try { afterKick(); } catch (e) {}
+      }
       if (kr && typeof handleCoopForceExit === 'function') {
         handleCoopForceExit(kr);
       } else {
@@ -12918,15 +12947,27 @@ function boot() {
           }
         },
         onKick(reason) {
-          if (Net && Net.isCoop && Net.isCoop()) {
-            if (Net.isHost && Net.isHost() && Net.closeRoom) Net.closeRoom('Host ended session (anti-cheat).', reason);
-            else {
-              Net.leave && Net.leave();
-              handleCoopForceExit(reason);
+          const isCoop = !!(Net && Net.isCoop && Net.isCoop());
+          const isHost = !!(isCoop && Net.isHost && Net.isHost());
+          const finishRemoval = () => {
+            if (isCoop) {
+              if (isHost && Net.closeRoom) Net.closeRoom('Host ended session (anti-cheat).', reason);
+              else if (Net.leave) Net.leave();
             }
+          };
+          if (state === 'play' || state === 'paused' || state === 'spectate') {
+            triggerBerserkTimeout(true, {
+              localOnly: true,
+              kickReason: reason,
+              afterKick: isCoop ? finishRemoval : null,
+            });
           } else {
-            goTitle();
-            showHint(reason, 6500);
+            finishRemoval();
+            if (isCoop) handleCoopForceExit(reason);
+            else {
+              goTitle();
+              showHint(reason, 6500);
+            }
           }
         },
         onHostRemoteFlag(ev) {
@@ -13332,6 +13373,57 @@ function boot() {
       },
       triggerBerserkTimeoutNow() {
         triggerBerserkTimeout(false);
+        return true;
+      },
+      getAntiCheatStatus() {
+        return {
+          exempt: !!(LO.AntiCheat && LO.AntiCheat.isExempt && LO.AntiCheat.isExempt()),
+          heat: (LO.AntiCheat && LO.AntiCheat.getHeat) ? LO.AntiCheat.getHeat() : 0,
+        };
+      },
+      testAntiCheatStep(stepNum) {
+        if (!LO.isLocalAdmin || !LO.isLocalAdmin()) return { ok: false, msg: 'Verified admin required.' };
+        const s = Number(stepNum) || 0;
+        if (s === 1) {
+          showHint('[SIMULATION] Anti-cheat Step 1: soft correction applied (no penalty).', 3800);
+          return { ok: true, msg: 'Simulated Step 1 (soft correction notice — 0 heat).' };
+        }
+        if (s === 2) {
+          showHint('Integrity check: unusual game state detected. Disable cheats to avoid removal.', 4200);
+          return { ok: true, msg: 'Simulated Step 2 (warning banner — 0 heat, not logged against you).' };
+        }
+        if (s === 3) {
+          showHint('Anti-cheat penalty active: state reset. Continued tampering will kick you.', 4500);
+          if (player && state === 'play') {
+            player.exhausted = true;
+            player.stamina = Math.min(player.stamina || 0, 10);
+            player.windedTimer = Math.max(player.windedTimer || 0, 4.0);
+            if (player.vel && player.vel.set) player.vel.set(0, 0, 0);
+          }
+          return { ok: true, msg: 'Simulated Step 3 (5s exhausted penalty preview — 0 heat, no kick).' };
+        }
+        if (s === 4) {
+          if (state !== 'play' && state !== 'paused' && state !== 'spectate') {
+            return { ok: false, msg: 'Start a run first to preview the 0.1s Timeout Kick jumpscare.' };
+          }
+          triggerBerserkTimeout(true, {
+            localOnly: true,
+            previewOnly: true,
+            kickReason: 'Removed by anti-cheat (SIMULATED_TEST) — preview only, no penalty.',
+          });
+          return { ok: true, msg: 'Previewing Step 4 (0.1s Berserk Timeout Kick — returns to game, no penalty).' };
+        }
+        return { ok: false, msg: 'Unknown test step.' };
+      },
+      clearAntiCheatTest() {
+        if (!LO.isLocalAdmin || !LO.isLocalAdmin()) return false;
+        if (player) {
+          player.exhausted = false;
+          player.windedTimer = 0;
+          player.stamina = player.maxStamina || 100;
+        }
+        const el = $('hint');
+        if (el) el.style.opacity = 0;
         return true;
       },
       pulseBerserkShockwave(strength) {

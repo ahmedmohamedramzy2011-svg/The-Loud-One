@@ -1683,8 +1683,25 @@
         if (!ensurePlayContext()) return;
         H.triggerDeath(arg || 'siren');
         return;
+
+      // ---- Anti-Cheat Simulation (never counts against admin) ----
+      case 'ac-test': {
+        if (!H || !H.testAntiCheatStep) {
+          setStatus('Anti-cheat test bridge unavailable.');
+          break;
+        }
+        const res = H.testAntiCheatStep(arg);
+        if (res && res.msg) setStatus(res.msg);
+        if (Number(arg) === 4 && res && res.ok) return;
+        break;
+      }
+      case 'ac-test-clear': {
+        if (H && H.clearAntiCheatTest) H.clearAntiCheatTest();
+        setStatus('Cleared anti-cheat simulation preview (0 heat, no penalties).');
+        break;
+      }
     }
-    if (statusMsg && H && H.addLocalAdminLog) {
+    if (statusMsg && act !== 'ac-test' && act !== 'ac-test-clear' && H && H.addLocalAdminLog) {
       H.addLocalAdminLog({
         category: 'LOCAL',
         action: String(act || 'ACTION').toUpperCase(),
@@ -2287,6 +2304,31 @@
         btn('Die: Root-Snare', 'die', 'rootsnare', 'danger'),
         btn('Die: Carrion Flock', 'die', 'crowflock', 'danger'),
       ]));
+
+      const acCard = document.createElement('div');
+      acCard.className = 'adm-card';
+      const ach = document.createElement('div');
+      ach.className = 'adm-card-title';
+      ach.textContent = 'TEST ANTI-CHEAT (SIMULATION — NO PENALTY)';
+      const acInfo = document.createElement('div');
+      acInfo.className = 'adm-muted';
+      acInfo.style.lineHeight = '1.5';
+      acInfo.style.marginBottom = '8px';
+      const acSt = (H && H.getAntiCheatStatus) ? H.getAntiCheatStatus() : { exempt: false, heat: 0 };
+      acInfo.innerHTML =
+        `Status: <b>${acSt.exempt ? 'EXEMPT (Verified Admin)' : 'ACTIVE'}</b> · Real Heat: <b>${(Number(acSt.heat) || 0).toFixed(1)} / 6.5</b><br>` +
+        `Running these previews never adds heat, never logs a violation, and never kicks or bans you.`;
+      const acGrid = document.createElement('div');
+      acGrid.className = 'adm-grid';
+      acGrid.append(
+        btn('Step 1: Soft Fix Notice', 'ac-test', 1),
+        btn('Step 2: Warning Banner', 'ac-test', 2),
+        btn('Step 3: 5s Penalty Preview', 'ac-test', 3),
+        btn('Step 4: 0.1s Timeout Kick', 'ac-test', 4, 'danger'),
+        btn('Clear Simulation Preview', 'ac-test-clear')
+      );
+      acCard.append(ach, acInfo, acGrid);
+      body.appendChild(acCard);
     } else if (admin.activeTab === 'multiplayer') {
       const Net = LO.Net;
       const inCoop = !!(Net && Net.isCoop && Net.isCoop());
