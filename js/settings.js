@@ -1269,5 +1269,7 @@ window.LO = window.LO || {};
 })();
 
 // touch device detection (phones / tablets)
-LO.isTouch = ('ontouchstart' in window || navigator.maxTouchPoints > 0) &&
-  (window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : true);
+LO.isTouch = ('ontouchstart' in window || navigator.maxTouchPoints > 0) && (
+  (window.matchMedia ? window.matchMedia('(pointer: coarse)').matches : true) ||
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+);

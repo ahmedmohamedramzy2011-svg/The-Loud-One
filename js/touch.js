@@ -1,55 +1,77 @@
 // ============================================================
-//  THE LOUD ONE — mobile / touch controls (v2.9.2 overhaul)
+//  THE LOUD ONE — mobile / touch controls (v2.9.76 fix)
+//  Uses LO.touchBridge so controls work in production builds too.
 //  Left thumb: responsive joystick. Right thumb: drag to look.
-//  Ergonomic buttons: USE, LIGHT, CAM, SNAP, NVG, FLASH, CROUCH, JUMP, SPRINT, THROW, MAP, HINT, PAUSE.
-//  Optimized: DOM state sync throttled to ~12 Hz to cut mobile main-thread churn.
+//  Multi-touch safe: isolated touch IDs for stick, look, and hold buttons.
 // ============================================================
 (function () {
   if (!LO.isTouch) return;
   document.body.classList.add('touch', 'mobile-opt');
 
   const $ = id => document.getElementById(id);
-  const P = () => LO.debug && LO.debug.player;
-  const playing = () => LO.debug && LO.debug.state === 'play';
+  const B = () => LO.touchBridge || null;
+  const ready = () => {
+    const b = B();
+    return !!(b && b.isReady && b.isReady());
+  };
 
   // ---------- joystick ----------
   const stick = $('t-stick'), knob = $('t-knob');
   let stickId = null, sx = 0, sy = 0, maxR = 52;
   const STICK_DEADZONE = 0.08;
-  if (stick) {
-    stick.addEventListener('touchstart', e => {
-      const t = e.changedTouches[0];
-      stickId = t.identifier;
-      const r = stick.getBoundingClientRect();
-      maxR = Math.max(38, Math.min(60, r.width * 0.42));
+  function updateStickGeom() {
+    if (!stick) return;
+    const r = stick.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      maxR = Math.max(36, Math.min(60, r.width * 0.42));
       sx = r.left + r.width / 2;
       sy = r.top + r.height / 2;
+    }
+  }
+  function hasTouchId(touchList, id) {
+    if (id === null || !touchList) return false;
+    for (let i = 0; i < touchList.length; i++) {
+      if (touchList[i].identifier === id) return true;
+    }
+    return false;
+  }
+  if (stick) {
+    stick.addEventListener('touchstart', e => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (!ready()) { endStick(); return; }
+      // Ignore a second finger landing on the stick while already dragging
+      if (stickId !== null && hasTouchId(e.touches, stickId)) return;
+      const t = e.changedTouches[0];
+      if (!t) return;
+      stickId = t.identifier;
+      updateStickGeom();
       stick.classList.add('active');
       moveStick(t);
-      e.preventDefault();
     }, { passive: false });
   }
   function moveStick(t) {
-    const p = P();
-    if (!p || !p.enabled) { endStick(); return; }
+    const b = B();
+    if (!b || !b.isReady()) { endStick(); return; }
     let dx = t.clientX - sx, dy = t.clientY - sy;
     const d = Math.hypot(dx, dy);
     if (d > maxR) { dx = dx / d * maxR; dy = dy / d * maxR; }
     if (knob) knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
     const norm = Math.min(1, d / maxR);
     if (norm < STICK_DEADZONE) {
-      p.touchMove = null;
+      b.setMove(null);
     } else {
       const scaled = (norm - STICK_DEADZONE) / (1 - STICK_DEADZONE);
       const invD = d > 0.001 ? scaled / d : 0;
-      p.touchMove = { x: dx * invD, y: dy * invD };
+      b.setMove({ x: dx * invD, y: dy * invD });
     }
   }
   function endStick() {
     stickId = null;
     if (stick) stick.classList.remove('active');
     if (knob) knob.style.transform = '';
-    const p = P(); if (p) p.touchMove = null;
+    const b = B();
+    if (b) b.setMove(null);
   }
 
   // ---------- look ----------
@@ -58,101 +80,137 @@
   let lookWidthScale = Math.min(1.4, Math.max(0.75, 800 / Math.max(360, window.innerWidth || 800)));
   window.addEventListener('resize', () => {
     lookWidthScale = Math.min(1.4, Math.max(0.75, 800 / Math.max(360, window.innerWidth || 800)));
+    if (stickId !== null) updateStickGeom();
   }, { passive: true });
   if (look) {
     look.addEventListener('touchstart', e => {
+      if (e.cancelable) e.preventDefault();
+      if (!ready()) { lookId = null; return; }
+      // Ignore extra fingers touching the look zone while one thumb is already dragging
+      if (lookId !== null && hasTouchId(e.touches, lookId)) return;
       const t = e.changedTouches[0];
+      if (!t) return;
       lookId = t.identifier;
       lx = t.clientX;
       ly = t.clientY;
-      e.preventDefault();
     }, { passive: false });
   }
 
   window.addEventListener('touchmove', e => {
     if (stickId === null && lookId === null) return;
     const touches = e.changedTouches;
+    let handled = false;
     for (let i = 0; i < touches.length; i++) {
       const t = touches[i];
-      if (t.identifier === stickId) moveStick(t);
-      else if (t.identifier === lookId) {
-        const p = P();
-        if (p && p.enabled) {
-          const s = 0.0052 * lookWidthScale * (LO.settings.sensitivity || 1) * (p.cameraUp ? 0.58 : 1);
+      if (t.identifier === stickId) {
+        handled = true;
+        moveStick(t);
+      } else if (t.identifier === lookId) {
+        handled = true;
+        const b = B();
+        if (b && b.isReady()) {
           const dx = t.clientX - lx;
           const dy = t.clientY - ly;
-          p.yaw -= dx * s;
-          p.pitch -= dy * s * (LO.settings.invertY ? -1 : 1);
-          p.pitch = Math.max(-1.45, Math.min(1.45, p.pitch));
+          // Guard against extreme single-frame touch-ID jump glitches
+          if (Math.abs(dx) < 240 && Math.abs(dy) < 240) {
+            b.look(dx, dy, lookWidthScale);
+          }
+          lx = t.clientX;
+          ly = t.clientY;
         } else {
           lookId = null;
         }
-        lx = t.clientX; ly = t.clientY;
       }
     }
-    e.preventDefault();
+    if (handled && e.cancelable) e.preventDefault();
   }, { passive: false });
+
+  // ---------- buttons (per-touch tracking for hold buttons) ----------
+  const activeBtnTouches = new Map(); // touchId -> { el, act }
+  const btnNodes = Array.from(document.querySelectorAll('#touch .t-btn'));
+  function releaseButtonTouch(tid) {
+    const rec = activeBtnTouches.get(tid);
+    if (!rec) return;
+    activeBtnTouches.delete(tid);
+    const { el: node, act } = rec;
+    let stillHeld = false;
+    activeBtnTouches.forEach(v => {
+      if (v.el === node) stillHeld = true;
+    });
+    if (!stillHeld) {
+      node.classList.remove('pressed');
+      const b = B();
+      if (b && (act === 'sprint' || act === 'use')) b.release(act);
+    }
+  }
+  btnNodes.forEach(btn => {
+    const act = btn.dataset.t;
+    btn.addEventListener('touchstart', e => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      const b = B();
+      if (!b) return;
+      const t = e.changedTouches[0];
+      if (t) activeBtnTouches.set(t.identifier, { el: btn, act });
+      btn.classList.add('pressed');
+      if (act === 'pause') {
+        b.press('pause');
+        return;
+      }
+      if (!b.isReady()) return;
+      b.press(act);
+    }, { passive: false });
+    const onBtnEnd = e => {
+      if (e && e.cancelable) e.preventDefault();
+      const touches = e && e.changedTouches ? e.changedTouches : [];
+      if (!touches.length) {
+        btn.classList.remove('pressed');
+        const b = B();
+        if (b && (act === 'sprint' || act === 'use')) b.release(act);
+        return;
+      }
+      for (let i = 0; i < touches.length; i++) {
+        releaseButtonTouch(touches[i].identifier);
+      }
+    };
+    btn.addEventListener('touchend', onBtnEnd, { passive: false });
+    btn.addEventListener('touchcancel', onBtnEnd, { passive: true });
+  });
+
   const endTouch = e => {
     const touches = e.changedTouches;
     for (let i = 0; i < touches.length; i++) {
-      const t = touches[i];
-      if (t.identifier === stickId) endStick();
-      if (t.identifier === lookId) lookId = null;
+      const id = touches[i].identifier;
+      if (id === stickId) endStick();
+      if (id === lookId) lookId = null;
+      releaseButtonTouch(id);
+    }
+    if (e.touches && e.touches.length === 0) {
+      LO.touchHold = false;
     }
   };
   window.addEventListener('touchend', endTouch, { passive: true });
   window.addEventListener('touchcancel', endTouch, { passive: true });
 
-  // ---------- buttons ----------
-  let crouchOn = false;
-  let jumpTimer = null;
-  function clearJump() {
-    if (jumpTimer) { clearTimeout(jumpTimer); jumpTimer = null; }
-    const p = P(); if (p && p.keys) p.keys.Space = false;
+  // ---------- reset stuck inputs on blur / tab switch ----------
+  function resetAll() {
+    if (stickId !== null) endStick();
+    lookId = null;
+    LO.touchHold = false;
+    activeBtnTouches.forEach(rec => rec.el.classList.remove('pressed'));
+    activeBtnTouches.clear();
+    const b = B();
+    if (b && b.clearHeld) b.clearHeld();
   }
-  document.querySelectorAll('#touch .t-btn').forEach(b => {
-    const act = b.dataset.t;
-    b.addEventListener('touchstart', e => {
-      e.preventDefault(); e.stopPropagation();
-      b.classList.add('pressed');
-      const p = P();
-      if (act === 'pause') { if (playing()) LO.pauseGame(); return; }
-      if (!p || !p.enabled) return;
-      switch (act) {
-        case 'sprint': p.keys.ShiftLeft = true; b.classList.add('on'); break;
-        case 'jump':
-          p.keys.Space = true;
-          if (jumpTimer) clearTimeout(jumpTimer);
-          jumpTimer = setTimeout(() => { jumpTimer = null; const cp = P(); if (cp && cp.keys) cp.keys.Space = false; }, 140);
-          break;
-        case 'crouch': crouchOn = !crouchOn; p.keys.KeyC = crouchOn; break;
-        case 'light': p.toggleFlash(); break;
-        case 'camera': p.cameraUp = !p.cameraUp; break;
-        case 'shutter': if (p.cameraUp) p.takePhoto(); break;
-        case 'nvg': p.toggleNvg && p.toggleNvg(); break;
-        case 'nvg-flash': if ((p.nvgFlashCd || 0) <= 0.05) p.triggerNvgFlash && p.triggerNvgFlash(); break;
-        case 'tracker': if ((p.trackerCd || 0) <= 0.05) p.triggerTracker && p.triggerTracker(); break;
-        case 'adrenaline': p.useAdrenalineShot && p.useAdrenalineShot(); break;
-        case 'use': p.touchHoldUse = true; p.interact(); break;
-        case 'map': p.toggleMap && p.toggleMap(); break;
-        case 'hint': LO.useHint && LO.useHint(); break;
-        case 'throw': if ((p.rocks || 0) > 0) p.throwRock(); break;
-      }
-    }, { passive: false });
-    const release = e => {
-      if (e && e.cancelable) e.preventDefault();
-      b.classList.remove('pressed');
-      const p = P();
-      if (act === 'sprint') { if (p) p.keys.ShiftLeft = false; b.classList.remove('on'); }
-      if (act === 'use' && p) { p.touchHoldUse = false; }
-    };
-    b.addEventListener('touchend', release, { passive: false });
-    b.addEventListener('touchcancel', release, { passive: true });
+  window.addEventListener('blur', resetAll);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) resetAll();
   });
 
   // ---------- hold anywhere to skip the opening cutscene ----------
   window.addEventListener('touchstart', () => {
-    if (LO.debug && LO.debug.state === 'opening') LO.touchHold = true;
+    const b = B();
+    if (b && b.getState && b.getState() === 'opening') LO.touchHold = true;
   }, { passive: true });
   window.addEventListener('touchend', e => {
     if (!e.touches.length) LO.touchHold = false;
@@ -163,6 +221,7 @@
     light: $('t-light'),
     camera: $('t-camera'),
     crouch: $('t-crouch'),
+    sprint: $('t-sprint'),
     use: $('t-use'),
     map: $('t-map'),
     nvg: $('t-nvg'),
@@ -199,26 +258,25 @@
     requestAnimationFrame(sync);
     if (document.hidden || ts - lastSync < 95) return;
     lastSync = ts;
-    const p = P();
-    if (!p) return;
-    if (!playing() || !p.enabled) {
-      if (crouchOn || (p.keys && p.keys.ShiftLeft)) { crouchOn = false; p.keys.KeyC = false; p.keys.ShiftLeft = false; }
-      if (p.touchHoldUse) p.touchHoldUse = false;
-      if (jumpTimer) clearJump();
-      if (stickId !== null) endStick();
-      if (lookId !== null) lookId = null;
+    const b = B();
+    const s = b && b.getHudState ? b.getHudState() : null;
+    if (!s) return;
+    if (s.state !== 'play' || !s.enabled) {
+      if (stickId !== null || lookId !== null || activeBtnTouches.size > 0 || s.crouchOn || s.sprintOn) {
+        resetAll();
+      }
+      setClass(document.body, 'bodyCam', 'cam-up', false);
       return;
     }
 
     let useTxt = 'USE';
-    let useActive = !!(p.prompt || p.mapOpen);
-    if (p.mapOpen) {
+    let useActive = !!(s.prompt || s.mapOpen);
+    if (s.mapOpen) {
       useTxt = 'CLOSE';
-    } else if (p.hidden) {
+    } else if (s.hidden) {
       useTxt = 'LEAVE';
     } else {
-      // Derive concise mobile button label from the active prompt string when present (zero extra nearest* scans)
-      const pr = p.prompt || '';
+      const pr = s.prompt || '';
       if (pr) {
         if (pr.includes('Revive')) useTxt = 'REVIVE';
         else if (pr.includes('Evacuate')) useTxt = 'EVAC';
@@ -235,26 +293,27 @@
         else if (pr.includes('Climb')) useTxt = 'CLIMB';
         else if (pr.includes('Zipline')) useTxt = 'RIDE';
         else if (pr.includes('Cell Tower')) useTxt = 'UPLINK';
-      } else if (p.nearestDownedTeammate && p.nearestDownedTeammate()) {
+      } else if (s.hasDownedTeammate) {
         useTxt = 'REVIVE';
         useActive = true;
       }
     }
 
-    setClass(el.light, 'lightOn', 'on', !!p.flashOn);
-    setClass(el.camera, 'camOn', 'on', !!p.cameraUp);
-    setClass(el.crouch, 'crouchOn', 'on', crouchOn);
+    setClass(el.light, 'lightOn', 'on', !!s.flashOn);
+    setClass(el.camera, 'camOn', 'on', !!s.cameraUp);
+    setClass(el.crouch, 'crouchOn', 'on', !!s.crouchOn);
+    setClass(el.sprint, 'sprintOn', 'on', !!s.sprintOn);
     setClass(el.use, 'useOn', 'on', useActive);
     setText(el.use, 'useTxt', useTxt);
 
     const mapAllowed = !LO.ver || LO.ver().townMap;
     const isAdmin = !!(LO.isLocalAdmin && LO.isLocalAdmin());
-    setShow(el.map, 'mapShow', !!((p.hasMap || isAdmin) && mapAllowed));
-    setClass(el.map, 'mapOn', 'on', !!p.mapOpen);
+    setShow(el.map, 'mapShow', !!((s.hasMap || isAdmin) && mapAllowed));
+    setClass(el.map, 'mapOn', 'on', !!s.mapOpen);
 
-    const showNvg = !!p.hasNvg;
-    const nvgOn = !!(p.nvgOn && showNvg);
-    const nvgCd = Math.max(0, p.nvgFlashCd || 0);
+    const showNvg = !!s.hasNvg;
+    const nvgOn = !!(s.nvgOn && showNvg);
+    const nvgCd = Math.max(0, s.nvgFlashCd || 0);
     setShow(el.nvg, 'nvgShow', showNvg);
     setClass(el.nvg, 'nvgOn', 'nvg-on', nvgOn);
     setText(el.nvg, 'nvgTxt', nvgOn ? 'NVG ON' : 'NVG');
@@ -263,22 +322,21 @@
     setText(el.nvgFlash, 'nvgFlashTxt', nvgCd > 0.05 ? `FLASH ${Math.ceil(nvgCd)}s` : 'FLASH');
     setOpacity(el.nvgFlash, 'nvgFlashOp', nvgCd > 0.05 ? '0.52' : '');
 
-    const hasTrk = !!p.hasTracker;
-    const trkCd = Math.max(0, p.trackerCd || 0);
+    const hasTrk = !!s.hasTracker;
+    const trkCd = Math.max(0, s.trackerCd || 0);
     setShow(el.trk, 'trkShow', hasTrk);
     setClass(el.trk, 'trkRdy', 'ready', trkCd <= 0.05);
     setText(el.trk, 'trkTxt', trkCd > 0.05 ? `PING ${Math.ceil(trkCd)}s` : 'PING');
     setOpacity(el.trk, 'trkOp', trkCd > 0.05 ? '0.52' : '');
 
-    const hasRocks = (p.rocks || 0) > 0;
+    const hasRocks = (s.rocks || 0) > 0;
     setOpacity(el.throwBtn, 'throwOp', hasRocks ? '' : '0.42');
 
-    const adrGear = !!p._gearAdrenaline;
-    const adrN = p.adrenalineShots || 0;
-    setShow(el.adr, 'adrShow', adrGear && adrN > 0);
+    const adrN = s.adrenalineShots || 0;
+    setShow(el.adr, 'adrShow', !!s.gearAdrenaline && adrN > 0);
     setText(el.adr, 'adrTxt', `SHOT ${adrN}`);
 
-    setClass(document.body, 'bodyCam', 'cam-up', !!p.cameraUp);
+    setClass(document.body, 'bodyCam', 'cam-up', !!s.cameraUp);
   }
   requestAnimationFrame(sync);
 })();

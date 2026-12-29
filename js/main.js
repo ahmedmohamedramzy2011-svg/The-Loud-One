@@ -13750,6 +13750,178 @@ function boot() {
       const inCoopGame = !!(LO.Net && LO.Net.isCoop && LO.Net.isCoop() && LO.Net.inGame);
       return inRunState || inCoopGame;
     };
+    // Scoped touch-controller bridge (works in production builds without exposing LO.debug)
+    let touchJumpTimer = null;
+    let touchCrouchHeld = false;
+    let touchSprintHeld = false;
+    const touchKey = action => {
+      const kbs = LO.settings && LO.settings.keybinds;
+      const mapped = kbs && typeof kbs[action] === 'string' && kbs[action];
+      if (mapped) return mapped;
+      if (action === 'crouch') return 'KeyC';
+      if (action === 'sprint') return 'ShiftLeft';
+      if (action === 'jump') return 'Space';
+      return '';
+    };
+    const clearTouchJump = () => {
+      if (touchJumpTimer) { clearTimeout(touchJumpTimer); touchJumpTimer = null; }
+      if (player && player.keys) {
+        const kj = touchKey('jump');
+        if (kj) player.keys[kj] = false;
+        player.keys.Space = false;
+      }
+    };
+    const clearTouchHeld = () => {
+      touchCrouchHeld = false;
+      touchSprintHeld = false;
+      LO.touchStick = null;
+      if (!player) { clearTouchJump(); return; }
+      player.touchMove = null;
+      player.touchHoldUse = false;
+      player.crouchToggled = false;
+      player.sprintToggled = false;
+      if (player.keys) {
+        const kc = touchKey('crouch');
+        const ks = touchKey('sprint');
+        if (kc) player.keys[kc] = false;
+        if (ks) player.keys[ks] = false;
+        player.keys.KeyC = false;
+        player.keys.ShiftLeft = false;
+      }
+      clearTouchJump();
+    };
+    LO.touchBridge = {
+      getState: () => state,
+      isPlaying: () => state === 'play',
+      isReady: () => !!(state === 'play' && player && player.enabled),
+      setMove(vec) {
+        if (!player || !player.enabled || state !== 'play') {
+          LO.touchStick = null;
+          if (player) player.touchMove = null;
+          return false;
+        }
+        if (vec && Number.isFinite(vec.x) && Number.isFinite(vec.y)) {
+          const m = {
+            x: Math.max(-1, Math.min(1, vec.x)),
+            y: Math.max(-1, Math.min(1, vec.y)),
+          };
+          player.touchMove = m;
+          LO.touchStick = m;
+        } else {
+          player.touchMove = null;
+          LO.touchStick = null;
+        }
+        return true;
+      },
+      look(dx, dy, widthScale) {
+        if (!player || !player.enabled || state !== 'play') return false;
+        const s = 0.0052 * (Number.isFinite(widthScale) ? widthScale : 1) *
+          (LO.settings.sensitivity || 1) * (player.cameraUp ? 0.58 : 1);
+        player.yaw -= dx * s;
+        player.pitch -= dy * s * (LO.settings.invertY ? -1 : 1);
+        player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
+        return true;
+      },
+      press(act) {
+        if (act === 'pause') {
+          if (state === 'play') pause();
+          return;
+        }
+        if (!player || !player.enabled || state !== 'play') return;
+        switch (act) {
+          case 'sprint':
+            if (LO.settings.sprintMode === 'toggle') {
+              player.sprintToggled = !player.sprintToggled;
+              if (player.sprintToggled) {
+                touchCrouchHeld = false;
+                player.crouchToggled = false;
+                const kc = touchKey('crouch');
+                if (kc && player.keys) player.keys[kc] = false;
+              }
+            } else {
+              touchSprintHeld = true;
+              const ks = touchKey('sprint');
+              if (ks && player.keys) player.keys[ks] = true;
+            }
+            break;
+          case 'jump': {
+            const kj = touchKey('jump');
+            if (player.keys) {
+              if (kj) player.keys[kj] = true;
+              player.keys.Space = true;
+            }
+            if (touchJumpTimer) clearTimeout(touchJumpTimer);
+            touchJumpTimer = setTimeout(clearTouchJump, 150);
+            break;
+          }
+          case 'crouch':
+            if (LO.settings.crouchMode === 'toggle') {
+              player.crouchToggled = !player.crouchToggled;
+              if (player.crouchToggled) player.sprintToggled = false;
+            } else {
+              touchCrouchHeld = !touchCrouchHeld;
+              const kc = touchKey('crouch');
+              if (kc && player.keys) player.keys[kc] = touchCrouchHeld;
+              if (touchCrouchHeld && touchSprintHeld) {
+                touchSprintHeld = false;
+                const ks = touchKey('sprint');
+                if (ks && player.keys) player.keys[ks] = false;
+              }
+            }
+            break;
+          case 'light': player.toggleFlash && player.toggleFlash(); break;
+          case 'camera':
+            if (!player.mapOpen) player.cameraUp = !player.cameraUp;
+            break;
+          case 'shutter': if (player.cameraUp && player.takePhoto) player.takePhoto(); break;
+          case 'nvg': player.toggleNvg && player.toggleNvg(); break;
+          case 'nvg-flash': if ((player.nvgFlashCd || 0) <= 0.05) player.triggerNvgFlash && player.triggerNvgFlash(); break;
+          case 'tracker': if ((player.trackerCd || 0) <= 0.05) player.triggerTracker && player.triggerTracker(); break;
+          case 'adrenaline': player.useAdrenalineShot && player.useAdrenalineShot(); break;
+          case 'use': player.touchHoldUse = true; player.interact && player.interact(); break;
+          case 'map': player.toggleMap && player.toggleMap(); break;
+          case 'hint': useHint && useHint(); break;
+          case 'throw': if ((player.rocks || 0) > 0 && player.throwRock) player.throwRock(); break;
+        }
+      },
+      release(act) {
+        if (!player) return;
+        if (act === 'sprint' && LO.settings.sprintMode !== 'toggle') {
+          touchSprintHeld = false;
+          const ks = touchKey('sprint');
+          if (ks && player.keys) player.keys[ks] = false;
+        } else if (act === 'use') {
+          player.touchHoldUse = false;
+        }
+      },
+      clearHeld: clearTouchHeld,
+      getHudState() {
+        if (!player) return null;
+        const cOn = LO.settings.crouchMode === 'toggle' ? !!player.crouchToggled : !!touchCrouchHeld;
+        const sOn = LO.settings.sprintMode === 'toggle' ? !!player.sprintToggled : !!touchSprintHeld;
+        return {
+          state,
+          enabled: !!player.enabled,
+          prompt: player.prompt || '',
+          mapOpen: !!player.mapOpen,
+          hidden: !!player.hidden,
+          hasDownedTeammate: !!(player.nearestDownedTeammate && player.nearestDownedTeammate()),
+          flashOn: !!player.flashOn,
+          cameraUp: !!player.cameraUp,
+          crouchOn: cOn,
+          sprintOn: sOn,
+          hasMap: !!player.hasMap,
+          hasNvg: !!player.hasNvg,
+          nvgOn: !!player.nvgOn,
+          nvgFlashCd: Math.max(0, player.nvgFlashCd || 0),
+          hasTracker: !!player.hasTracker,
+          trackerCd: Math.max(0, player.trackerCd || 0),
+          rocks: player.rocks || 0,
+          gearAdrenaline: !!player._gearAdrenaline,
+          adrenalineShots: player.adrenalineShots || 0,
+        };
+      },
+    };
     // expose for debugging only in testing builds
     if (LO.isTesting) {
       LO.debug = { setTitleT(t) { titleT = t; }, get deathRoom() { return deathRoom; }, setGameTime(t) { gameTime = t; }, get cutscene() { return cutscene; }, get state() { return state; }, get world() { return world; }, get siren() { return siren; }, get player() { return player; }, get moths() { return moths; }, get sneaky() { return sneaky; }, get fastone() { return fastone; }, get hazards() { return hazards; }, get entitiesV285() { return entitiesV285; }, startGame, startEnding, beginPlay };
