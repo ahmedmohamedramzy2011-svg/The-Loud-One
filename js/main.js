@@ -5014,6 +5014,7 @@
   function renderUnifiedSettings() {
     micCalRefs = null;
     renderOptions('graphics-list', LO.Settings.GRAPHICS_OPTIONS);
+    if (LO.pwa && LO.pwa.syncUI) LO.pwa.syncUI();
     const aOpts = LO.Settings.AUDIO_OPTIONS || [];
     const ctrlIdx = aOpts.findIndex(o => o.section === 'GAMEPLAY' || o.section === 'CONTROLS');
     const audioOnly = ctrlIdx >= 0 ? aOpts.slice(0, ctrlIdx) : aOpts;
@@ -10814,6 +10815,9 @@
           break;
         case 'toggle-fullscreen':
           if (LO.toggleFullscreen) LO.toggleFullscreen();
+          break;
+        case 'install-app':
+          if (LO.pwa && LO.pwa.install) LO.pwa.install();
           break;
         case 'graphics': openPanel('graphics', inPause ? 'pause' : 'title'); break;
         case 'audio': openPanel('audio', inPause ? 'pause' : 'title'); break;

@@ -5470,3 +5470,71 @@ body.hud-high-contrast #storm-hud-badge {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+/* ---------- v2.9.5: Installable App (PWA) & Offline Indicator ---------- */
+body.pwa-installed .footer-install-btn,
+body.pwa-installed .footer-install-sep {
+  display: none !important;
+}
+.footer-dl-ico {
+  display: block;
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+#pwa-guide-modal { z-index: 85; }
+.pwa-guide-panel {
+  width: min(92vw, 440px);
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.pwa-guide-panel .panel-head { padding: 18px 22px 12px; }
+.pwa-guide-panel h2 { font-size: 26px; letter-spacing: 4px; border: none; padding: 0; margin: 0; }
+.pwa-guide-body {
+  padding: 16px 22px 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.pwa-lead { margin: 0 0 10px; color: #f4efe4; }
+.pwa-steps {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  color: var(--ink);
+}
+.pwa-steps li { margin-bottom: 6px; }
+.pwa-note {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+}
+.pwa-guide-panel .coop-actions { padding: 12px 22px 18px; margin-top: 0; }
+#offline-badge {
+  position: fixed;
+  left: calc(12px + env(safe-area-inset-left));
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  z-index: 90;
+  padding: 5px 10px;
+  border-radius: 5px;
+  background: rgba(120, 62, 10, 0.92);
+  border: 1px solid rgba(255, 190, 90, 0.65);
+  color: #fff2d6;
+  font-family: var(--font-body);
+  font-size: 10.5px;
+  letter-spacing: 1px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+#offline-badge.show {
+  opacity: 1;
+  transform: translateY(0);
+}
+

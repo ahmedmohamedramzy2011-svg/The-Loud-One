@@ -71,11 +71,12 @@ window.LO = window.LO || {};
     unlockedGear: {},
     enabledGear: {},
     // playable version
-    gameVersion: '2.9.4',
-    autoLatest: '2.9.4',
+    gameVersion: '2.9.5',
+    autoLatest: '2.9.5',
   }, PRESETS.medium);
 
   const VERSIONS = [
+    { id: '2.9.5', label: 'v2.9.5', era: 'Installable app mode (PWA), Force Fullscreen & streamlined mobile controls' },
     { id: '2.9.4', label: 'v2.9.4', era: 'General quality of life fixes and refinements' },
     { id: '2.9.3', label: 'v2.9.3', era: 'New Endings & General Quality of Life' },
     { id: '2.9.2', label: 'v2.9.2', era: 'Night Vision Goggles, Mobile Overhaul & Survival Polish' },
@@ -561,7 +562,7 @@ window.LO = window.LO || {};
   if (!S.enabledGear || typeof S.enabledGear !== 'object') S.enabledGear = {};
   // Ensure strict NVG gating never leaks via unlockedGear
   delete S.unlockedGear.nvg;
-  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === '2.8.5' || S.gameVersion === '2.9.0' || S.gameVersion === '2.9.1' || S.gameVersion === '2.9.2' || S.gameVersion === loadedAuto)) {
+  if (loadedAuto !== 'pinned' && (S.gameVersion === '2.4.3' || S.gameVersion === '2.4.4' || S.gameVersion === '2.4.5' || S.gameVersion === '2.5' || S.gameVersion === '2.5.1' || S.gameVersion === '2.6' || S.gameVersion === '2.6.1' || S.gameVersion === '2.6.2' || S.gameVersion === '2.6.3' || S.gameVersion === '2.7' || S.gameVersion === '2.7.1' || S.gameVersion === '2.7.2' || S.gameVersion === '2.7.3' || S.gameVersion === '2.7.4' || S.gameVersion === '2.7.5' || S.gameVersion === '2.7.6' || S.gameVersion === '2.7.7' || S.gameVersion === '2.8' || S.gameVersion === '2.8.1' || S.gameVersion === '2.8.2' || S.gameVersion === '2.8.3' || S.gameVersion === '2.8.4' || S.gameVersion === '2.8.5' || S.gameVersion === '2.9.0' || S.gameVersion === '2.9.1' || S.gameVersion === '2.9.2' || S.gameVersion === '2.9.4' || S.gameVersion === loadedAuto)) {
     S.gameVersion = LATEST_VER;
     S.autoLatest = LATEST_VER;
   }
@@ -1140,6 +1141,7 @@ window.LO = window.LO || {};
     { key: 'dynamicRes', label: 'Dynamic Resolution', desc: 'Automatically lowers render scale during FPS drops on weak devices', type: 'choice', values: [false, true], labels: ['Off', 'On'] },
     { key: 'autoFullscreen', label: 'Force Fullscreen', desc: 'Auto-enter fullscreen on tap/play (iPhone: use Share → Add to Home Screen)', type: 'choice', values: [false, true], labels: ['Off', 'On'] },
     { label: 'Fullscreen Mode', desc: 'Enter or exit fullscreen right now', type: 'action', action: 'toggle-fullscreen', btnText: 'FULLSCREEN' },
+    { label: 'Download App', desc: 'Install on mobile or desktop for fullscreen mode & cached offline startup', type: 'action', action: 'install-app', btnText: 'DOWNLOAD APP' },
     { key: 'antialias', label: 'Anti-Aliasing', type: 'choice', custom: true, values: [false, true], labels: ['Off', 'On'] },
     { key: 'fov', label: 'Field of View', type: 'range', min: 55, max: 105, step: 1, fmt: v => v + '°' },
     { key: 'brightness', label: 'Brightness', desc: 'Raise this if you cannot see anything', type: 'range', min: 0.5, max: 2.0, step: 0.05, fmt: v => Math.round(v * 100) + '%' },

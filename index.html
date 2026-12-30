@@ -6,11 +6,16 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Loud One">
 <meta name="theme-color" content="#050505">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
+<link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.9.87">
+<link rel="stylesheet" href="css/style.css?v=2.9.88">
 </head>
 <body>
 
@@ -49,13 +54,20 @@
     </nav>
   </div>
   <div class="title-footer">
-    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.9.4</button>
+    <button type="button" id="version-btn" data-action="versions" title="Switch game version">v2.9.5</button>
     <span class="ver-sep" aria-hidden="true">&nbsp;·&nbsp;</span>
     <button type="button" id="footer-settings-btn" class="footer-settings-btn" data-action="settings" title="Open Settings" aria-label="Settings">
       <svg class="footer-cog" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
         <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54a7.03 7.03 0 0 0-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54c.05.24.26.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.58-.24 1.12-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/>
       </svg>
       <span>SETTINGS</span>
+    </button>
+    <span class="ver-sep footer-install-sep" aria-hidden="true">&nbsp;·&nbsp;</span>
+    <button type="button" id="footer-install-btn" class="footer-settings-btn footer-install-btn" data-action="install-app" title="Download & Install App" aria-label="Download App">
+      <svg class="footer-dl-ico" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
+        <path fill="currentColor" d="M12 3a1 1 0 0 1 1 1v9.59l3.3-3.3a1 1 0 1 1 1.4 1.42l-5 5a1 1 0 0 1-1.4 0l-5-5a1 1 0 1 1 1.4-1.42l3.3 3.3V4a1 1 0 0 1 1-1ZM5 19a1 1 0 0 1 1-1h12a1 1 0 1 1 0 2H6a1 1 0 0 1-1-1Z"/>
+      </svg>
+      <span>DOWNLOAD APP</span>
     </button>
     <button type="button" id="footer-admin-btn" class="footer-settings-btn mobile-admin-trigger" data-action="admin" title="Open Admin Panel" aria-label="Admin Panel">
       <span>ADMIN</span>
@@ -122,7 +134,7 @@
               <div class="coop-label">BUILD VERSION</div>
               <div class="mp-field-hint">Choose which Hollow Creek build ruleset to play.</div>
             </div>
-            <button type="button" id="solo-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.4</button>
+            <button type="button" id="solo-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.5</button>
           </div>
         </div>
         <div class="coop-actions">
@@ -328,7 +340,7 @@
               <div class="coop-label">BUILD VERSION</div>
               <div class="mp-field-hint">All joining teammates sync to this build.</div>
             </div>
-            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.4</button>
+            <button type="button" id="coop-host-ver-btn" class="coop-ver-pill" title="Click to change build version">v2.9.5</button>
           </div>
         </div>
         <div id="coop-host-status" class="coop-status"></div>
@@ -367,7 +379,7 @@
         </div>
         <div class="coop-ver-wrap">
           <div class="coop-label">BUILD VERSION</div>
-          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.9.4</button>
+          <button type="button" id="coop-ver-badge" class="coop-ver-pill" title="Click to change build version">v2.9.5</button>
         </div>
         <div class="coop-ping-wrap">
           <div class="coop-label">PING</div>
@@ -562,7 +574,13 @@
       <button type="button" class="panel-close" data-action="back" aria-label="Close">✕</button>
     </div>
     <div class="panel-body">
-      <div class="upd" data-ver="2.9.4"><h3>v2.9.4 <span>current</span></h3><ul>
+      <div class="upd" data-ver="2.9.5"><h3>v2.9.5 <span>current</span></h3><ul>
+          <li>Added downloadable/installable app mode (PWA) with offline asset caching &amp; fullscreen home-screen launch</li>
+          <li>Added Force Fullscreen setting &amp; Pause fullscreen toggle</li>
+          <li>Streamlined mobile controls to one dynamic smart action button + cleaner low-clutter HUD</li>
+          <li>Fixed scrolling &amp; reachability across all setup, multiplayer, and menu screens</li>
+        </ul></div>
+      <div class="upd" data-ver="2.9.4"><h3>v2.9.4</h3><ul>
           <li>General quality of life fixes and refinements</li>
         </ul></div>
       <div class="upd" data-ver="2.9.3"><h3>v2.9.3</h3><ul>
@@ -1183,29 +1201,30 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.9.87"></script>
-<script src="js/net.js?v=2.9.87"></script>
-<script src="js/remoteplayer.js?v=2.9.87"></script>
-<script src="audio/sounds.js?v=2.9.87"></script>
-<script src="audio/voice.js?v=2.9.87"></script>
-<script src="js/audio.js?v=2.9.87"></script>
-<script src="js/textures.js?v=2.9.87"></script>
-<script src="js/world.js?v=2.9.87"></script>
-<script src="js/sirenhead.js?v=2.9.87"></script>
-<script src="js/player.js?v=2.9.87"></script>
-<script src="js/moths.js?v=2.9.87"></script>
-<script src="js/deathroom.js?v=2.9.87"></script>
-<script src="js/sneaky.js?v=2.9.87"></script>
-<script src="js/fastone.js?v=2.9.87"></script>
-<script src="js/cutscenes.js?v=2.9.87"></script>
-<script src="js/tvfx.js?v=2.9.87"></script>
-<script src="js/admin.js?v=2.9.87"></script>
-<script src="js/map.js?v=2.9.87"></script>
-<script src="js/hazards.js?v=2.9.87"></script>
-<script src="js/entities_v285.js?v=2.9.87"></script>
-<script src="js/anticheat.js?v=2.9.87"></script>
-<script src="js/main.js?v=2.9.87"></script>
-<script src="js/touch.js?v=2.9.87"></script>
-<script src="js/autoupdate.js?v=2.9.87"></script>
+<script src="js/settings.js?v=2.9.88"></script>
+<script src="js/net.js?v=2.9.88"></script>
+<script src="js/remoteplayer.js?v=2.9.88"></script>
+<script src="audio/sounds.js?v=2.9.88"></script>
+<script src="audio/voice.js?v=2.9.88"></script>
+<script src="js/audio.js?v=2.9.88"></script>
+<script src="js/textures.js?v=2.9.88"></script>
+<script src="js/world.js?v=2.9.88"></script>
+<script src="js/sirenhead.js?v=2.9.88"></script>
+<script src="js/player.js?v=2.9.88"></script>
+<script src="js/moths.js?v=2.9.88"></script>
+<script src="js/deathroom.js?v=2.9.88"></script>
+<script src="js/sneaky.js?v=2.9.88"></script>
+<script src="js/fastone.js?v=2.9.88"></script>
+<script src="js/cutscenes.js?v=2.9.88"></script>
+<script src="js/tvfx.js?v=2.9.88"></script>
+<script src="js/admin.js?v=2.9.88"></script>
+<script src="js/map.js?v=2.9.88"></script>
+<script src="js/hazards.js?v=2.9.88"></script>
+<script src="js/entities_v285.js?v=2.9.88"></script>
+<script src="js/anticheat.js?v=2.9.88"></script>
+<script src="js/main.js?v=2.9.88"></script>
+<script src="js/touch.js?v=2.9.88"></script>
+<script src="js/pwa.js?v=2.9.88"></script>
+<script src="js/autoupdate.js?v=2.9.88"></script>
 </body>
 </html>
