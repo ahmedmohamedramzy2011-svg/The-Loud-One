@@ -10812,6 +10812,9 @@
             LO.touchEditor.open();
           }
           break;
+        case 'toggle-fullscreen':
+          if (LO.toggleFullscreen) LO.toggleFullscreen();
+          break;
         case 'graphics': openPanel('graphics', inPause ? 'pause' : 'title'); break;
         case 'audio': openPanel('audio', inPause ? 'pause' : 'title'); break;
         case 'updates': openPanel('updates', 'title'); break;
@@ -11102,7 +11105,94 @@
       });
     }
     window.addEventListener('resize', applyDisplay);
-    LO.events.addEventListener('settings', () => { applyDisplay(); _lastSlotOrderSig = ''; applyItemSlotOrder(); });
+    let fsToastTimer = null;
+    const isStandalone = () => !!(
+      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true
+    );
+    const getFsEl = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+    const canFs = () => {
+      const el = document.documentElement;
+      return !!(el && (el.requestFullscreen || el.webkitRequestFullscreen));
+    };
+    const showFsToast = msg => {
+      let el = document.getElementById('fs-toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'fs-toast';
+        document.body.appendChild(el);
+      }
+      el.textContent = msg;
+      el.classList.add('show');
+      if (fsToastTimer) clearTimeout(fsToastTimer);
+      fsToastTimer = setTimeout(() => el.classList.remove('show'), 4200);
+    };
+    const syncFsButtons = () => {
+      const active = !!(getFsEl() || isStandalone());
+      const label = isStandalone() ? 'FULLSCREEN ON' : active ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+      document.querySelectorAll('[data-action="toggle-fullscreen"]').forEach(btn => {
+        btn.textContent = label;
+      });
+    };
+    const enterFullscreen = silent => {
+      if (getFsEl() || isStandalone()) { syncFsButtons(); return; }
+      const el = document.documentElement;
+      if (!canFs()) {
+        if (!silent) {
+          const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+          showFsToast(isIOS ? 'iPhone blocks web fullscreen — tap Share → Add to Home Screen for true fullscreen.' : 'Fullscreen is not supported by this browser.');
+        }
+        return;
+      }
+      try {
+        const req = el.requestFullscreen
+          ? el.requestFullscreen({ navigationUI: 'hide' }).catch(() => el.requestFullscreen())
+          : Promise.resolve(el.webkitRequestFullscreen());
+        if (req && typeof req.then === 'function') {
+          req.then(() => { syncFsButtons(); applyDisplay(); }).catch(() => {
+            if (!silent) showFsToast('Fullscreen blocked — try tapping again or Add to Home Screen.');
+          });
+        }
+        if (LO.isTouch) { try { window.scrollTo(0, 1); } catch (_) {} }
+      } catch (_) {
+        if (!silent) showFsToast('Fullscreen blocked — try Add to Home Screen.');
+      }
+    };
+    const toggleFullscreen = () => {
+      if (isStandalone()) {
+        showFsToast('Already running in Home Screen fullscreen.');
+        return;
+      }
+      if (getFsEl()) {
+        try {
+          if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        } catch (_) {}
+      } else {
+        enterFullscreen(false);
+      }
+    };
+    LO.toggleFullscreen = toggleFullscreen;
+    LO.enterFullscreen = enterFullscreen;
+    document.addEventListener('fullscreenchange', () => { syncFsButtons(); applyDisplay(); });
+    document.addEventListener('webkitfullscreenchange', () => { syncFsButtons(); applyDisplay(); });
+    const tryAutoFs = () => {
+      if (LO.settings && LO.settings.autoFullscreen && !getFsEl() && !isStandalone()) {
+        enterFullscreen(true);
+      }
+    };
+    document.addEventListener('pointerdown', tryAutoFs, { capture: true, passive: true });
+    document.addEventListener('touchend', tryAutoFs, { capture: true, passive: true });
+    syncFsButtons();
+    LO.events.addEventListener('settings', e => {
+      applyDisplay();
+      _lastSlotOrderSig = '';
+      applyItemSlotOrder();
+      syncFsButtons();
+      if (e && e.detail && e.detail.key === 'autoFullscreen' && e.detail.value) {
+        enterFullscreen(false);
+      }
+    });
     LO.events.addEventListener('gear-updated', () => {
       if (LO.refreshItemCaps) LO.refreshItemCaps();
       if (player && player.refreshGearCache) player.refreshGearCache();

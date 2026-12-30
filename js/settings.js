@@ -25,6 +25,7 @@ window.LO = window.LO || {};
   const DEFAULTS = Object.assign({
     quality: 'medium',
     dynamicRes: true,
+    autoFullscreen: false,
     fov: 75,
     brightness: 1.0,
     filmGrain: true,
@@ -1137,6 +1138,8 @@ window.LO = window.LO || {};
     { key: 'renderScale', label: 'Resolution Scale', type: 'choice', custom: true,
       values: [0.35, 0.4, 0.45, 0.5, 0.6, 0.75, 0.85, 1.0, 1.25, 1.5], labels: ['35%', '40%', '45%', '50%', '60%', '75%', '85%', '100%', '125%', '150%'] },
     { key: 'dynamicRes', label: 'Dynamic Resolution', desc: 'Automatically lowers render scale during FPS drops on weak devices', type: 'choice', values: [false, true], labels: ['Off', 'On'] },
+    { key: 'autoFullscreen', label: 'Force Fullscreen', desc: 'Auto-enter fullscreen on tap/play (iPhone: use Share → Add to Home Screen)', type: 'choice', values: [false, true], labels: ['Off', 'On'] },
+    { label: 'Fullscreen Mode', desc: 'Enter or exit fullscreen right now', type: 'action', action: 'toggle-fullscreen', btnText: 'FULLSCREEN' },
     { key: 'antialias', label: 'Anti-Aliasing', type: 'choice', custom: true, values: [false, true], labels: ['Off', 'On'] },
     { key: 'fov', label: 'Field of View', type: 'range', min: 55, max: 105, step: 1, fmt: v => v + '°' },
     { key: 'brightness', label: 'Brightness', desc: 'Raise this if you cannot see anything', type: 'range', min: 0.5, max: 2.0, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
