@@ -15,7 +15,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.9.88">
+<link rel="stylesheet" href="css/style.css?v=2.9.89">
 </head>
 <body>
 
@@ -69,12 +69,7 @@
       </svg>
       <span>DOWNLOAD APP</span>
     </button>
-    <button type="button" id="footer-admin-btn" class="footer-settings-btn mobile-admin-trigger" data-action="admin" title="Open Admin Panel" aria-label="Admin Panel">
-      <span>ADMIN</span>
-    </button>
     <span class="ver-sep">&nbsp;·&nbsp; stay quiet</span>
-    <span class="ver-sep admin-only">&nbsp;·&nbsp;</span>
-    <span class="testing-badge admin-only">ADMIN</span>
   </div>
 </div>
 
@@ -468,7 +463,6 @@
           <tr><td id="kb-tbl-map">M / Tab</td><td>Toggle Town Map (once collected)</td></tr>
           <tr><td>T / Enter</td><td>Open &amp; send co-op text chat</td></tr>
           <tr><td id="keybind-voice-cell">X</td><td>Toggle Voice (mute / unmute your microphone globally)</td></tr>
-          <tr class="admin-only"><td>Ctrl+Shift+F9</td><td>Admin panel</td></tr>
           <tr><td>Esc</td><td>Pause</td></tr>
         </table>
       </div>
@@ -715,7 +709,7 @@
       <div class="upd" data-ver="1.3"><h3>v1.3</h3><ul><li>Added hint system &amp; darker lighting</li></ul></div>
       <div class="upd" data-ver="1.2"><h3>v1.2</h3><ul><li>Added mobile touch controls</li></ul></div>
       <div class="upd" data-ver="1.1"><h3>v1.1</h3><ul><li>Bug fixes</li></ul></div>
-      <div class="upd" data-ver="1.0"><h3>v1.0</h3><ul><li>Initial release</li></ul></div>
+      <div class="upd" data-ver="1.0"><h3>v1.0</h3><ul><li class="upd-li-secret"><span class="upd-secret-dot" id="v1-secret-dot" role="button" tabindex="-1" aria-label="release note bullet"></span>Initial release</li></ul></div>
     </div>
   </div>
 </div>
@@ -1085,7 +1079,6 @@
       <button data-action="settings">SETTINGS</button>
       <button type="button" id="pause-fs-btn" data-action="toggle-fullscreen">FULLSCREEN</button>
       <button type="button" id="pause-touch-layout-btn" class="mobile-touch-btn" data-action="touch-layout">TOUCH LAYOUT</button>
-      <button type="button" id="pause-admin-btn" class="mobile-admin-trigger" data-action="admin">ADMIN PANEL</button>
       <button data-action="quit">QUIT TO TITLE</button>
     </nav>
   </div>
@@ -1201,30 +1194,30 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.9.88"></script>
-<script src="js/net.js?v=2.9.88"></script>
-<script src="js/remoteplayer.js?v=2.9.88"></script>
-<script src="audio/sounds.js?v=2.9.88"></script>
-<script src="audio/voice.js?v=2.9.88"></script>
-<script src="js/audio.js?v=2.9.88"></script>
-<script src="js/textures.js?v=2.9.88"></script>
-<script src="js/world.js?v=2.9.88"></script>
-<script src="js/sirenhead.js?v=2.9.88"></script>
-<script src="js/player.js?v=2.9.88"></script>
-<script src="js/moths.js?v=2.9.88"></script>
-<script src="js/deathroom.js?v=2.9.88"></script>
-<script src="js/sneaky.js?v=2.9.88"></script>
-<script src="js/fastone.js?v=2.9.88"></script>
-<script src="js/cutscenes.js?v=2.9.88"></script>
-<script src="js/tvfx.js?v=2.9.88"></script>
-<script src="js/admin.js?v=2.9.88"></script>
-<script src="js/map.js?v=2.9.88"></script>
-<script src="js/hazards.js?v=2.9.88"></script>
-<script src="js/entities_v285.js?v=2.9.88"></script>
-<script src="js/anticheat.js?v=2.9.88"></script>
-<script src="js/main.js?v=2.9.88"></script>
-<script src="js/touch.js?v=2.9.88"></script>
-<script src="js/pwa.js?v=2.9.88"></script>
-<script src="js/autoupdate.js?v=2.9.88"></script>
+<script src="js/settings.js?v=2.9.89"></script>
+<script src="js/net.js?v=2.9.89"></script>
+<script src="js/remoteplayer.js?v=2.9.89"></script>
+<script src="audio/sounds.js?v=2.9.89"></script>
+<script src="audio/voice.js?v=2.9.89"></script>
+<script src="js/audio.js?v=2.9.89"></script>
+<script src="js/textures.js?v=2.9.89"></script>
+<script src="js/world.js?v=2.9.89"></script>
+<script src="js/sirenhead.js?v=2.9.89"></script>
+<script src="js/player.js?v=2.9.89"></script>
+<script src="js/moths.js?v=2.9.89"></script>
+<script src="js/deathroom.js?v=2.9.89"></script>
+<script src="js/sneaky.js?v=2.9.89"></script>
+<script src="js/fastone.js?v=2.9.89"></script>
+<script src="js/cutscenes.js?v=2.9.89"></script>
+<script src="js/tvfx.js?v=2.9.89"></script>
+<script src="js/admin.js?v=2.9.89"></script>
+<script src="js/map.js?v=2.9.89"></script>
+<script src="js/hazards.js?v=2.9.89"></script>
+<script src="js/entities_v285.js?v=2.9.89"></script>
+<script src="js/anticheat.js?v=2.9.89"></script>
+<script src="js/main.js?v=2.9.89"></script>
+<script src="js/touch.js?v=2.9.89"></script>
+<script src="js/pwa.js?v=2.9.89"></script>
+<script src="js/autoupdate.js?v=2.9.89"></script>
 </body>
 </html>

@@ -105,7 +105,6 @@
   let _waitingCoopLaunch = false;
   let _pendingCoopLaunch = false;
   let _clientLoadedRetryTimer = null;
-  const LOADING_BG_SRC = '/src/assets/images/siren_head_loading_1797546241841.jpg';
   const LOADING_TIPS = [
     // Actual tips
     'Siren Head hunts by sound. Crouch [C], kill your flashlight, and stay off open streets when the air raid sirens roar.',
@@ -6846,8 +6845,13 @@
     if (tipEl) tipEl.textContent = pickLoadingTip();
     const bgImg = $('loading-bg');
     if (bgImg) {
-      const wantSrc = _inGameSirenBgUrl || LOADING_BG_SRC;
-      if (bgImg.getAttribute('src') !== wantSrc) bgImg.src = wantSrc;
+      if (_inGameSirenBgUrl) {
+        if (bgImg.getAttribute('src') !== _inGameSirenBgUrl) bgImg.src = _inGameSirenBgUrl;
+        bgImg.style.display = '';
+      } else {
+        bgImg.removeAttribute('src');
+        bgImg.style.display = 'none';
+      }
     }
     const fill = $('loading-fill');
     if (fill) { fill.style.transition = 'none'; fill.style.width = '8%'; }
@@ -7517,8 +7521,13 @@
     }
     const bgImg = $('loading-bg');
     if (bgImg) {
-      const wantSrc = _inGameSirenBgUrl || LOADING_BG_SRC;
-      if (bgImg.getAttribute('src') !== wantSrc) bgImg.src = wantSrc;
+      if (_inGameSirenBgUrl) {
+        if (bgImg.getAttribute('src') !== _inGameSirenBgUrl) bgImg.src = _inGameSirenBgUrl;
+        bgImg.style.display = '';
+      } else {
+        bgImg.removeAttribute('src');
+        bgImg.style.display = 'none';
+      }
     }
     const fill = $('loading-fill');
     if (fill) { fill.style.transition = 'none'; fill.style.width = '14%'; }
@@ -10824,15 +10833,6 @@
         case 'updates': openPanel('updates', 'title'); break;
         case 'credits-panel': settingsTab = 'credits'; openPanel('settings', inPause ? 'pause' : 'title'); break;
         case 'versions': openPanel('versions', 'title'); break;
-        case 'admin':
-          if (LO.isTesting && LO.AdminAuth && LO.AdminAuth.getToken() && LO.admin) {
-            ensureAdminInit();
-            LO.admin.toggle(state);
-          } else {
-            const pausedNow = state === 'paused' || coopMenuOpen;
-            openAdminAuthModal(pausedNow ? 'pause' : state === 'play' ? 'play' : 'title');
-          }
-          break;
         case 'back': closePanel(); break;
         case 'resume':
           if (LO.touchEditor && LO.touchEditor.isOpen && LO.touchEditor.isOpen()) LO.touchEditor.close();
@@ -11101,6 +11101,19 @@
     wireItemSlot('slot-trk', () => player.triggerTracker && player.triggerTracker());
     wireItemSlot('slot-adr', () => player.useAdrenalineShot && player.useAdrenalineShot());
     wireItemSlot('slot-rck', () => player.throwRock && player.throwRock());
+    const secretDot = $('v1-secret-dot');
+    if (secretDot) {
+      secretDot.addEventListener('click', e => {
+        e.stopPropagation();
+        if (state === 'play' || state === 'paused' || state === 'spectate') return;
+        if (LO.isTesting && LO.AdminAuth && LO.AdminAuth.getToken() && LO.admin) {
+          ensureAdminInit();
+          LO.admin.toggle(state);
+        } else {
+          openAdminAuthModal('title');
+        }
+      });
+    }
     const nvgFlashBtn = $('nvg-flash-btn');
     if (nvgFlashBtn) {
       nvgFlashBtn.addEventListener('click', e => {
@@ -13474,7 +13487,7 @@
   }
 
 function captureInGameSirenShot() {
-    if (!useTitleUltra() || !isGlReady() || !scene || !camera || !world || !siren) return null;
+    if (!isGlReady() || !scene || !camera || !world || !siren) return null;
     try {
       const S0 = world.STREETS;
       const sx = S0[3], sz = 20;
@@ -13554,9 +13567,17 @@ function boot() {
       buildWorld(pendingRunSeed, pendingEvSeed, titleUltra);
       setupTitleScene();
       if (isGlReady() && scene && camera) {
-        _inGameSirenBgUrl = titleUltra ? captureInGameSirenShot() : null;
+        _inGameSirenBgUrl = captureInGameSirenShot();
         const bgImg = $('loading-bg');
-        if (bgImg) bgImg.src = _inGameSirenBgUrl || LOADING_BG_SRC;
+        if (bgImg) {
+          if (_inGameSirenBgUrl) {
+            bgImg.src = _inGameSirenBgUrl;
+            bgImg.style.display = '';
+          } else {
+            bgImg.removeAttribute('src');
+            bgImg.style.display = 'none';
+          }
+        }
         setupTitleScene();
         updateTitle(0.02);
         safeRender();
