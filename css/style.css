@@ -1443,11 +1443,9 @@ body.touch #subtitles { bottom: 30vh; }
 #hint-arrow.compass-evac #hint-needle, #hint-arrow.compass-evac #hint-label { color: #7ef2ff; text-shadow: 0 0 10px rgba(80, 225, 255, 0.7), 0 0 6px #000; }
 #hint-arrow.compass-obj #hint-needle, #hint-arrow.compass-obj #hint-label { color: #ffe08a; opacity: 0.9; }
 body.touch #hint-btn { display: none; }
-body.touch #hint-arrow { top: max(24%, calc(122px + env(safe-area-inset-top))); }
-body.touch #hint-needle { font-size: 30px; }
-body.touch #hint-label { font-size: 12px; }
-body.touch #t-hint { grid-column: span 2; }
-body.touch.has-map #t-hint { grid-column: span 1; }
+body.touch #hint-arrow { top: max(21%, calc(106px + env(safe-area-inset-top))); }
+body.touch #hint-needle { font-size: 26px; }
+body.touch #hint-label { font-size: 10.5px; }
 
 /* ---------- the Tenant ---------- */
 #hide-overlay.restless .slats { animation: shakeSlats 0.12s infinite; }
@@ -3970,26 +3968,29 @@ body.replaying #revive-bar-wrap {
   #hint-btn { bottom: 122px; }
 }
 body.touch #item-bar {
-  top: calc(58px + env(safe-area-inset-top));
+  top: calc(54px + env(safe-area-inset-top));
   bottom: auto;
   left: 50%;
   transform: translateX(-50%);
-  gap: 5px;
+  gap: 4px;
   max-width: calc(100vw - 24px);
   flex-wrap: nowrap;
   z-index: 22;
 }
 body.touch #item-equip-hint {
-  top: calc(120px + env(safe-area-inset-top));
-  bottom: auto;
-  font-size: 10.5px;
-  padding: 4px 10px;
+  display: none !important;
 }
 body.touch .item-slot {
-  min-width: 50px;
-  min-height: 46px;
-  padding: 4px 6px;
-  border-radius: 8px;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 3px 5px;
+  border-radius: 7px;
+}
+body.touch .item-slot .item-label {
+  display: none;
+}
+body.touch .item-slot .item-count {
+  font-size: 9px;
 }
 body.touch .item-key { display: none; }
 body.touch #downed-banner { bottom: calc(168px + env(safe-area-inset-bottom)); }
@@ -4365,106 +4366,166 @@ body.touch .t-btn.nvg-flash-touch.ready {
   border-color: #b2ffc1;
   color: #fff;
 }
-body.touch .t-btn.big {
+body.touch .t-btn.t-smart {
   grid-column: span 3;
   height: 52px;
-  font-size: 16px;
+  min-height: 52px;
+  font-size: 15px;
   letter-spacing: 2px;
-  background: rgba(196, 28, 28, 0.8);
-  border-color: rgba(255, 180, 170, 0.85);
+  border-width: 2px;
 }
+body.touch .t-btn.t-smart.mode-idle {
+  opacity: 0.56;
+  background: rgba(12, 12, 14, 0.48);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+body.touch .t-btn.t-smart.on {
+  opacity: 1;
+  background: rgba(209, 26, 26, 0.78);
+  border-color: #ff8e86;
+  color: #fff;
+  box-shadow: 0 0 14px rgba(209, 26, 26, 0.42);
+}
+body.touch .t-btn.t-smart.mode-urgent {
+  opacity: 1;
+  background: rgba(220, 38, 38, 0.88);
+  border-color: #ffd3cf;
+  color: #fff;
+  animation: pulse-hint 0.65s infinite alternate;
+}
+body.touch .t-btn.t-smart.mode-snap {
+  opacity: 1;
+  background: rgba(196, 28, 28, 0.84);
+  border-color: rgba(255, 190, 180, 0.92);
+  color: #fff;
+}
+body.touch .t-btn.t-smart.mode-flash {
+  opacity: 1;
+  background: rgba(34, 156, 62, 0.84);
+  border-color: #a6ffba;
+  color: #fff;
+}
+body.touch .t-btn.t-smart.mode-hint {
+  opacity: 1;
+  background: rgba(145, 108, 18, 0.82);
+  border-color: #ffd34d;
+  color: #fff6d2;
+}
+body.touch #t-sprint { grid-column: span 2; }
+body.touch.has-map #t-sprint { grid-column: span 1; }
 body.touch #t-pause {
   position: absolute;
-  top: calc(10px + env(safe-area-inset-top));
+  top: calc(8px + env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
-  min-width: 48px;
-  width: 48px;
-  height: 44px;
-  min-height: 44px;
-  border-radius: 10px;
-  font-size: 14px;
+  min-width: 44px;
+  width: 44px;
+  height: 38px;
+  min-height: 38px;
+  border-radius: 9px;
+  font-size: 13px;
   letter-spacing: 1px;
   z-index: 26;
 }
-body.touch #t-hint { grid-column: span 1; }
-body.touch.has-map #t-hint { grid-column: span 1; }
 
-/* Lean HUD layout on touch devices — avoid overlapping stick/buttons */
+/* Lean HUD layout on touch devices — minimal text, clear sightlines */
+body.touch .hud-top-badges { display: none !important; }
 body.touch #status-box {
-  top: calc(10px + env(safe-area-inset-top));
-  left: calc(12px + env(safe-area-inset-left));
-  max-width: 36vw;
+  top: calc(8px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
+  max-width: 34vw;
 }
 body.touch #sh-status {
-  font-size: 10.5px;
-  padding: 4px 7px;
-  gap: 5px;
+  font-size: 9.5px;
+  padding: 3px 6px;
+  gap: 4px;
+  letter-spacing: 0.6px;
 }
 body.touch #sh-status svg {
-  width: 15px;
-  height: 15px;
+  width: 13px;
+  height: 13px;
   flex-shrink: 0;
 }
 body.touch #bars {
-  top: calc(50px + env(safe-area-inset-top));
-  left: calc(12px + env(safe-area-inset-left));
+  top: calc(40px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
   bottom: auto;
-  width: min(176px, 34vw);
-  gap: 4px;
+  width: min(132px, 30vw);
+  gap: 3px;
 }
 body.touch .bar-row {
-  gap: 5px;
+  gap: 4px;
 }
 body.touch .bar-row label span {
   display: none;
 }
-body.touch #objective {
-  top: calc(10px + env(safe-area-inset-top));
-  right: calc(12px + env(safe-area-inset-right));
-  max-width: 36vw;
+body.touch .bar {
+  height: 6px;
 }
-body.touch .obj-title { font-size: 10px; letter-spacing: 1.5px; }
-body.touch .obj-count { font-size: 22px; }
+body.touch #objective {
+  top: calc(8px + env(safe-area-inset-top));
+  right: calc(10px + env(safe-area-inset-right));
+  max-width: 32vw;
+  padding: 4px 8px;
+}
+body.touch .obj-title { font-size: 9px; letter-spacing: 1.2px; }
+body.touch .obj-count { font-size: 19px; line-height: 1.05; }
 body.touch .obj-list,
 body.touch #objective .obj-steps {
-  max-height: 112px;
-  overflow: hidden;
-  font-size: 10.5px;
+  display: none !important;
 }
 body.touch #prompt {
-  top: calc(46% + 26px);
-  font-size: 13px;
-  padding: 6px 12px;
-  max-width: 78vw;
+  top: calc(50% + 16px);
+  font-size: 11px;
+  padding: 3px 8px;
+  max-width: 58vw;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.touch #hint {
+  top: calc(102px + env(safe-area-inset-top));
+  font-size: 10.5px;
+  padding: 3px 9px;
+  max-width: 66vw;
+  line-height: 1.25;
 }
 body.touch #subtitles {
-  bottom: calc(172px + env(safe-area-inset-bottom));
-  max-width: 82vw;
-  font-size: 13px;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  max-width: min(52vw, 360px);
+  font-size: 11px;
+}
+body.touch #subtitles .line {
+  padding: 4px 8px;
+  font-size: 10.5px;
+  line-height: 1.28;
 }
 body.touch .nvg-hud-strip {
-  top: calc(114px + env(safe-area-inset-top));
-  font-size: 11px;
-  padding: 4px 9px;
+  top: calc(98px + env(safe-area-inset-top));
+  font-size: 9.5px;
+  padding: 2px 7px;
 }
-body.touch .nvg-flash-btn {
-  min-height: 30px;
-  padding: 3px 8px;
+body.touch #nvg-flash-btn {
+  display: none !important;
 }
 body.touch #coop-voice-bar {
-  top: calc(146px + env(safe-area-inset-top));
-  left: calc(12px + env(safe-area-inset-left));
+  top: calc(92px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
 }
 body.touch #coop-voice-bar button {
-  min-height: 38px;
-  font-size: 10.5px;
-  padding: 0 8px;
+  min-height: 30px;
+  font-size: 9.5px;
+  padding: 0 7px;
 }
 body.touch #coop-chat {
-  left: calc(12px + env(safe-area-inset-left));
-  top: calc(190px + env(safe-area-inset-top));
-  width: min(260px, 50vw);
+  left: calc(10px + env(safe-area-inset-left));
+  top: calc(128px + env(safe-area-inset-top));
+  width: min(210px, 42vw);
+  font-size: 10.5px;
+}
+body.touch #hud-chat-hint {
+  display: none !important;
 }
 body.touch #title .title-footer {
   flex-wrap: wrap;
@@ -4528,30 +4589,31 @@ body.mobile-opt #grain {
     margin: -23px 0 0 -23px;
   }
   body.touch #t-buttons {
-    width: min(232px, 44vw);
+    width: min(224px, 42vw);
     gap: 5px;
     bottom: calc(10px + env(safe-area-inset-bottom));
   }
   body.touch .t-btn {
-    height: 42px;
-    min-height: 42px;
-    font-size: 11px;
+    height: 40px;
+    min-height: 40px;
+    font-size: 10.5px;
+  }
+  body.touch .t-btn.t-smart {
+    height: 46px;
+    min-height: 46px;
+    font-size: 13.5px;
   }
   body.touch #item-bar {
     top: auto;
     bottom: calc(10px + env(safe-area-inset-bottom));
   }
-  body.touch #item-equip-hint {
-    top: auto;
-    bottom: calc(64px + env(safe-area-inset-bottom));
-  }
-  body.touch #objective .obj-list,
-  body.touch #objective .obj-steps {
-    display: none;
+  body.touch #subtitles {
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    max-width: min(46vw, 320px);
   }
   body.touch #bars {
-    top: calc(46px + env(safe-area-inset-top));
-    width: min(160px, 28vw);
+    top: calc(38px + env(safe-area-inset-top));
+    width: min(124px, 26vw);
   }
   body.touch .nvg-hud-strip {
     top: calc(60px + env(safe-area-inset-top));
@@ -4562,18 +4624,18 @@ body.mobile-opt #grain {
 @media (max-width: 520px) {
   body.touch #item-bar {
     top: auto;
-    bottom: calc(184px + env(safe-area-inset-bottom));
+    bottom: calc(168px + env(safe-area-inset-bottom));
     width: calc(100vw - 20px);
     justify-content: center;
   }
-  body.touch #item-equip-hint {
-    top: auto;
-    bottom: calc(242px + env(safe-area-inset-bottom));
+  body.touch #subtitles {
+    bottom: calc(218px + env(safe-area-inset-bottom));
+    max-width: 86vw;
   }
   body.touch #t-stick {
-    width: 112px;
-    height: 112px;
-    bottom: calc(18px + env(safe-area-inset-bottom));
+    width: 108px;
+    height: 108px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
     left: calc(12px + env(safe-area-inset-left));
   }
   body.touch #t-buttons {
@@ -4583,12 +4645,17 @@ body.mobile-opt #grain {
     gap: 5px;
   }
   body.touch .t-btn {
-    min-height: 44px;
-    height: 44px;
-    font-size: 11px;
+    min-height: 42px;
+    height: 42px;
+    font-size: 10.5px;
+  }
+  body.touch .t-btn.t-smart {
+    min-height: 48px;
+    height: 48px;
+    font-size: 14px;
   }
   body.touch #bars {
-    width: min(150px, 44vw);
+    width: min(132px, 38vw);
   }
   body.touch .nvg-hud-strip {
     top: calc(62px + env(safe-area-inset-top));

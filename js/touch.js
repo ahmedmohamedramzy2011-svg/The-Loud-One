@@ -192,14 +192,16 @@
       if (b && (act === 'sprint' || act === 'use')) b.release(act);
     }
   }
+  let smartAct = 'use';
   btnNodes.forEach(btn => {
-    const act = btn.dataset.t;
+    const rawAct = btn.dataset.t;
     btn.addEventListener('touchstart', e => {
       if (editing) return;
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
       const b = B();
       if (!b) return;
+      const act = rawAct === 'use' ? smartAct : rawAct;
       const t = e.changedTouches[0];
       if (t) activeBtnTouches.set(t.identifier, { el: btn, act });
       btn.classList.add('pressed');
@@ -217,6 +219,7 @@
       if (!touches.length) {
         btn.classList.remove('pressed');
         const b = B();
+        const act = rawAct === 'use' ? smartAct : rawAct;
         if (b && (act === 'sprint' || act === 'use')) b.release(act);
         return;
       }
@@ -411,11 +414,6 @@
     sprint: $('t-sprint'),
     use: $('t-use'),
     map: $('t-map'),
-    nvg: $('t-nvg'),
-    nvgFlash: $('t-nvg-flash'),
-    trk: $('t-trk'),
-    adr: $('t-adr'),
-    throwBtn: $('t-throw'),
   };
   const prev = {};
   let lastSync = 0;
@@ -456,73 +454,75 @@
       return;
     }
 
-    let useTxt = 'USE';
-    let useActive = !!(s.prompt || s.mapOpen);
+    let useTxt = 'ACT';
+    let useMode = 'idle';
+    let nextSmart = 'use';
+    const pr = s.prompt || '';
+    const nvgCd = Math.max(0, s.nvgFlashCd || 0);
     if (s.mapOpen) {
       useTxt = 'CLOSE';
+      useMode = 'interact';
+      nextSmart = 'map';
     } else if (s.hidden) {
       useTxt = 'LEAVE';
-    } else {
-      const pr = s.prompt || '';
-      if (pr) {
-        if (pr.includes('Revive')) useTxt = 'REVIVE';
-        else if (pr.includes('Evacuate')) useTxt = 'EVAC';
-        else if (pr.includes('Read ')) useTxt = 'READ';
-        else if (pr.includes('Signal Stabilizer')) useTxt = 'TAKE';
-        else if (pr.includes('Basement Key')) useTxt = 'KEY';
-        else if (pr.includes('Unlock Sub-Level')) useTxt = 'UNLOCK';
-        else if (pr.includes('Secret Basement')) useTxt = 'DOOR';
-        else if (pr.includes('Satellite Dish')) useTxt = 'DISH';
-        else if (pr.includes('Fuel Can') || pr.includes('Fuel & Start')) useTxt = 'FUEL';
-        else if (pr.includes('Night Vision')) useTxt = 'TAKE NVG';
-        else if (pr.includes('Town Map')) useTxt = 'MAP';
-        else if (pr.includes('Hide in')) useTxt = 'HIDE';
-        else if (pr.includes('Climb')) useTxt = 'CLIMB';
-        else if (pr.includes('Zipline')) useTxt = 'RIDE';
-        else if (pr.includes('Cell Tower')) useTxt = 'UPLINK';
-      } else if (s.hasDownedTeammate) {
-        useTxt = 'REVIVE';
-        useActive = true;
-      }
+      useMode = 'interact';
+      nextSmart = 'use';
+    } else if (pr) {
+      nextSmart = 'use';
+      useMode = 'interact';
+      if (pr.includes('Revive')) { useTxt = 'REVIVE'; useMode = 'urgent'; }
+      else if (pr.includes('Evacuate')) { useTxt = 'EVAC'; useMode = 'urgent'; }
+      else if (pr.includes('Read ')) useTxt = 'READ';
+      else if (pr.includes('Signal Stabilizer')) useTxt = 'TAKE';
+      else if (pr.includes('Basement Key')) useTxt = 'KEY';
+      else if (pr.includes('Unlock Sub-Level')) useTxt = 'UNLOCK';
+      else if (pr.includes('Secret Basement')) useTxt = 'DOOR';
+      else if (pr.includes('Satellite Dish')) useTxt = 'DISH';
+      else if (pr.includes('Fuel Can') || pr.includes('Fuel & Start')) useTxt = 'FUEL';
+      else if (pr.includes('Night Vision')) useTxt = 'TAKE NVG';
+      else if (pr.includes('Town Map')) useTxt = 'MAP';
+      else if (pr.includes('Hide in')) useTxt = 'HIDE';
+      else if (pr.includes('Climb')) useTxt = 'CLIMB';
+      else if (pr.includes('Zipline')) useTxt = 'RIDE';
+      else if (pr.includes('Cell Tower')) useTxt = 'UPLINK';
+      else useTxt = 'USE';
+    } else if (s.cameraUp) {
+      useTxt = 'SNAP';
+      useMode = 'snap';
+      nextSmart = 'shutter';
+    } else if (s.hasDownedTeammate) {
+      useTxt = 'REVIVE';
+      useMode = 'urgent';
+      nextSmart = 'use';
+    } else if (s.nvgOn && s.hasNvg) {
+      useTxt = nvgCd > 0.05 ? `FLASH ${Math.ceil(nvgCd)}s` : 'FLASH';
+      useMode = nvgCd > 0.05 ? 'idle' : 'flash';
+      nextSmart = 'nvg-flash';
+    } else if (s.hintReady) {
+      useTxt = 'HINT';
+      useMode = 'hint';
+      nextSmart = 'hint';
     }
+    smartAct = nextSmart;
 
     setClass(el.light, 'lightOn', 'on', !!s.flashOn);
     setClass(el.camera, 'camOn', 'on', !!s.cameraUp);
     setClass(el.crouch, 'crouchOn', 'on', !!s.crouchOn);
     setClass(el.sprint, 'sprintOn', 'on', !!s.sprintOn);
-    setClass(el.use, 'useOn', 'on', useActive);
     setText(el.use, 'useTxt', useTxt);
+    setClass(el.use, 'useInteract', 'on', useMode === 'interact' || useMode === 'urgent');
+    setClass(el.use, 'useSnap', 'mode-snap', useMode === 'snap');
+    setClass(el.use, 'useFlash', 'mode-flash', useMode === 'flash');
+    setClass(el.use, 'useHint', 'mode-hint', useMode === 'hint');
+    setClass(el.use, 'useUrgent', 'mode-urgent', useMode === 'urgent');
+    setClass(el.use, 'useIdle', 'mode-idle', useMode === 'idle');
 
     const mapAllowed = !LO.ver || LO.ver().townMap;
     const isAdmin = !!(LO.isLocalAdmin && LO.isLocalAdmin());
-    setShow(el.map, 'mapShow', !!((s.hasMap || isAdmin) && mapAllowed));
+    const showMap = !!((s.hasMap || isAdmin) && mapAllowed);
+    setShow(el.map, 'mapShow', showMap);
     setClass(el.map, 'mapOn', 'on', !!s.mapOpen);
-
-    const showNvg = !!s.hasNvg;
-    const nvgOn = !!(s.nvgOn && showNvg);
-    const nvgCd = Math.max(0, s.nvgFlashCd || 0);
-    setShow(el.nvg, 'nvgShow', showNvg);
-    setClass(el.nvg, 'nvgOn', 'nvg-on', nvgOn);
-    setText(el.nvg, 'nvgTxt', nvgOn ? 'NVG ON' : 'NVG');
-    setShow(el.nvgFlash, 'nvgFlashShow', nvgOn);
-    setClass(el.nvgFlash, 'nvgFlashRdy', 'ready', nvgCd <= 0.05);
-    setText(el.nvgFlash, 'nvgFlashTxt', nvgCd > 0.05 ? `FLASH ${Math.ceil(nvgCd)}s` : 'FLASH');
-    setOpacity(el.nvgFlash, 'nvgFlashOp', nvgCd > 0.05 ? '0.52' : '');
-
-    const hasTrk = !!s.hasTracker;
-    const trkCd = Math.max(0, s.trackerCd || 0);
-    setShow(el.trk, 'trkShow', hasTrk);
-    setClass(el.trk, 'trkRdy', 'ready', trkCd <= 0.05);
-    setText(el.trk, 'trkTxt', trkCd > 0.05 ? `PING ${Math.ceil(trkCd)}s` : 'PING');
-    setOpacity(el.trk, 'trkOp', trkCd > 0.05 ? '0.52' : '');
-
-    const hasRocks = (s.rocks || 0) > 0;
-    setOpacity(el.throwBtn, 'throwOp', hasRocks ? '' : '0.42');
-
-    const adrN = s.adrenalineShots || 0;
-    setShow(el.adr, 'adrShow', !!s.gearAdrenaline && adrN > 0);
-    setText(el.adr, 'adrTxt', `SHOT ${adrN}`);
-
+    setClass(document.body, 'bodyMap', 'has-map', showMap);
     setClass(document.body, 'bodyCam', 'cam-up', !!s.cameraUp);
   }
   requestAnimationFrame(sync);

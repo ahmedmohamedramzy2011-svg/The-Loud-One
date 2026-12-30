@@ -14451,6 +14451,7 @@ function boot() {
           rocks: player.rocks || 0,
           gearAdrenaline: !!player._gearAdrenaline,
           adrenalineShots: player.adrenalineShots || 0,
+          hintReady: !!hintReady(),
         };
       },
     };
