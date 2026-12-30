@@ -85,7 +85,11 @@ body.potato-perf #hud { text-shadow: none !important; }
 @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
 
 /* ---------- title ---------- */
-#title { z-index: 20; }
+#title {
+  z-index: 20;
+  overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+}
 .title-wrap {
   position: absolute; left: 7vw; top: 50%; transform: translateY(-50%);
   max-width: 90vw;
@@ -159,16 +163,25 @@ body.potato-perf #hud { text-shadow: none !important; }
 .menu button:hover::before, .menu button:focus-visible::before { transform: translateY(-50%) scale(1); }
 
 /* ---------- panels ---------- */
-.panel-screen { background: rgba(0,0,0,0.55); z-index: 25; }
+.panel-screen {
+  background: rgba(0,0,0,0.55); z-index: 25;
+  overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
+}
 #run-summary { z-index: 52; }
 .panel {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  width: min(92vw, 640px); max-height: 86dvh; max-height: 86vh;
+  width: min(92vw, 640px); max-height: 86vh; max-height: 86dvh;
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--panel); border: 1px solid var(--line);
   box-shadow: 0 0 60px rgba(0,0,0,0.8);
 }
-.panel.small { width: min(92vw, 360px); padding: 24px 28px; overflow-y: auto; display: block; }
+.panel.small {
+  width: min(92vw, 360px); padding: 24px 28px;
+  max-height: 88vh; max-height: 88dvh;
+  overflow-y: auto; overflow-x: hidden; display: block;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
+}
 .panel-head {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 22px 28px 12px; border-bottom: 1px solid var(--line); flex-shrink: 0;
@@ -192,6 +205,79 @@ body.potato-perf #hud { text-shadow: none !important; }
   flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
   padding: 18px 28px 26px;
   -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
+}
+.panel-screen,
+.panel-body,
+.mp-tab-body,
+.panel.small,
+.mp-rooms-list,
+.coop-chat-log,
+.hud-chat-log,
+.bmt-note-card,
+#pause,
+#death,
+#credits,
+#title {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(209, 26, 26, 0.55) rgba(255, 255, 255, 0.06);
+}
+.panel-screen::-webkit-scrollbar,
+.panel-body::-webkit-scrollbar,
+.mp-tab-body::-webkit-scrollbar,
+.panel.small::-webkit-scrollbar,
+.mp-rooms-list::-webkit-scrollbar,
+.coop-chat-log::-webkit-scrollbar,
+.hud-chat-log::-webkit-scrollbar,
+.bmt-note-card::-webkit-scrollbar,
+#pause::-webkit-scrollbar,
+#death::-webkit-scrollbar,
+#credits::-webkit-scrollbar,
+#title::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.panel-screen::-webkit-scrollbar-track,
+.panel-body::-webkit-scrollbar-track,
+.mp-tab-body::-webkit-scrollbar-track,
+.panel.small::-webkit-scrollbar-track,
+.mp-rooms-list::-webkit-scrollbar-track,
+.coop-chat-log::-webkit-scrollbar-track,
+.hud-chat-log::-webkit-scrollbar-track,
+.bmt-note-card::-webkit-scrollbar-track,
+#pause::-webkit-scrollbar-track,
+#death::-webkit-scrollbar-track,
+#credits::-webkit-scrollbar-track,
+#title::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+}
+.panel-screen::-webkit-scrollbar-thumb,
+.panel-body::-webkit-scrollbar-thumb,
+.mp-tab-body::-webkit-scrollbar-thumb,
+.panel.small::-webkit-scrollbar-thumb,
+.mp-rooms-list::-webkit-scrollbar-thumb,
+.coop-chat-log::-webkit-scrollbar-thumb,
+.hud-chat-log::-webkit-scrollbar-thumb,
+.bmt-note-card::-webkit-scrollbar-thumb,
+#pause::-webkit-scrollbar-thumb,
+#death::-webkit-scrollbar-thumb,
+#credits::-webkit-scrollbar-thumb,
+#title::-webkit-scrollbar-thumb {
+  background: rgba(209, 26, 26, 0.55);
+  border-radius: 4px;
+}
+.panel-screen::-webkit-scrollbar-thumb:hover,
+.panel-body::-webkit-scrollbar-thumb:hover,
+.mp-tab-body::-webkit-scrollbar-thumb:hover,
+.panel.small::-webkit-scrollbar-thumb:hover,
+.mp-rooms-list::-webkit-scrollbar-thumb:hover,
+.coop-chat-log::-webkit-scrollbar-thumb:hover,
+.hud-chat-log::-webkit-scrollbar-thumb:hover,
+.bmt-note-card::-webkit-scrollbar-thumb:hover,
+#pause::-webkit-scrollbar-thumb:hover,
+#death::-webkit-scrollbar-thumb:hover,
+#credits::-webkit-scrollbar-thumb:hover,
+#title::-webkit-scrollbar-thumb:hover {
+  background: rgba(235, 52, 52, 0.8);
 }
 .panel-buttons { margin-top: 22px; display: flex; justify-content: flex-end; }
 .panel-buttons button:hover { color: var(--red); }
@@ -383,8 +469,8 @@ body.potato-perf #hud { text-shadow: none !important; }
 /* ---------- revamped multiplayer screen (v2.8.4) ---------- */
 .panel.mp-panel {
   width: min(94vw, 620px);
-  max-height: 88dvh;
   max-height: 88vh;
+  max-height: 88dvh;
 }
 .panel.mp-panel .panel-head.coop-head {
   padding: 18px 24px 12px;
@@ -433,11 +519,22 @@ body.potato-perf #hud { text-shadow: none !important; }
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 16px 24px 20px;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 .mp-pane { display: flex; flex-direction: column; gap: 12px; }
+.mp-pane > .coop-actions {
+  position: sticky;
+  bottom: -20px;
+  z-index: 3;
+  margin: 4px -24px -20px;
+  padding: 12px 24px 16px;
+  background: rgba(10, 8, 8, 0.96);
+  border-top: 1px solid var(--line);
+}
 .mp-pane[hidden], .mp-pass-prompt[hidden], .mp-host-pass-wrap[hidden] { display: none !important; }
 
 .mp-browser-bar {
@@ -803,10 +900,31 @@ body.potato-perf #hud { text-shadow: none !important; }
 
 @media (max-width: 560px) {
   .mp-tab-body { padding: 14px 16px 18px; }
+  .mp-pane > .coop-actions {
+    bottom: -18px;
+    margin: 4px -16px -18px;
+    padding: 10px 16px 14px;
+  }
   .mp-callsign-row { padding: 10px 16px; }
   .panel.mp-panel .panel-head.coop-head { padding: 14px 16px 10px; }
   .mp-rooms-summary { width: 100%; margin-left: 0; }
   .mp-pass-prompt-row { flex-direction: column; }
+}
+@media (max-height: 460px) {
+  .mp-pane > .coop-actions {
+    position: static;
+    margin: 10px 0 0;
+    padding: 10px 0 0;
+    background: transparent;
+  }
+  #title .title-wrap {
+    position: relative; top: auto; transform: none;
+    padding: 20px 0 12px;
+  }
+  #title .title-footer {
+    position: relative; bottom: auto; left: 7vw;
+    padding-bottom: 16px;
+  }
 }
 
 #coop-team-hud { display: none; flex-direction: column; gap: 4px; margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.12); padding-top: 8px; }
@@ -976,10 +1094,14 @@ body.has-touch #subtitles.mode-cutscene { bottom: calc(11vh + 22px); }
   display: none; align-items: center; justify-content: center;
   background: rgba(3, 8, 10, 0.62); backdrop-filter: blur(2px);
   padding: 20px; pointer-events: auto;
+  overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
 }
 #bmt-note-overlay.open { display: flex; }
 .bmt-note-card {
   width: min(500px, 92vw);
+  max-height: 88vh; max-height: 88dvh;
+  overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
   background: rgba(14, 19, 21, 0.94);
   border: 1px solid rgba(110, 214, 206, 0.34);
   border-top: 2px solid rgba(110, 214, 206, 0.62);
@@ -1168,17 +1290,29 @@ body.has-touch #subtitles.mode-cutscene { bottom: calc(11vh + 22px); }
 }
 
 /* ---------- pause / death / credits ---------- */
-#pause { background: rgba(0,0,0,0.6); z-index: 26; }
+#pause {
+  background: rgba(0,0,0,0.6); z-index: 26;
+  overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
+}
 #pause .menu { align-items: stretch; }
 #pause .menu button { text-align: left; }
 
-#death { background: radial-gradient(ellipse at center, rgba(60,0,0,0.85), #000 75%); z-index: 45; }
+#death {
+  background: radial-gradient(ellipse at center, rgba(60,0,0,0.85), #000 75%); z-index: 45;
+  overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
+}
 .death-inner { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; width: min(90vw, 600px); }
 .death-inner h2 { font-family: var(--font-title); font-weight: 400; font-size: clamp(40px, 8vw, 84px); letter-spacing: 6px; color: var(--red); margin: 0; text-shadow: 0 0 30px rgba(255,0,0,0.5); }
 .death-inner p { color: var(--ink-dim); margin: 10px 0 30px; }
 .death-inner .menu { align-items: center; }
 
-#credits { background: #000; z-index: 44; overflow-x: hidden; overflow-y: hidden; }
+#credits {
+  background: #000; z-index: 44;
+  overflow-x: hidden; overflow-y: auto;
+  -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
+}
 .credits-roll {
   position: relative;
   min-height: 100%;
@@ -1229,11 +1363,32 @@ body.touch, body.touch * { touch-action: none; -webkit-tap-highlight-color: tran
 body.touch .panel-screen,
 body.touch .panel,
 body.touch .panel-body,
-body.touch .panel-body * { touch-action: pan-y; }
-body.touch .panel-body input[type=range] { touch-action: pan-x; }
+body.touch .panel-body *,
+body.touch .mp-tab-body,
+body.touch .mp-tab-body *,
+body.touch .panel.small,
+body.touch .panel.small *,
+body.touch .mp-rooms-list,
+body.touch .mp-rooms-list *,
+body.touch .coop-chat-log,
+body.touch .coop-chat-log *,
+body.touch .hud-chat-log,
+body.touch .hud-chat-log *,
+body.touch #bmt-note-overlay,
+body.touch #bmt-note-overlay *,
+body.touch #pause,
+body.touch #pause *,
+body.touch #death,
+body.touch #death *,
+body.touch #credits,
+body.touch #credits *,
+body.touch #title,
+body.touch #title * { touch-action: pan-y; }
+body.touch .panel-body input[type=range],
+body.touch .mp-tab-body input[type=range] { touch-action: pan-x; }
 body.touch .panel-close,
 body.touch .panel button,
-body.touch #version-btn { touch-action: manipulation; }
+body.touch #version-btn { touch-action: pan-y manipulation; }
 body.touch #crosshair { width: 6px; height: 6px; margin: -3px 0 0 -3px; }
 #t-look { position: absolute; top: 0; right: 0; bottom: 0; left: 40%; pointer-events: auto; }
 #t-stick {
@@ -1809,7 +1964,7 @@ body:not(.testing-build) .admin-only { display: none !important; }
 
 #admin-auth-modal { z-index: 70; }
 #admin-panel { z-index: 65; }
-.adm-panel { width: min(94vw, 820px); max-height: 88dvh; max-height: 88vh; position: relative; }
+.adm-panel { width: min(94vw, 820px); max-height: 88vh; max-height: 88dvh; position: relative; }
 .adm-head { padding: 14px 20px 10px; }
 .adm-head h2 { font-size: 28px; letter-spacing: 4px; }
 .adm-sub { font-size: 11px; color: var(--ink-dim); margin-top: 2px; letter-spacing: 1px; }
@@ -4327,6 +4482,7 @@ body.touch #title .menu button {
 body.touch .panel {
   width: min(96vw, 720px);
   max-height: calc(100vh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 body.touch .panel-close {
   min-width: 44px;
@@ -4687,6 +4843,7 @@ body.reduced-fx .diff-seg button[data-diff="unfair"].active {
 .summary-panel {
   width: min(820px, 94vw);
   max-height: 88vh;
+  max-height: 88dvh;
 }
 .bp-pane.hidden {
   display: none;

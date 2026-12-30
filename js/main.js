@@ -5337,6 +5337,16 @@
     else show('title');
     updateMatchIdWatermark();
   }
+  document.addEventListener('wheel', e => {
+    const t = e.target;
+    const scr = t && t.closest ? t.closest('.panel-screen.active, #pause.active') : null;
+    if (!scr || e.ctrlKey || e.deltaY === 0) return;
+    if (t.closest('.mp-tab-body, .panel-body, .panel.small, .mp-rooms-list, .coop-chat-log, textarea, select')) return;
+    const scroller = scr.querySelector('.mp-tab-body, .panel-body, .panel.small');
+    if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 1) return;
+    scroller.scrollTop += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * scroller.clientHeight : e.deltaY;
+    e.preventDefault();
+  }, { passive: false });
 
   let adminAuthOpen = false;
   let adminAuthReturn = 'title';
