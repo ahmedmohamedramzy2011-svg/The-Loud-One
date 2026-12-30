@@ -81,16 +81,19 @@
     this.keys = {};
     this.enabled = false;
 
-    // flashlight
+    // flashlight (origin tucked inward slightly so tight corridor walls don't swallow the light)
     this.flash = new THREE.SpotLight(0xfff1d6, 0, 48, 0.5, 0.45, 1.3);
-    this.flash.position.set(0.28, -0.22, 0);
+    this.flash.position.set(0.18, -0.18, -0.05);
     this.flashTarget = new THREE.Object3D();
-    this.flashTarget.position.set(0.1, -0.1, -10);
+    this.flashTarget.position.set(0.06, -0.08, -10);
     camera.add(this.flash); camera.add(this.flashTarget);
     this.flash.target = this.flashTarget;
     const sh = LO.settings.shadows;
-    this.flash.shadow.bias = -0.0005;
-    this.flash.shadow.camera.near = 0.3;
+    this.flash.shadow.bias = -0.00035;
+    this.flash.shadow.normalBias = 0.02;
+    this.flash.shadow.camera.near = 0.18;
+    this.flash.shadow.camera.far = 48;
+    this.flash.shadow.camera.fov = 62;
     this.setShadowMode(sh);
     // camera flash burst
     this.burst = new THREE.PointLight(0xffffff, 0, 30, 1.5);
@@ -114,9 +117,20 @@
   Player.prototype.setShadowMode = function (sh) {
     if (!this.flash) return;
     const enabled = sh !== 'off';
-    const wantSize = sh === 'high' ? 768 : 512;
+    const wantSize = sh === 'high' ? 1024 : 512;
     this.flash.castShadow = enabled;
     if (enabled && this.flash.shadow) {
+      const sc = this.flash.shadow.camera;
+      if (sc) {
+        const wantFar = this.flash.distance || 48;
+        const wantFov = Math.round((this.flash.angle || 0.5) * 2 * (180 / Math.PI) + 4);
+        if (sc.near !== 0.18 || sc.far !== wantFar || sc.fov !== wantFov) {
+          sc.near = 0.18;
+          sc.far = wantFar;
+          sc.fov = wantFov;
+          sc.updateProjectionMatrix();
+        }
+      }
       if (this.flash.shadow.mapSize.width !== wantSize || this.flash.shadow.mapSize.height !== wantSize) {
         this.flash.shadow.mapSize.set(wantSize, wantSize);
         if (this.flash.shadow.map) {
@@ -373,18 +387,22 @@
       if (!e.repeat && e.code === (kb('flashlight') || 'KeyF')) self.toggleFlash();
       if (e.code === (kb('interact') || 'KeyE') && !e.repeat) self.interact();
       if (!e.repeat && e.code === (kb('camera') || 'KeyQ') && !self.mapOpen) self.cameraUp = !self.cameraUp;
+      const matchSlotKey = (action, fallback) => {
+        const k = kb(action) || fallback;
+        return e.code === k || (k.indexOf('Digit') === 0 && e.code === 'Numpad' + k.slice(5));
+      };
       if (e.code === (kb('throwRock') || 'KeyG') && !e.repeat) self.throwRock();
-      if ((e.code === (kb('slotBattery') || 'Digit1') || e.code === 'Numpad1') && !e.repeat) self.selectItem('battery');
-      if ((e.code === (kb('slotBandage') || 'Digit2') || e.code === 'Numpad2') && !e.repeat) self.selectItem('bandage');
-      if ((e.code === (kb('slotFlare') || 'Digit3') || e.code === 'Numpad3') && !e.repeat) self.selectItem('flare');
-      if ((e.code === (kb('nvg') || 'Digit4') || e.code === 'Numpad4') && !e.repeat) self.toggleNvg();
+      if (matchSlotKey('slotBattery', 'Digit1') && !e.repeat) self.selectItem('battery');
+      if (matchSlotKey('slotBandage', 'Digit2') && !e.repeat) self.selectItem('bandage');
+      if (matchSlotKey('slotFlare', 'Digit3') && !e.repeat) self.selectItem('flare');
+      if (matchSlotKey('nvg', 'Digit4') && !e.repeat) self.toggleNvg();
       if (e.code === (kb('nvgFlash') || 'KeyV') && !e.repeat && self.nvgOn) {
         self.triggerNvgFlash();
       }
-      if ((e.code === (kb('motionTracker') || 'Digit5') || e.code === 'Numpad5') && !e.repeat) {
+      if (matchSlotKey('motionTracker', 'Digit5') && !e.repeat) {
         self.triggerTracker();
       }
-      if ((e.code === (kb('adrenaline') || 'Digit6') || e.code === 'Numpad6') && !e.repeat) {
+      if (matchSlotKey('adrenaline', 'Digit6') && !e.repeat) {
         self.useAdrenalineShot();
       }
       if (e.code === (kb('map') || 'KeyM') || e.code === 'Tab') {
@@ -1063,8 +1081,19 @@
     if (this.flashOn && this.battery < 15 && Math.random() < 0.08) flick = 1;
     // the Sneaky One makes the light stutter while it's behind you
     if (this.flickerForce && Math.random() < 0.35) flick = 1;
-    this.flash.distance = admB.flashBoost ? 115 : (hbOn ? 70 : 48);
-    this.flash.angle = admB.flashBoost ? 0.72 : 0.5;
+    const wantDist = admB.flashBoost ? 115 : (hbOn ? 70 : 48);
+    const wantAngle = admB.flashBoost ? 0.72 : 0.5;
+    this.flash.distance = wantDist;
+    this.flash.angle = wantAngle;
+    if (this.flash.castShadow && this.flash.shadow && this.flash.shadow.camera) {
+      const sc = this.flash.shadow.camera;
+      const wantFov = Math.round(wantAngle * 2 * (180 / Math.PI) + 4);
+      if (sc.far !== wantDist || sc.fov !== wantFov) {
+        sc.far = wantDist;
+        sc.fov = wantFov;
+        sc.updateProjectionMatrix();
+      }
+    }
     this.flash.intensity = this.flashOn ? (flick ? (this.flickerForce ? 0.02 : 0.3) : 1) * (LO.settings.lighting === 'simple' ? 3 : 8) * (admB.flashBoost ? 2.4 : (hbOn ? 1.35 : 1)) * Math.min(1, 0.4 + this.battery / 40) : 0;
     LO.audio.setFlashlightBuzz(this.flashOn, this.battery < 15 ? 1 : 0);
 
@@ -1423,9 +1452,13 @@
     cam.rotation.z = Math.sin(this.stepPhase * Math.PI * 0.5) * 0.006 * bobAmt * (this.moving ? 1 : 0)
       + dz * (Math.sin(dtz * 2.5) * 0.14 + Math.sin(dtz * 5.2) * 0.045) + eroll + fallRoll + swRoll
       + (this.downed ? 0.15 : 0);
-    const boostFov = this.sprinting ? (this.adrenaline > 0 ? 5.5 : (this.evacSpeedBoost ? 3.2 : 0)) : 0;
-    const fov = LO.settings.fov * (1 - this.zoom * 0.35) + boostFov + dz * Math.sin(dtz * 3.7) * 5.5 + fa * 6.5 - fi * 3.5 + swFov;
-    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    const rawBoostFov = this.sprinting
+      ? (this.adrenaline > 0 ? 5.5 : (this.evacSpeedBoost ? 3.8 : 3.2))
+      : (this.exhausted ? -1.4 : 0);
+    const fovTargetBoost = rawBoostFov * (LO.settings.reducedFlashShake ? 0.35 : 1);
+    this._smoothBoostFov = (this._smoothBoostFov || 0) + (fovTargetBoost - (this._smoothBoostFov || 0)) * Math.min(1, (dt || 0.016) * 7.5);
+    const fov = LO.settings.fov * (1 - this.zoom * 0.35) + this._smoothBoostFov + dz * Math.sin(dtz * 3.7) * 5.5 + fa * 6.5 - fi * 3.5 + swFov;
+    if (Math.abs(cam.fov - fov) > 0.04) { cam.fov = fov; cam.updateProjectionMatrix(); }
 
     // dynamic handheld flashlight sway (gait figure-8 + turn inertia + idle breathing)
     const Vf = LO.ver ? LO.ver() : { flashSway: true };
@@ -1899,9 +1932,13 @@
 
     const infBat = hasInfBattery();
     const order = [null];
-    if (infBat || (this.batteries || 0) > 0) order.push('battery');
-    if ((this.bandages || 0) > 0) order.push('bandage');
-    if ((this.flares || 0) > 0) order.push('flare');
+    const slotOrder = (LO.Settings && LO.Settings.getSlotOrder) ? LO.Settings.getSlotOrder() : ['battery', 'bandage', 'flare'];
+    for (let i = 0; i < slotOrder.length; i++) {
+      const id = slotOrder[i];
+      if (id === 'battery' && (infBat || (this.batteries || 0) > 0)) order.push('battery');
+      else if (id === 'bandage' && (this.bandages || 0) > 0) order.push('bandage');
+      else if (id === 'flare' && (this.flares || 0) > 0) order.push('flare');
+    }
     if (order.length <= 1) {
       if (this.equippedItem) this.holsterItem();
       return false;

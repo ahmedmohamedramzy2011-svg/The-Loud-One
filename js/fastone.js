@@ -214,9 +214,20 @@
     t2.rotation.x = -Math.PI / 2 + 0.2;
     tail.add(t2);
 
-    if (LO.settings.shadows !== 'off') {
-      this.root.traverse(o => { if (o.isMesh) o.castShadow = true; });
-    }
+    this.setShadowMode(LO.settings.shadows);
+  };
+
+  FastOne.prototype.setShadowMode = function (sh) {
+    const on = (sh || (LO.settings && LO.settings.shadows) || 'off') !== 'off';
+    if (!this.root) return;
+    this.root.traverse(o => {
+      if (o.isMesh) {
+        const m = o.material;
+        const skip = !!(m && (m.isMeshBasicMaterial || m.transparent));
+        o.castShadow = on && !skip;
+        o.receiveShadow = on && !skip;
+      }
+    });
   };
 
   // ---------------- 4 fading afterimage trail clones ----------------

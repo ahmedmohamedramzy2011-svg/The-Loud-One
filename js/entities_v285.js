@@ -67,9 +67,23 @@ window.LO = window.LO || {};
     this._buildTimbers();
     this._buildRootSnares();
     this._buildCrowFlocks();
+    this.setShadowMode(LO.settings.shadows);
     this.reset();
   }
   LO.EntitiesV285 = EntitiesV285;
+
+  EntitiesV285.prototype.setShadowMode = function (sh) {
+    const on = (sh || (LO.settings && LO.settings.shadows) || 'off') !== 'off';
+    if (!this.root) return;
+    this.root.traverse(o => {
+      if (o.isMesh) {
+        const m = o.material;
+        const skip = !!(m && (m.isMeshBasicMaterial || (m.transparent && m.depthWrite === false)));
+        o.castShadow = on && !skip;
+        o.receiveShadow = on && !skip;
+      }
+    });
+  };
 
   EntitiesV285.prototype._nextAmbushTime = function () {
     return AMBUSH_MIN_T + this._rand() * (AMBUSH_MAX_T - AMBUSH_MIN_T);

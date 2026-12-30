@@ -61,6 +61,10 @@ LO.VOICE_DATA = {
   "All county units reporting green across Hollow Creek. Roads are open and residents are coming home.": "/assets/aistudio/ElevenLabs_2026-12-19T11_44_26_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_c498e4af.mp3",
   "You saved the whole town, kid. Welcome back to daylight.": "/assets/aistudio/ElevenLabs_2026-12-19T11_44_50_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_c4487b3c.mp3",
 
+  // Dispatch / Police (Jerry B.) — v2.9.82 Evac Countdown
+  "Twenty seconds! Do not stop — straight to the white car!": "/assets/aistudio/ElevenLabs_2026-12-30T13_08_22_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_a8e62e3d.mp3",
+  "Ten seconds! Perimeter gate is locking down!": "/assets/aistudio/ElevenLabs_2026-12-30T13_08_57_Jerry_B._-_Gruff_and_Gritty_Commander_pvc_s40_sim75_v4_6f4f24ba.mp3",
+
   // Mimic Decoys (Jett)
   "...over here...": "/assets/aistudio/ElevenLabs_2026-12-12T11_22_04_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_cb5a0b04.mp3",
   "...did you hear that?...": "/assets/aistudio/ElevenLabs_2026-12-12T11_22_23_Jett_-_Gritty_and_Spunky_Young_Hero_pvc_s40_sim75_v4_5d90766c.mp3",
@@ -84,5 +88,16 @@ LO.VOICE_DATA = {
   "...this is not a drill...": "/assets/aistudio/ElevenLabs_2026-11-28T20_04_53_Oxley_-_Evil_Character_pvc_s40_sim75_v4_ab5f1f77.mp3",
   "...is anyone... out there...": "/assets/aistudio/ElevenLabs_2026-11-28T20_04_10_Oxley_-_Evil_Character_pvc_s40_sim75_v4_2c3f4047.mp3",
   "...LOUD... SO LOUD...": "/assets/aistudio/ElevenLabs_2026-11-28T20_11_17_Oxley_-_Evil_Character_pvc_s40_sim75_v4_1dfa60ad.mp3",
-  "...run... run...": "/assets/aistudio/ElevenLabs_2026-11-28T20_10_39_Oxley_-_Evil_Character_pvc_s40_sim75_v4_e37cc1de.mp3"
+  "...run... run...": "/assets/aistudio/ElevenLabs_2026-11-28T20_10_39_Oxley_-_Evil_Character_pvc_s40_sim75_v4_e37cc1de.mp3",
+
+  // Siren Head (Oxley) — v2.9.82 Decoy & Upload Interference
+  "...hey... over here...": "/assets/aistudio/ElevenLabs_2026-12-30T13_09_25_Oxley_-_Evil_Character_pvc_s40_sim75_v4_ae398753.mp3",
+  "...help me... by the car...": "/assets/aistudio/ElevenLabs_2026-12-30T13_09_51_Oxley_-_Evil_Character_pvc_s40_sim75_v4_3ba62b0d.mp3",
+  "...I found it... come look...": "/assets/aistudio/ElevenLabs_2026-12-30T13_10_13_Oxley_-_Evil_Character_pvc_s40_sim75_v4_2692009e.mp3",
+  "...wait up... it is me...": "/assets/aistudio/ElevenLabs_2026-12-30T13_10_33_Oxley_-_Evil_Character_pvc_s40_sim75_v4_bf0cd95f.mp3",
+  "...over here... hurry...": "/assets/aistudio/ElevenLabs_2026-12-30T13_10_54_Oxley_-_Evil_Character_pvc_s40_sim75_v4_aa477cc6.mp3",
+  "...transmission intercepted...": "/assets/aistudio/ElevenLabs_2026-12-30T13_11_19_Oxley_-_Evil_Character_pvc_s40_sim75_v4_e645e1ea.mp3",
+  "...stop the signal...": "/assets/aistudio/ElevenLabs_2026-12-30T13_12_07_Oxley_-_Evil_Character_pvc_s40_sim75_v4_7fb8eccf.mp3",
+  "...no one hears you...": "/assets/aistudio/ElevenLabs_2026-12-30T13_12_39_Oxley_-_Evil_Character_pvc_s40_sim75_v4_7aee6fd4.mp3",
+  "...come down from there...": "/assets/aistudio/ElevenLabs_2026-12-30T13_12_56_Oxley_-_Evil_Character_pvc_s40_sim75_v4_def2da4f.mp3"
 };

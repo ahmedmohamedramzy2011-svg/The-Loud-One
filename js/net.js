@@ -1176,16 +1176,22 @@ window.LO = window.LO || {};
     updateVoiceProximity(listenerPos, getRemotePos, inWorld, inCutscene) {
       if (!this.isCoop()) return;
       const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
+      // Throttle WebAudio parameter automation & FFT reads to ~16 Hz to prevent mobile/co-op frame churn
+      if (this._lastVoiceProxAt && (now - this._lastVoiceProxAt) < 0.06) return;
+      this._lastVoiceProxAt = now;
       const s = LO.settings || {};
       const userVol = Math.max(0, Math.min(1, (s.master !== undefined ? s.master : 0.8) * (s.voice !== undefined ? s.voice : 1.0)));
       const ctx = LO.audio && LO.audio.ctx;
       if (ctx && ctx.state === 'suspended' && ctx.resume) {
-        try { ctx.resume(); } catch (e) {}
+        if (!this._lastVoiceCtxResumeAt || (now - this._lastVoiceCtxResumeAt) >= 1.5) {
+          this._lastVoiceCtxResumeAt = now;
+          try { const rp = ctx.resume(); if (rp && rp.catch) rp.catch(() => {}); } catch (e) {}
+        }
       }
       const ctxNow = ctx ? ctx.currentTime : 0;
 
       if (this._voiceMasterGain && ctx) {
-        this._voiceMasterGain.gain.setTargetAtTime(userVol, ctxNow, 0.04);
+        this._voiceMasterGain.gain.setTargetAtTime(userVol, ctxNow, 0.05);
       }
 
       if (this.voiceEnabled && !this.micMuted && this.localAnalyser) {
@@ -1207,10 +1213,13 @@ window.LO = window.LO || {};
           this._wireRemoteWebAudio(entry);
         }
         if (entry.audioEl && entry.audioEl.paused && entry.audioEl.srcObject) {
-          try {
-            const pr = entry.audioEl.play && entry.audioEl.play();
-            if (pr && pr.catch) pr.catch(() => {});
-          } catch (e) {}
+          if (!entry._lastPlayTryAt || (now - entry._lastPlayTryAt) >= 1.5) {
+            entry._lastPlayTryAt = now;
+            try {
+              const pr = entry.audioEl.play && entry.audioEl.play();
+              if (pr && pr.catch) pr.catch(() => {});
+            } catch (e) {}
+          }
         }
 
         const p = this.getPlayer(id);
@@ -1368,6 +1377,15 @@ window.LO = window.LO || {};
       };
       sendPing();
       this._pingTimer = setInterval(sendPing, 1000);
+      if (this._visPingHandler && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', this._visPingHandler);
+      }
+      if (typeof document !== 'undefined') {
+        this._visPingHandler = () => {
+          if (!document.hidden && this.mode === 'client') sendPing();
+        };
+        document.addEventListener('visibilitychange', this._visPingHandler);
+      }
     },
 
     setLoadBarrierActive(active) {
@@ -1651,19 +1669,28 @@ window.LO = window.LO || {};
           initialFailCount = 0;
         } else if (st === 'disconnected') {
           clearDiscTimer();
-          // Give main-thread shader/world-build stalls time to recover before logging.
+          // Give brief main-thread stalls time to clear, then try an automatic ICE restart before logging.
           disconnectTimer = setTimeout(() => {
             disconnectTimer = null;
             if (h.isStale && h.isStale()) return;
             const pc = conn.peerConnection;
             if (pc && pc.iceConnectionState === 'disconnected') {
+              const now = Date.now();
+              if (typeof pc.restartIce === 'function' && (!conn._lastIceRestartAt || (now - conn._lastIceRestartAt) > 10000)) {
+                conn._lastIceRestartAt = now;
+                try { pc.restartIce(); } catch (e) {}
+              }
               logIceState('disconnected');
             }
-          }, 5000);
+          }, 2200);
         } else if (st === 'failed') {
           clearDiscTimer();
           logIceState('failed');
           initialFailCount++;
+          const pc = conn.peerConnection;
+          if (initialFailCount === 1 && pc && typeof pc.restartIce === 'function') {
+            try { pc.restartIce(); } catch (e) {}
+          }
           if (h.onUnrecoverableFail && initialFailCount >= 2) {
             h.onUnrecoverableFail();
           }

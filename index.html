@@ -6,7 +6,7 @@
 <title>The Loud One</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Caveat:wght@500;700&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=2.9.76">
+<link rel="stylesheet" href="css/style.css?v=2.9.84">
 </head>
 <body>
 
@@ -421,6 +421,12 @@
         <div class="opt-list" id="controls-list"></div>
         <div class="opt-list" id="accessibility-list"></div>
         <div class="opt-section keybind-head-row">
+          <span>ITEM SLOT ORDER</span>
+          <button type="button" id="reset-slot-order-btn" class="mp-mini-btn">RESET DEFAULT</button>
+        </div>
+        <div id="slot-order-hint" class="slot-order-hint">Beat the game on Normal once to customize slot order.</div>
+        <div id="slot-order-list" class="slot-order-list"></div>
+        <div class="opt-section keybind-head-row">
           <span>KEYBINDINGS</span>
           <button type="button" id="reset-keybinds-btn" class="mp-mini-btn">RESET DEFAULTS</button>
         </div>
@@ -808,28 +814,28 @@
   </div>
   <div id="item-equip-hint" hidden></div>
   <div id="item-bar" aria-label="Survival Items">
-    <button type="button" class="item-slot empty" id="slot-bat" data-item="battery" title="Equip / Load Spare Battery [1]">
+    <button type="button" class="item-slot empty" id="slot-bat" data-item="battery" title="Equip / Load Spare Battery [1]" hidden>
       <span class="item-fx-ring" aria-hidden="true"></span>
       <span class="item-delta" id="item-delta-bat" aria-hidden="true"></span>
-      <span class="item-key">1</span>
+      <span class="item-key" id="item-key-bat">1</span>
       <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M16 7V5h-2V3h-4v2H8v2H6v14h12V7h-2Zm-3 9v2h-2v-2H9l3-5v3h2l-3 5h2Z"/></svg>
       <span class="item-label">BATTERY</span>
       <span class="item-count" id="item-count-bat">0/2</span>
       <span class="item-equip-bar" aria-hidden="true"></span>
     </button>
-    <button type="button" class="item-slot empty" id="slot-bnd" data-item="bandage" title="Equip / Apply Field Bandage [2]">
+    <button type="button" class="item-slot empty" id="slot-bnd" data-item="bandage" title="Equip / Apply Field Bandage [2]" hidden>
       <span class="item-fx-ring" aria-hidden="true"></span>
       <span class="item-delta" id="item-delta-bnd" aria-hidden="true"></span>
-      <span class="item-key">2</span>
+      <span class="item-key" id="item-key-bnd">2</span>
       <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M15.8 3.2a4.2 4.2 0 0 1 5 5L8.2 20.8a4.2 4.2 0 0 1-5-5L15.8 3.2Zm-4.9 6.3-1.4 1.4 1.4 1.4-1.4 1.4 1.4 1.4 1.4-1.4 1.4 1.4 1.4-1.4-1.4-1.4 1.4-1.4-1.4-1.4-1.4 1.4-1.4-1.4Z"/></svg>
       <span class="item-label">BANDAGE</span>
       <span class="item-count" id="item-count-bnd">0/2</span>
       <span class="item-equip-bar" aria-hidden="true"></span>
     </button>
-    <button type="button" class="item-slot empty" id="slot-flr" data-item="flare" title="Equip / Throw Noise Flare [3]">
+    <button type="button" class="item-slot empty" id="slot-flr" data-item="flare" title="Equip / Throw Noise Flare [3]" hidden>
       <span class="item-fx-ring" aria-hidden="true"></span>
       <span class="item-delta" id="item-delta-flr" aria-hidden="true"></span>
-      <span class="item-key">3</span>
+      <span class="item-key" id="item-key-flr">3</span>
       <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2c1.5 1.8 2.2 3.3 1.4 4.8-.4.7-1.1 1.1-1.4 1.2-.3-.1-1-.5-1.4-1.2C9.8 5.3 10.5 3.8 12 2ZM9.5 10h5v11h-5V10Zm1.5 2v2h2v-2h-2Z"/></svg>
       <span class="item-label">FLARE</span>
       <span class="item-count" id="item-count-flr">0/2</span>
@@ -838,7 +844,7 @@
     <button type="button" class="item-slot empty" id="slot-nvg" data-item="nvg" title="Toggle Night Vision Goggles [4]" hidden>
       <span class="item-fx-ring" aria-hidden="true"></span>
       <span class="item-delta" id="item-delta-nvg" aria-hidden="true"></span>
-      <span class="item-key">4</span>
+      <span class="item-key" id="item-key-nvg">4</span>
       <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M3 9h5l2 2h4l2-2h5v8h-4.2l-2.3-2h-5l-2.3 2H3V9Zm4.5 2a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Zm9 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z"/></svg>
       <span class="item-label">NVG</span>
       <span class="item-count" id="item-count-nvg">CRATE</span>
@@ -860,8 +866,8 @@
       <span class="item-count" id="item-count-adr">3/3</span>
       <span class="item-equip-bar" aria-hidden="true"></span>
     </button>
-    <button type="button" class="item-slot empty" id="slot-rck" data-item="rock" title="Throw Rock [G]">
-      <span class="item-key">G</span>
+    <button type="button" class="item-slot empty" id="slot-rck" data-item="rock" title="Throw Rock [G]" hidden>
+      <span class="item-key" id="item-key-rck">G</span>
       <svg class="item-ico" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M7.5 5 3 10.5 5 18l8 2 7.5-4.5L19 7l-6-3-5.5 1Z"/></svg>
       <span class="item-label">ROCK</span>
       <span class="item-count" id="item-count-rck">0/3</span>
@@ -919,6 +925,24 @@
       <button class="t-btn" data-t="throw" id="t-throw">ROCK</button>
       <button class="t-btn" data-t="map" id="t-map" style="display:none">MAP</button>
       <button class="t-btn" data-t="hint" id="t-hint">HINT</button>
+    </div>
+  </div>
+  <!-- Touch layout editor toolbar (shown only when customizing controls) -->
+  <div id="touch-editor-bar" aria-label="Touch Layout Editor">
+    <div class="te-title">DRAG CONTROLS TO MOVE</div>
+    <div class="te-sliders">
+      <label class="te-ctrl">
+        <span>SIZE <em id="te-size-val">100%</em></span>
+        <input type="range" id="te-size" min="0.75" max="1.35" step="0.05" value="1">
+      </label>
+      <label class="te-ctrl">
+        <span>LOOK <em id="te-sens-val">1.00x</em></span>
+        <input type="range" id="te-sens" min="0.3" max="3" step="0.05" value="1">
+      </label>
+    </div>
+    <div class="te-actions">
+      <button type="button" id="te-reset">RESET</button>
+      <button type="button" id="te-done" class="primary">DONE</button>
     </div>
   </div>
 </div>
@@ -1044,6 +1068,7 @@
     <nav class="menu">
       <button data-action="resume">RESUME</button>
       <button data-action="settings">SETTINGS</button>
+      <button type="button" id="pause-touch-layout-btn" class="mobile-touch-btn" data-action="touch-layout">TOUCH LAYOUT</button>
       <button type="button" id="pause-admin-btn" class="mobile-admin-trigger" data-action="admin">ADMIN PANEL</button>
       <button data-action="quit">QUIT TO TITLE</button>
     </nav>
@@ -1160,29 +1185,29 @@
 
 <script src="js/lib/three.min.js"></script>
 <script src="js/lib/peerjs.min.js"></script>
-<script src="js/settings.js?v=2.9.76"></script>
-<script src="js/net.js?v=2.9.76"></script>
-<script src="js/remoteplayer.js?v=2.9.76"></script>
-<script src="audio/sounds.js?v=2.9.76"></script>
-<script src="audio/voice.js?v=2.9.76"></script>
-<script src="js/audio.js?v=2.9.76"></script>
-<script src="js/textures.js?v=2.9.76"></script>
-<script src="js/world.js?v=2.9.76"></script>
-<script src="js/sirenhead.js?v=2.9.76"></script>
-<script src="js/player.js?v=2.9.76"></script>
-<script src="js/moths.js?v=2.9.76"></script>
-<script src="js/deathroom.js?v=2.9.76"></script>
-<script src="js/sneaky.js?v=2.9.76"></script>
-<script src="js/fastone.js?v=2.9.76"></script>
-<script src="js/cutscenes.js?v=2.9.76"></script>
-<script src="js/tvfx.js?v=2.9.76"></script>
-<script src="js/admin.js?v=2.9.76"></script>
-<script src="js/map.js?v=2.9.76"></script>
-<script src="js/hazards.js?v=2.9.76"></script>
-<script src="js/entities_v285.js?v=2.9.76"></script>
-<script src="js/anticheat.js?v=2.9.76"></script>
-<script src="js/main.js?v=2.9.76"></script>
-<script src="js/touch.js?v=2.9.76"></script>
-<script src="js/autoupdate.js?v=2.9.76"></script>
+<script src="js/settings.js?v=2.9.84"></script>
+<script src="js/net.js?v=2.9.84"></script>
+<script src="js/remoteplayer.js?v=2.9.84"></script>
+<script src="audio/sounds.js?v=2.9.84"></script>
+<script src="audio/voice.js?v=2.9.84"></script>
+<script src="js/audio.js?v=2.9.84"></script>
+<script src="js/textures.js?v=2.9.84"></script>
+<script src="js/world.js?v=2.9.84"></script>
+<script src="js/sirenhead.js?v=2.9.84"></script>
+<script src="js/player.js?v=2.9.84"></script>
+<script src="js/moths.js?v=2.9.84"></script>
+<script src="js/deathroom.js?v=2.9.84"></script>
+<script src="js/sneaky.js?v=2.9.84"></script>
+<script src="js/fastone.js?v=2.9.84"></script>
+<script src="js/cutscenes.js?v=2.9.84"></script>
+<script src="js/tvfx.js?v=2.9.84"></script>
+<script src="js/admin.js?v=2.9.84"></script>
+<script src="js/map.js?v=2.9.84"></script>
+<script src="js/hazards.js?v=2.9.84"></script>
+<script src="js/entities_v285.js?v=2.9.84"></script>
+<script src="js/anticheat.js?v=2.9.84"></script>
+<script src="js/main.js?v=2.9.84"></script>
+<script src="js/touch.js?v=2.9.84"></script>
+<script src="js/autoupdate.js?v=2.9.84"></script>
 </body>
 </html>

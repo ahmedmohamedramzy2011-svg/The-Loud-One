@@ -64,6 +64,11 @@
   let _nvgFlareTex = null;
   let _nvgHemiSaved = null;
   let skipHeld = 0;
+  const _cutSkipVotes = new Set();
+  let _cutSkipLocalVoted = false;
+  let _cutSkipVoteCount = 0;
+  let _cutSkipVoteTotal = 0;
+  let _lastCutSkipText = '';
 
   // Co-op runtime state
   const CALLSIGN_KEY = 'lo_callsign';
@@ -663,6 +668,8 @@
     mission.berserkT = 0;
     mission.ziplineGrace = false;
     mission.ziplineWarnShown = false;
+    mission.uploadStage = 0;
+    mission.evacStage = 0;
     mission.secretOverride = false;
     mission.basementKeyTaken = false;
     mission.basementKeyHolderId = null;
@@ -790,6 +797,7 @@
     if (!already) {
       mission.ziplineGrace = false;
       mission.ziplineWarnShown = false;
+      mission.uploadStage = 0;
     }
     syncTowerState();
     const ctPos = world && world.cellTower ? world.cellTower.pos : null;
@@ -815,7 +823,7 @@
     mission.phase = 'evacuate';
     mission.uploadStalled = false;
     mission.uploadProgress = mission.uploadDuration;
-    if (!already) mission.evacTimer = 30;
+    if (!already) { mission.evacTimer = 30; mission.evacStage = 0; }
     if (A.setUploadAlarm) A.setUploadAlarm(false);
     if (A.setEvacAlarm) A.setEvacAlarm(true, mission.evacTimer);
     lockOutNonSirenEntities();
@@ -1193,7 +1201,18 @@
       }
     }
   }
+  function triggerGridFlicker(dur, fromNet) {
+    if (!world || !world.triggerPowerFlicker) return;
+    if (!world.triggerPowerFlicker(dur)) return;
+    if (player && player.alive && !S.reducedFlashShake) {
+      player.shake = Math.max(player.shake || 0, 0.14);
+    }
+    if (!fromNet && Net && Net.isHost && Net.isHost()) {
+      Net.broadcast({ type: 'world_evt', kind: 'power_flicker', dur: Number(dur) || 2.2 });
+    }
+  }
   function updateMission(dt) {
+    LO.missionPhase = mission.phase || 'gather';
     if (!V().extendedMission || !world) { LO.entityLockout = false; updateMissionUI(); return; }
     LO.entityLockout = isEntityLockoutActive();
     if (A.setGeneratorHum) A.setGeneratorHum(world.generators, player ? player.pos : null);
@@ -1210,8 +1229,37 @@
         return;
       }
       const remaining = Math.max(0, mission.uploadDuration - mission.uploadProgress);
+      const fracUp = mission.uploadProgress / Math.max(1, mission.uploadDuration);
+      if (fracUp >= 0.25 && (mission.uploadStage || 0) < 1) {
+        mission.uploadStage = 1;
+        triggerGridFlicker(1.9, !!(Net && Net.isClient && Net.isClient()));
+        if (A.radioGarble) A.radioGarble(siren && siren.voice, 1.1, 0.24);
+        showHint('POWER FLUCTUATING — Uplink drawing heavy grid load!', 3200);
+      }
+      if (fracUp >= 0.50 && (mission.uploadStage || 0) < 2) {
+        mission.uploadStage = 2;
+        triggerGridFlicker(2.4, !!(Net && Net.isClient && Net.isClient()));
+        if ((!Net || !Net.isClient()) && siren && siren.playDecoy && player && player.pos) {
+          const ang = Math.random() * Math.PI * 2;
+          siren.playDecoy({ x: player.pos.x + Math.cos(ang) * 20, z: player.pos.z + Math.sin(ang) * 20 }, 'upload');
+        }
+      }
+      if (fracUp >= 0.75 && (mission.uploadStage || 0) < 3) {
+        mission.uploadStage = 3;
+        triggerGridFlicker(2.6, !!(Net && Net.isClient && Net.isClient()));
+        if (A.staticBurst) A.staticBurst(siren && siren.voice, 0.9, 0.32);
+        if (player && player.alive && !S.reducedFlashShake) player.shake = Math.max(player.shake || 0, 0.22);
+        showHint('75% SENT — Something is cutting through the interference!', 3400);
+      }
       if (remaining <= 10.0 && mission.dishInstalled && !mission.ziplineWarnShown) {
         mission.ziplineWarnShown = true;
+        triggerGridFlicker(3.0, !!(Net && Net.isClient && Net.isClient()));
+        if ((!Net || !Net.isClient()) && siren && siren.playDecoy && player && player.pos) {
+          const ang = Math.random() * Math.PI * 2;
+          siren.playDecoy({ x: player.pos.x + Math.cos(ang) * 16, z: player.pos.z + Math.sin(ang) * 16 }, 'upload');
+        }
+        if (player && player.alive && !S.reducedFlashShake) player.shake = Math.max(player.shake || 0, 0.32);
+        showHint('FINAL 10 SECONDS — Zipline READY [E]!', 4000);
       }
       if (!Net || !Net.isClient()) {
         if (remaining <= 10.05 && anyLivingPlayerOnZipline()) {
@@ -1253,6 +1301,26 @@
       }
     } else if (mission.phase === 'evacuate') {
       if (A.setEvacAlarm) A.setEvacAlarm(true, mission.evacTimer);
+      if (mission.evacTimer <= 20 && (mission.evacStage || 0) < 1) {
+        mission.evacStage = 1;
+        if (A.radioGarble) A.radioGarble(null, 0.85, 0.35);
+        if (A.say) A.say('radio', 'Twenty seconds! Do not stop — straight to the white car!');
+        showHint('20 SECONDS — STAY MOVING TO THE WHITE CAR!', 3000);
+      }
+      if (mission.evacTimer <= 10 && (mission.evacStage || 0) < 2) {
+        mission.evacStage = 2;
+        if (A.staticBurst) A.staticBurst(null, 0.9, 0.42);
+        if (A.say) A.say('radio', 'Ten seconds! Perimeter gate is locking down!');
+        if (player && player.alive && !S.reducedFlashShake) player.shake = Math.max(player.shake || 0, 0.38);
+        showHint('10 SECONDS — PERIMETER CLOSING!', 3200);
+      }
+      if (mission.evacTimer <= 5 && (mission.evacStage || 0) < 3) {
+        mission.evacStage = 3;
+        if (A.siren && siren && siren.voice) A.siren(siren.voice, 'blare', 1.6);
+        if (A.uploadBeep) A.uploadBeep(0.98);
+        if (player && player.alive && !S.reducedFlashShake) player.shake = Math.max(player.shake || 0, 0.46);
+        showHint('5 SECONDS — GET TO THE CAR!', 2800);
+      }
       mission.shockPulseCd = (mission.shockPulseCd || 0) - dt;
       if (mission.shockPulseCd <= 0) {
         const urgent = mission.evacTimer <= 10;
@@ -2121,8 +2189,19 @@
       setTxt('kb-tbl-adr', f('adrenaline'));
       setTxt('kb-tbl-rock', f('throwRock'));
       setTxt('kb-tbl-map', `${f('map')} / Tab`);
-      setTxt('item-key-trk', f('motionTracker'));
-      setTxt('item-key-adr', f('adrenaline'));
+      if (LO.Settings.SLOT_META) {
+        Object.keys(LO.Settings.SLOT_META).forEach(id => {
+          const m = LO.Settings.SLOT_META[id];
+          const kLbl = f(m.keyAction);
+          setTxt(m.keyId, kLbl);
+          const slEl = $(m.domId);
+          if (slEl && m.titleBase) slEl.title = `${m.titleBase} [${kLbl}]`;
+        });
+      } else {
+        setTxt('item-key-trk', f('motionTracker'));
+        setTxt('item-key-adr', f('adrenaline'));
+      }
+      applyItemSlotOrder();
     }
   }
 
@@ -2470,29 +2549,70 @@
     A.pickup();
   }
   LO.useHint = useHint;
-  function updateHintUI() {
-    const btn = $('hint-btn');
-    const tb = $('t-hint');
-    if (!V().hint) {
-      btn.style.display = 'none';
-      if (tb) tb.style.display = 'none';
-      $('hint-arrow').style.display = 'none';
-      return;
+  let _hcHintDisp = '', _hcHintMode = '', _hcHintDeg = 9999, _hcHintLbl = '';
+  function getCompassTarget() {
+    if (!player || !player.pos || !world || state !== 'play') return null;
+    // 1. Downed co-op teammate (highest urgency)
+    if (Net && Net.isCoop && Net.isCoop() && Array.isArray(Net.players)) {
+      let bestMate = null, bestD = Infinity;
+      for (let i = 0; i < Net.players.length; i++) {
+        const p = Net.players[i];
+        if (!p || p.left || p.hiddenAdmin || p.alive === false || p.id === Net.localId) continue;
+        const rp = remotePlayers.get(p.id);
+        const isDown = !!(p.downed || (rp && rp.downed));
+        if (!isDown || !rp || !rp.pos) continue;
+        const d = Math.hypot(rp.pos.x - player.pos.x, rp.pos.z - player.pos.z);
+        if (d < bestD) { bestD = d; bestMate = { p, rp, d }; }
+      }
+      if (bestMate) {
+        const nm = String(bestMate.p.name || 'TEAMMATE').toUpperCase();
+        const bl = Math.max(0, Math.ceil(bestMate.p.bleedout || 0));
+        return {
+          mode: 'downed',
+          x: bestMate.rp.pos.x,
+          z: bestMate.rp.pos.z,
+          label: bl > 0 ? `REVIVE ${nm} · ${bl}s — ${Math.round(bestMate.d)} m` : `REVIVE ${nm} — ${Math.round(bestMate.d)} m`,
+        };
+      }
     }
-    btn.style.display = '';
-    if (tb) tb.style.display = '';
-    const ready = hintReady();
-    btn.classList.toggle('ready', ready);
-    if (ready) btn.textContent = LO.isTouch ? 'HINT' : 'HINT [H]';
-    else {
-      const left = Math.max(0, Math.ceil(HINT_DELAY - (gameTime - lastEvidenceTime)));
-      btn.textContent = `HINT ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    // 2. White Patrol Car during evacuation
+    if (V().extendedMission && mission.phase === 'evacuate' && world.evacCar && world.evacCar.pos) {
+      const ex = world.evacCar.pos.x, ez = world.evacCar.pos.z;
+      const d = Math.hypot(ex - player.pos.x, ez - player.pos.z);
+      return { mode: 'evac', x: ex, z: ez, label: `WHITE CAR — ${Math.round(d)} m` };
     }
-    if (tb) { tb.textContent = btn.textContent; tb.classList.toggle('on', ready); }
-    const box = $('hint-arrow');
+    // 3. Key post-evidence steps so new players never miss generators, dish, or tower
+    if (V().extendedMission && evidenceCount >= EVIDENCE_NEEDED) {
+      if (mission.phase === 'gather') {
+        if (gensCount() < 3 && Array.isArray(world.generators)) {
+          let bg = null, bd = Infinity;
+          for (let i = 0; i < world.generators.length; i++) {
+            const g = world.generators[i];
+            if (!g || g.active || !g.pos) continue;
+            const d = Math.hypot(g.pos.x - player.pos.x, g.pos.z - player.pos.z);
+            if (d < bd) { bd = d; bg = g; }
+          }
+          if (bg) return { mode: 'obj', x: bg.pos.x, z: bg.pos.z, label: `GENERATOR — ${Math.round(bd)} m` };
+        } else if (world.cellTower && world.cellTower.pos) {
+          const tx = world.cellTower.pos.x, tz = world.cellTower.pos.z;
+          const d = Math.hypot(tx - player.pos.x, tz - player.pos.z);
+          if (d > 9) return { mode: 'obj', x: tx, z: tz, label: `CELL TOWER — ${Math.round(d)} m` };
+        }
+      } else if (mission.phase === 'uploading' && isUploadStalledForDish()) {
+        if (!mission.dishTaken && !mission.dishInstalled && world.satelliteDish && world.satelliteDish.pos) {
+          const sx = world.satelliteDish.pos.x, sz = world.satelliteDish.pos.z;
+          const d = Math.hypot(sx - player.pos.x, sz - player.pos.z);
+          return { mode: 'obj', x: sx, z: sz, label: `SATELLITE DISH — ${Math.round(d)} m` };
+        } else if (world.cellTower && world.cellTower.pos) {
+          const tx = world.cellTower.pos.x, tz = world.cellTower.pos.z;
+          const d = Math.hypot(tx - player.pos.x, tz - player.pos.z);
+          return { mode: 'obj', x: tx, z: tz, label: `CELL TOWER — ${Math.round(d)} m` };
+        }
+      }
+    }
+    // 4. Manual 3-minute evidence hint
     if (hintTarget && hintTarget.found) hintTarget = null;
     if (hintTarget) {
-      // wandered off? point at whatever is closest now instead
       let best = hintTarget, bd = Math.hypot(hintTarget.pos.x - player.pos.x, hintTarget.pos.z - player.pos.z);
       const cur = bd;
       world.evidence.forEach(e => {
@@ -2501,15 +2621,62 @@
         if (d < bd) { bd = d; best = e; }
       });
       if (best !== hintTarget && cur - bd > 20) hintTarget = best;
-    }
-    if (hintTarget) {
-      box.style.display = 'block';
       const dx = hintTarget.pos.x - player.pos.x, dz = hintTarget.pos.z - player.pos.z;
-      // angle relative to where the player is facing (camera looks down -z at yaw 0)
-      let a = Math.atan2(-dx, -dz) - player.yaw;
-      $('hint-needle').style.transform = `rotate(${-a}rad)`;
-      $('hint-label').textContent = `${hintTarget.name} — ${Math.round(Math.hypot(dx, dz))} m`;
-    } else box.style.display = 'none';
+      return { mode: 'hint', x: hintTarget.pos.x, z: hintTarget.pos.z, label: `${hintTarget.name} — ${Math.round(Math.hypot(dx, dz))} m` };
+    }
+    return null;
+  }
+  function updateHintUI() {
+    const btn = hudEl('hintBtn', () => $('hint-btn'));
+    const tb = hudEl('touchHintBtn', () => $('t-hint'));
+    const showEvHintBtn = !!V().hint;
+    if (btn) {
+      const wantB = showEvHintBtn ? '' : 'none';
+      if (btn.style.display !== wantB) btn.style.display = wantB;
+    }
+    if (tb) {
+      const wantTb = showEvHintBtn ? '' : 'none';
+      if (tb.style.display !== wantTb) tb.style.display = wantTb;
+    }
+    if (showEvHintBtn) {
+      const ready = hintReady();
+      if (btn) btn.classList.toggle('ready', ready);
+      const txt = ready
+        ? (LO.isTouch ? 'HINT' : 'HINT [H]')
+        : (() => {
+          const left = Math.max(0, Math.ceil(HINT_DELAY - (gameTime - lastEvidenceTime)));
+          return `HINT ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+        })();
+      if (btn && btn.textContent !== txt) btn.textContent = txt;
+      if (tb) {
+        if (tb.textContent !== txt) tb.textContent = txt;
+        tb.classList.toggle('on', ready);
+      }
+    }
+    const box = hudEl('hintArrow', () => $('hint-arrow'));
+    if (!box) return;
+    const tgt = getCompassTarget();
+    const disp = tgt ? 'block' : 'none';
+    if (disp !== _hcHintDisp) { _hcHintDisp = disp; box.style.display = disp; }
+    if (!tgt) return;
+    if (tgt.mode !== _hcHintMode) {
+      _hcHintMode = tgt.mode;
+      box.classList.toggle('compass-downed', tgt.mode === 'downed');
+      box.classList.toggle('compass-evac', tgt.mode === 'evac');
+      box.classList.toggle('compass-obj', tgt.mode === 'obj');
+    }
+    const dx = tgt.x - player.pos.x, dz = tgt.z - player.pos.z;
+    const deg = Math.round(-(Math.atan2(-dx, -dz) - player.yaw) * 180 / Math.PI);
+    if (deg !== _hcHintDeg) {
+      _hcHintDeg = deg;
+      const needle = hudEl('hintNeedle', () => $('hint-needle'));
+      if (needle) needle.style.transform = `rotate(${deg}deg)`;
+    }
+    if (tgt.label !== _hcHintLbl) {
+      _hcHintLbl = tgt.label;
+      const lbl = hudEl('hintLabel', () => $('hint-label'));
+      if (lbl) lbl.textContent = tgt.label;
+    }
   }
   const seenHints = {};
 
@@ -2785,12 +2952,18 @@
       if (player && player.setShadowMode) {
         player.setShadowMode(S.shadows);
       }
+      if (world && world.setShadowMode) world.setShadowMode(S.shadows);
+      if (siren && siren.setShadowMode) siren.setShadowMode(S.shadows);
+      if (fastone && fastone.setShadowMode) fastone.setShadowMode(S.shadows);
+      if (moths && moths.setShadowMode) moths.setShadowMode(S.shadows);
+      if (entitiesV285 && entitiesV285.setShadowMode) entitiesV285.setShadowMode(S.shadows);
       const rawDpr = window.devicePixelRatio || 1;
       const touchCap = LO.isTouch ? (isTitleUltra ? 1.25 : 1.0) : (isTitleUltra ? 1.5 : (S.quality === 'ultra' ? 1.25 : 1.0));
       const maxDpr = touchCap;
       const capPr = (S.quality === 'potato' || S.quality === 'low' || _isSoftwareGl) ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, maxDpr);
       const scaleVal = Number(S.renderScale) || 1;
-      const pr = _isSoftwareGl ? 1.0 : Math.max(0.35, Math.min(maxDpr, capPr * scaleVal));
+      const dynMult = (!isTitleUltra && S.dynamicRes !== false) ? (_dynScaleMult || 1) : 1;
+      const pr = _isSoftwareGl ? 1.0 : Math.max(0.35, Math.min(maxDpr, capPr * scaleVal * dynMult));
       const vw = Math.max(1, window.innerWidth || 1280);
       const vh = Math.max(1, window.innerHeight || 720);
       renderer.setPixelRatio(pr);
@@ -2983,25 +3156,9 @@
     const rf = world.remoteFlashLight;
     const rb = world.remoteBurstLight;
     if (rf) {
-      let bestRp = null, bestD2 = 38 * 38;
-      if (refPos) {
-        remotePlayers.forEach(rp => {
-          if (!rp || !rp.lightActive || !rp.cone || !rp.beamTarget) return;
-          const dx = rp.pos.x - refPos.x, dz = rp.pos.z - refPos.z;
-          const d2 = dx * dx + dz * dz;
-          if (d2 < bestD2) { bestD2 = d2; bestRp = rp; }
-        });
-      }
-      if (bestRp) {
-        bestRp.cone.getWorldPosition(_rlOrigin);
-        bestRp.beamTarget.getWorldPosition(_rlTarget);
-        rf.position.copy(_rlOrigin);
-        rf.target.position.copy(_rlTarget);
-        rf.target.updateMatrixWorld();
-        rf.intensity = (S.lighting === 'simple') ? 2.2 : 4.8;
-      } else {
-        rf.intensity = 0;
-      }
+      // Other teammates' flashlights render strictly as a volumetric cone in front of them
+      rf.intensity = 0;
+      rf.castShadow = false;
     }
     if (rb) {
       let bestBurst = null, bestPow = 0.05;
@@ -3954,6 +4111,7 @@
     const list = $(listId);
     list.innerHTML = '';
     defs.forEach(def => {
+      if (def.touchOnly && !LO.isTouch) return;
       if (def.section) {
         const s = document.createElement('div'); s.className = 'opt-section'; s.textContent = def.section;
         list.appendChild(s); return;
@@ -3964,7 +4122,14 @@
       if (def.desc) { const d = document.createElement('div'); d.className = 'opt-desc'; d.textContent = def.desc; lab.appendChild(d); }
       row.appendChild(lab);
       const ctrl = document.createElement('div'); ctrl.className = 'opt-ctrl';
-      if (def.type === 'choice') {
+      if (def.type === 'action') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'keybind-btn';
+        btn.dataset.action = def.action || '';
+        btn.textContent = def.btnText || 'OPEN';
+        ctrl.append(btn);
+      } else if (def.type === 'choice') {
         const prev = document.createElement('button'); prev.className = 'arrow'; prev.textContent = '<';
         const val = document.createElement('span'); val.className = 'val';
         const next = document.createElement('button'); next.className = 'arrow'; next.textContent = '>';
@@ -4550,6 +4715,101 @@
       wrap.appendChild(row);
     });
   }
+  let _lastSlotOrderSig = '';
+  function applyItemSlotOrder() {
+    const bar = $('item-bar');
+    if (!bar || !LO.Settings || !LO.Settings.getSlotOrder || !LO.Settings.SLOT_META) return;
+    const order = LO.Settings.getSlotOrder();
+    const sig = order.join(',');
+    if (sig === _lastSlotOrderSig) return;
+    _lastSlotOrderSig = sig;
+    for (let i = 0; i < order.length; i++) {
+      const m = LO.Settings.SLOT_META[order[i]];
+      if (!m) continue;
+      const el = $(m.domId);
+      if (el) bar.appendChild(el);
+    }
+  }
+  function renderSlotOrderList() {
+    const wrap = $('slot-order-list');
+    const hint = $('slot-order-hint');
+    const rstBtn = $('reset-slot-order-btn');
+    if (!wrap || !LO.Settings || !LO.Settings.getSlotOrder || !LO.Settings.SLOT_META) return;
+    const unlocked = !!(LO.Settings.hasBeatenNormal && LO.Settings.hasBeatenNormal());
+    const fmt = LO.Settings.formatKeyCode || (c => c);
+    if (hint) {
+      hint.classList.toggle('unlocked', unlocked);
+      hint.textContent = unlocked
+        ? 'Unlocked: reorder slots and their keys update automatically. Empty items stay hidden.'
+        : 'Beat the game on Normal once to customize slot order. Default order stays locked until then (empty items stay hidden).';
+    }
+    if (rstBtn) rstBtn.disabled = !unlocked;
+    const order = LO.Settings.getSlotOrder();
+    wrap.innerHTML = '';
+    const moveSlot = (idx, delta) => {
+      if (!unlocked) return;
+      const target = idx + delta;
+      if (target < 0 || target >= order.length) return;
+      const next = order.slice();
+      const aId = next[idx];
+      const bId = next[target];
+      next[idx] = bId;
+      next[target] = aId;
+      // Swap keybinds of the two swapped slots so key numbers follow the new order
+      const mA = LO.Settings.SLOT_META[aId];
+      const mB = LO.Settings.SLOT_META[bId];
+      if (mA && mB && LO.Settings.getKeybind && LO.Settings.setKeybind) {
+        const kA = LO.Settings.getKeybind(mA.keyAction);
+        const kB = LO.Settings.getKeybind(mB.keyAction);
+        LO.Settings.setKeybind(mA.keyAction, kB);
+        LO.Settings.setKeybind(mB.keyAction, kA);
+      }
+      LO.Settings.setSlotOrder(next);
+      A.click && A.click(true);
+      _lastSlotOrderSig = '';
+      applyItemSlotOrder();
+      renderSlotOrderList();
+      renderKeybindRemapList();
+      syncVoiceKeybindLabels();
+    };
+    order.forEach((id, idx) => {
+      const m = LO.Settings.SLOT_META[id];
+      if (!m) return;
+      const row = document.createElement('div');
+      row.className = 'slot-order-row' + (unlocked ? '' : ' locked');
+      const info = document.createElement('div');
+      info.className = 'slot-order-info';
+      const pos = document.createElement('span');
+      pos.className = 'slot-order-pos';
+      pos.textContent = `${idx + 1}.`;
+      const name = document.createElement('span');
+      name.className = 'slot-order-name';
+      name.textContent = m.label;
+      const key = document.createElement('span');
+      key.className = 'slot-order-key';
+      key.textContent = fmt(LO.Settings.getKeybind(m.keyAction));
+      info.append(pos, name, key);
+      const btns = document.createElement('div');
+      btns.className = 'slot-order-btns';
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'slot-order-move-btn';
+      upBtn.textContent = '▲';
+      upBtn.title = `Move ${m.label} earlier`;
+      upBtn.disabled = !unlocked || idx === 0;
+      upBtn.onclick = ev => { ev.stopPropagation(); moveSlot(idx, -1); };
+      const dnBtn = document.createElement('button');
+      dnBtn.type = 'button';
+      dnBtn.className = 'slot-order-move-btn';
+      dnBtn.textContent = '▼';
+      dnBtn.title = `Move ${m.label} later`;
+      dnBtn.disabled = !unlocked || idx === order.length - 1;
+      dnBtn.onclick = ev => { ev.stopPropagation(); moveSlot(idx, 1); };
+      btns.append(upBtn, dnBtn);
+      row.append(info, btns);
+      wrap.appendChild(row);
+    });
+  }
 
   function formatRunTime(sec) {
     const s = Math.max(0, Math.round(Number(sec) || 0));
@@ -4761,12 +5021,35 @@
     renderOptions('audio-list', audioOnly);
     renderOptions('controls-list', ctrlOnly);
     renderOptions('accessibility-list', LO.Settings.ACCESSIBILITY_OPTIONS || []);
+    renderSlotOrderList();
+    const rstSlotBtn = $('reset-slot-order-btn');
+    if (rstSlotBtn) {
+      rstSlotBtn.onclick = () => {
+        if (!LO.Settings.hasBeatenNormal || !LO.Settings.hasBeatenNormal()) return;
+        A.click && A.click(true);
+        LO.Settings.resetSlotOrder();
+        if (LO.Settings.SLOT_META && LO.Settings.DEFAULT_KEYBINDS && LO.Settings.setKeybind) {
+          Object.keys(LO.Settings.SLOT_META).forEach(id => {
+            const act = LO.Settings.SLOT_META[id].keyAction;
+            if (act && LO.Settings.DEFAULT_KEYBINDS[act]) {
+              LO.Settings.setKeybind(act, LO.Settings.DEFAULT_KEYBINDS[act]);
+            }
+          });
+        }
+        _lastSlotOrderSig = '';
+        applyItemSlotOrder();
+        renderSlotOrderList();
+        renderKeybindRemapList();
+        syncVoiceKeybindLabels();
+      };
+    }
     renderKeybindRemapList();
     const rstBtn = $('reset-keybinds-btn');
     if (rstBtn) {
       rstBtn.onclick = () => {
         A.click && A.click(true);
         LO.Settings.resetKeybinds();
+        renderSlotOrderList();
         renderKeybindRemapList();
         syncVoiceKeybindLabels();
       };
@@ -4778,6 +5061,11 @@
 
   const REBUILD_KEYS = ['textures', 'lighting', 'quality', 'viewDistance'];
   function changeSetting(key, value) {
+    if (key === 'renderScale' || key === 'quality' || key === 'dynamicRes') {
+      _dynScaleMult = 1.0;
+      _dynHighSec = 0;
+      _dynCooldown = 1.5;
+    }
     const beforeUltra = useTitleUltra();
     const before = { antialias: S.antialias, textures: S.textures, lighting: S.lighting, quality: S.quality, viewDistance: S.viewDistance };
     LO.Settings.set(key, value);
@@ -6362,6 +6650,7 @@
     const skipBar = $('skip-bar');
     if (skipHint) skipHint.style.display = '';
     if (skipBar) skipBar.style.display = '';
+    updateCutSkipUI();
     cutCtx = makeCutCtx(() => {
       endCutscene();
       if (Net && Net.isHost && Net.isHost()) {
@@ -6519,6 +6808,7 @@
     pendingEvSeed = null;
     if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
     if (cutscene) endCutscene();
+    resetCutSkipVotes();
     const myToken = ++_loadToken;
     _endingPrepToken++;
     _pendingBeginPlay = false;
@@ -6644,11 +6934,128 @@
       applyShake(v) { if (shakeAmt > 0) { v.x += (Math.random() - 0.5) * shakeAmt; v.y += (Math.random() - 0.5) * shakeAmt; } },
     };
   }
+  function getCutSkipEligibleIds() {
+    if (!Net || !Net.isCoop || !Net.isCoop() || !Array.isArray(Net.players)) return [];
+    const ids = [];
+    for (let i = 0; i < Net.players.length; i++) {
+      const p = Net.players[i];
+      if (!p || p.left || p.hiddenAdmin || !p.id) continue;
+      if (!ids.includes(p.id)) ids.push(p.id);
+    }
+    return ids;
+  }
+  function isCoopCutSkipVoteNeeded() {
+    return getCutSkipEligibleIds().length > 1;
+  }
+  function resetCutSkipVotes() {
+    _cutSkipVotes.clear();
+    _cutSkipLocalVoted = false;
+    _cutSkipVoteCount = 0;
+    _cutSkipVoteTotal = 0;
+    _lastCutSkipText = '';
+    const skipHint = document.querySelector('.skip-hint');
+    const skipBar = $('skip-bar');
+    if (skipHint) {
+      skipHint.classList.remove('vote-active', 'vote-ready');
+      skipHint.textContent = 'Hold SPACE (or touch the screen) to skip';
+    }
+    if (skipBar) {
+      skipBar.classList.remove('vote-ready');
+    }
+  }
+  function updateCutSkipUI() {
+    const skipHint = document.querySelector('.skip-hint');
+    const skipBar = $('skip-bar');
+    const skipFill = skipBar && (skipBar.firstElementChild || skipBar.firstChild);
+    const total = _cutSkipVoteTotal || getCutSkipEligibleIds().length;
+    const count = _cutSkipVoteCount || 0;
+    const coopMulti = total > 1;
+    let txt = 'Hold SPACE (or touch the screen) to skip';
+    let clsActive = false;
+    let clsReady = false;
+    if (coopMulti) {
+      if (_cutSkipLocalVoted) {
+        txt = `Waiting for all players to skip (${count}/${total})`;
+        clsReady = true;
+      } else if (count > 0) {
+        txt = `Skip requested (${count}/${total}) — Hold SPACE or touch to agree`;
+        clsActive = true;
+      } else {
+        txt = `Hold SPACE (or touch) to vote skip (0/${total})`;
+      }
+    }
+    if (skipHint && txt !== _lastCutSkipText) {
+      _lastCutSkipText = txt;
+      skipHint.textContent = txt;
+    }
+    if (skipHint) {
+      skipHint.classList.toggle('vote-active', clsActive);
+      skipHint.classList.toggle('vote-ready', clsReady);
+    }
+    if (skipBar) {
+      skipBar.classList.toggle('vote-ready', clsReady);
+      if (clsReady && skipFill && skipFill.style) skipFill.style.width = '100%';
+    }
+  }
+  function hostFinishCutSkip() {
+    _cutSkipVotes.clear();
+    _cutSkipLocalVoted = false;
+    _cutSkipVoteCount = 0;
+    _cutSkipVoteTotal = 0;
+    _coopLoadBarrierActive = false;
+    _waitingCoopLaunch = false;
+    if (Net && Net.setLoadBarrierActive) Net.setLoadBarrierActive(false);
+    if (typeof endCutscene === 'function') endCutscene();
+    if (Net && Net.broadcast) Net.broadcast({ type: 'begin_play' });
+    if (typeof beginPlay === 'function') beginPlay();
+  }
+  function hostSyncCutSkipVotes(skipIfUnanimous) {
+    if (!Net || !Net.isHost || !Net.isHost()) return false;
+    const eligible = getCutSkipEligibleIds();
+    const eligibleSet = new Set(eligible);
+    _cutSkipVotes.forEach(id => {
+      if (!eligibleSet.has(id)) _cutSkipVotes.delete(id);
+    });
+    const total = eligible.length;
+    const count = _cutSkipVotes.size;
+    _cutSkipVoteCount = count;
+    _cutSkipVoteTotal = total;
+    const myId = (Net && Net.localId) || 'host';
+    _cutSkipLocalVoted = _cutSkipVotes.has(myId);
+    if (skipIfUnanimous && total > 0 && count >= total && (state === 'opening' || state === 'loading' || !!cutscene)) {
+      hostFinishCutSkip();
+      return true;
+    }
+    if (Net && Net.broadcast) {
+      Net.broadcast({
+        type: 'cut_skip_state',
+        count,
+        total,
+        votedIds: Array.from(_cutSkipVotes),
+      });
+    }
+    updateCutSkipUI();
+    return false;
+  }
+  function hostRegisterCutSkipVote(voterId) {
+    if (!Net || !Net.isHost || !Net.isHost()) return;
+    if (!(state === 'opening' || state === 'loading' || !!cutscene)) return;
+    const eligible = getCutSkipEligibleIds();
+    if (eligible.length <= 1) {
+      hostFinishCutSkip();
+      return;
+    }
+    if (voterId && eligible.includes(voterId)) {
+      _cutSkipVotes.add(voterId);
+    }
+    hostSyncCutSkipVotes(true);
+  }
   function endCutscene() {
     if (_startGameTimer) { clearTimeout(_startGameTimer); _startGameTimer = null; }
     if (cutCtx) cutCtx.cleanup.forEach(f => { try { f(); } catch (e) { console.warn(e); } });
     cutscene = null; cutCtx = null;
     skipHeld = 0;
+    resetCutSkipVotes();
     const sb = $('skip-bar');
     const bar = sb && (sb.firstElementChild || sb.firstChild);
     if (bar && bar.style) bar.style.width = '0';
@@ -8565,7 +8972,7 @@
     });
   }
   function clearItemSlotAnims() {
-    ['slot-bat', 'slot-bnd', 'slot-flr', 'slot-nvg', 'slot-trk', 'slot-adr'].forEach(id => {
+    ['slot-bat', 'slot-bnd', 'slot-flr', 'slot-nvg', 'slot-trk', 'slot-adr', 'slot-rck'].forEach(id => {
       const el = $(id);
       if (!el) return;
       if (el._animTimer) { clearTimeout(el._animTimer); el._animTimer = null; }
@@ -8734,6 +9141,8 @@
     _hc.downClock = _hc.downW = _hc.revW = '';
     _hc.fallDisp = 'none';
     clearItemSlotAnims();
+    _lastSlotOrderSig = '';
+    applyItemSlotOrder();
     restoreNvgLighting();
     const nvgOv = $('nvg-overlay'); if (nvgOv) nvgOv.classList.remove('active', 'flash-pulse');
     document.body.classList.remove('nvg-on');
@@ -8925,23 +9334,45 @@
       hideEl.classList.toggle('type-locker', hideType === 'locker');
       hideEl.classList.toggle('type-dumpster', hideType === 'dumpster');
     }
-    // the Tenant grows restless the longer you hide
+    // the Tenant grows restless the longer you hide + Siren Head proximity spikes tension
     const tf = Math.min(1, player.hideTime / LO.TENANT_LIMIT);
     let tenantEye = 0;
     if (player.hidden) {
-      // a red eye opens in the dark and keeps coming closer until it reaches you
-      tenantEye = Math.max(0, (tf - 0.25) / 0.75);
+      // Measure real Siren Head distance so hiding feels tense when it stalks right past
+      let hideProx = 0;
+      if (siren && siren.pos && player.pos) {
+        const sd = siren.pos.distanceTo(player.pos);
+        hideProx = Math.max(0, Math.min(1, 1 - (sd - 5) / 28));
+      }
+      const nearThreat = hideProx > 0.25 && !S.reducedFlashShake;
       const ex = hudEl('tenantEye', () => $('tenant-eye'));
+      tenantEye = Math.max(0, (tf - 0.25) / 0.75);
       const tOp = tenantEye > 0 ? Math.min(1, 0.35 + tenantEye).toFixed(3) : '0';
       const tTf = `translate(-50%, -50%) scale(${(0.18 + Math.pow(tenantEye, 1.6) * 3.6).toFixed(3)})`;
       const tRed = (Math.pow(tenantEye, 1.3) * 0.95).toFixed(3);
-      const hTxt = tenantEye > 0 ? 'Get out of there' : 'HIDING — press E to leave';
+      const leaveVerb = LO.isTouch ? 'tap USE' : 'press E';
+      const hTxt = tenantEye > 0
+        ? 'GET OUT OF THERE'
+        : hideProx > 0.72
+          ? 'HOLD YOUR BREATH'
+          : hideProx > 0.35
+            ? 'SOMETHING IS CLOSE'
+            : `HIDING — ${leaveVerb} to leave`;
       const hRest = tenantEye > 0.6;
+      const hDanger = hideProx > 0.25 && tenantEye <= 0.6;
       if (tOp !== _hc.tenantOp) { _hc.tenantOp = tOp; ex.style.opacity = tOp; }
       if (tTf !== _hc.tenantTf) { _hc.tenantTf = tTf; ex.style.transform = tTf; }
       if (tRed !== _hc.tenantRed) { _hc.tenantRed = tRed; hudEl('tenantRed', () => $('tenant-red')).style.opacity = tRed; }
       if (hTxt !== _hc.hideText) { _hc.hideText = hTxt; hudEl('hideText', () => $('hide-text')).textContent = hTxt; }
       if (hRest !== _hc.hideRestless) { _hc.hideRestless = hRest; hideEl.classList.toggle('restless', hRest); }
+      if (hDanger !== _hc.hideDanger) { _hc.hideDanger = hDanger; hideEl.classList.toggle('danger-near', hDanger); }
+      if (hDanger) {
+        hideEl.style.setProperty('--hide-prox', hideProx.toFixed(2));
+        hideEl.style.setProperty('--hide-pulse', (Math.max(0.45, 1.25 - hideProx * 0.75)).toFixed(2) + 's');
+      }
+      if (nearThreat && hideProx > 0.55 && player.shake !== undefined) {
+        player.shake = Math.max(player.shake, (hideProx - 0.5) * 0.045);
+      }
       A.setTenant(Math.max(0, (tf - 0.3) / 0.7));
       if (tenantEye > 0 && !A.still) {
         _tenantStepCd -= dt;
@@ -8953,6 +9384,7 @@
         _tenantStepCd = 0.35;
       }
     } else {
+      if (_hc.hideDanger) { _hc.hideDanger = false; hideEl.classList.remove('danger-near'); }
       A.setTenant(0);
       _tenantStepCd = 0.35;
     }
@@ -9212,9 +9644,10 @@
       const dl = hudEl('delBat', () => $('item-delta-bat'));
       if (ct) ct.textContent = `${batN}/${caps.batteries}`;
       if (sl) {
+        sl.hidden = batN <= 0;
         sl.classList.toggle('empty', batN <= 0);
         sl.classList.toggle('urgent', batUrg);
-        if (prevBat >= 0 && batN !== prevBat) {
+        if (prevBat >= 0 && batN !== prevBat && !sl.hidden) {
           triggerItemSlotAnim(sl, dl, batN > prevBat ? 'pickup' : 'consume', batN > prevBat ? `+${batN - prevBat}` : '+45%');
         }
       }
@@ -9226,14 +9659,14 @@
       const sl = hudEl('slotBnd', () => $('slot-bnd'));
       const ct = hudEl('cntBnd', () => $('item-count-bnd'));
       const dl = hudEl('delBnd', () => $('item-delta-bnd'));
-      if (ct) ct.textContent = bndDisabled ? 'OFF' : `${bndN}/${caps.bandages}`;
+      const showBnd = !bndDisabled && bndN > 0;
+      if (ct) ct.textContent = `${bndN}/${caps.bandages}`;
       if (sl) {
-        sl.classList.toggle('slot-disabled', bndDisabled);
-        sl.classList.toggle('empty', bndDisabled || bndN <= 0);
-        sl.classList.toggle('urgent', !bndDisabled && bndUrg);
-        if (bndDisabled) sl.title = 'Bandages disabled on this difficulty';
-        else sl.title = 'Equip / Apply Field Bandage [2]';
-        if (!bndDisabled && prevBnd >= 0 && bndN !== prevBnd) {
+        sl.hidden = !showBnd;
+        sl.classList.remove('slot-disabled');
+        sl.classList.toggle('empty', !showBnd);
+        sl.classList.toggle('urgent', showBnd && bndUrg);
+        if (showBnd && prevBnd >= 0 && bndN !== prevBnd) {
           triggerItemSlotAnim(sl, dl, bndN > prevBnd ? 'pickup' : 'consume', bndN > prevBnd ? `+${bndN - prevBnd}` : '+40 HP');
         }
       }
@@ -9246,8 +9679,9 @@
       const dl = hudEl('delFlr', () => $('item-delta-flr'));
       if (ct) ct.textContent = `${flrN}/${caps.flares}`;
       if (sl) {
+        sl.hidden = flrN <= 0;
         sl.classList.toggle('empty', flrN <= 0);
-        if (prevFlr >= 0 && flrN !== prevFlr) {
+        if (prevFlr >= 0 && flrN !== prevFlr && !sl.hidden) {
           triggerItemSlotAnim(sl, dl, flrN > prevFlr ? 'pickup' : 'consume', flrN > prevFlr ? `+${flrN - prevFlr}` : '-1');
         }
       }
@@ -9257,12 +9691,15 @@
       const sl = hudEl('slotRck', () => $('slot-rck'));
       const ct = hudEl('cntRck', () => $('item-count-rck'));
       if (ct) ct.textContent = `${rckN}/${caps.rocks}`;
-      if (sl) sl.classList.toggle('empty', rckN <= 0);
+      if (sl) {
+        sl.hidden = rckN <= 0;
+        sl.classList.toggle('empty', rckN <= 0);
+      }
     }
 
-    // Night Vision Goggles slot & green-tint tactical overlay
-    const nvgShowSlot = !!(verNow.v292 && (_nvgUnlockedCache || player.hasNvg));
+    // Night Vision Goggles slot & green-tint tactical overlay (hidden until found)
     const nvgHas = !!player.hasNvg;
+    const nvgShowSlot = !!(verNow.v292 && nvgHas);
     const nvgOn = !!(player.nvgOn && nvgHas && !player.hidden && !player.downed && !player.mapOpen && !player.cameraUp);
     const nvgCd = Math.max(0, player.nvgFlashCd || 0);
     const nvgSlotState = `${nvgShowSlot ? 1 : 0}:${nvgHas ? 1 : 0}:${nvgOn ? 1 : 0}:${Math.ceil(nvgCd)}`;
@@ -9277,7 +9714,7 @@
         slN.classList.toggle('nvg-active', nvgOn);
       }
       if (ctN) {
-        ctN.textContent = !nvgHas ? 'CRATE' : nvgOn ? (nvgCd > 0 ? `${Math.ceil(nvgCd)}s` : 'ON') : 'OFF';
+        ctN.textContent = nvgOn ? (nvgCd > 0 ? `${Math.ceil(nvgCd)}s` : 'ON') : 'OFF';
       }
     }
     if (nvgOn !== _hc.nvgOn) {
@@ -9331,13 +9768,14 @@
     }
     const adrOnGear = !!player._gearAdrenaline;
     const adrN = player.adrenalineShots || 0;
-    const adrState = `${adrOnGear ? 1 : 0}:${adrN}`;
+    const adrShow = !!(adrOnGear && adrN > 0);
+    const adrState = `${adrShow ? 1 : 0}:${adrN}`;
     if (adrState !== _hc.adrState) {
       _hc.adrState = adrState;
       const slA = hudEl('slotAdr', () => $('slot-adr'));
       const ctA = hudEl('cntAdr', () => $('item-count-adr'));
       if (slA) {
-        slA.hidden = !adrOnGear;
+        slA.hidden = !adrShow;
         slA.classList.toggle('empty', adrN <= 0);
       }
       if (ctA) ctA.textContent = `${adrN}/3`;
@@ -9451,11 +9889,12 @@
     if (eh) {
       if (eqHintShow !== _hc.equipHintVis) { _hc.equipHintVis = eqHintShow; eh.hidden = !eqHintShow; }
       if (eqHintShow) {
+        const kf = (act, fb) => (LO.Settings && LO.Settings.getKeybind && LO.Settings.formatKeyCode) ? LO.Settings.formatKeyCode(LO.Settings.getKeybind(act)) : fb;
         const hintStr = eqNow === 'battery'
-          ? (LO.isTouch ? 'TAP BATTERY TO LOAD (+45%)' : '[CLICK / 1] LOAD BATTERY  ·  SCROLL HOLSTER')
+          ? (LO.isTouch ? 'TAP BATTERY TO LOAD (+45%)' : `[CLICK / ${kf('slotBattery', '1')}] LOAD BATTERY  ·  SCROLL HOLSTER`)
           : eqNow === 'bandage'
-            ? (LO.isTouch ? 'TAP BANDAGE TO HEAL (+40 HP)' : '[CLICK / 2] APPLY BANDAGE  ·  SCROLL HOLSTER')
-            : (LO.isTouch ? 'TAP FLARE TO THROW DECOY' : '[CLICK / 3] THROW FLARE  ·  SCROLL HOLSTER');
+            ? (LO.isTouch ? 'TAP BANDAGE TO HEAL (+40 HP)' : `[CLICK / ${kf('slotBandage', '2')}] APPLY BANDAGE  ·  SCROLL HOLSTER`)
+            : (LO.isTouch ? 'TAP FLARE TO THROW DECOY' : `[CLICK / ${kf('slotFlare', '3')}] THROW FLARE  ·  SCROLL HOLSTER`);
         if (hintStr !== _hc.equipHintTxt) { _hc.equipHintTxt = hintStr; eh.textContent = hintStr; }
       }
     }
@@ -9579,7 +10018,7 @@
       }
     }
     const now = Date.now();
-    const shouldSendPos = hasLocalTransformDelta(lp) || (now - _lastSentPosAt) >= 500;
+    const shouldSendPos = hasLocalTransformDelta(lp) || (now - _lastSentPosAt) >= 250;
     if (shouldSendPos && Net.sendTransformPacket) {
       Net.sendTransformPacket(lp, isHost ? 0 : Net.localSlot);
       markLocalTransformSent(lp);
@@ -9929,21 +10368,40 @@
       A.setReverbZone && A.setReverbZone(false, false);
       const sb = $('skip-bar');
       const skipFill = sb && (sb.firstElementChild || sb.firstChild);
-      // hold space to skip
-      if (player && (player.keys.Space || LO.touchHold) && state === 'opening') {
-        skipHeld += dt;
-        if (skipFill && skipFill.style) skipFill.style.width = Math.min(100, skipHeld / 1.2 * 100) + '%';
-        if (skipHeld > 1.2) {
-          A.stopVoices();
-          if (Net && Net.isClient && Net.isClient() && Net.sendToHost) {
-            Net.sendToHost({ type: 'cut_skip' });
+      // hold space (or touch) to skip — in co-op intro, all players must agree
+      if (state === 'opening') {
+        const coopVote = isCoopCutSkipVoteNeeded();
+        if (_cutSkipLocalVoted && coopVote) {
+          if (skipFill && skipFill.style) skipFill.style.width = '100%';
+          updateCutSkipUI();
+        } else if (player && (player.keys.Space || LO.touchHold)) {
+          skipHeld += dt;
+          if (skipFill && skipFill.style) skipFill.style.width = Math.min(100, skipHeld / 1.2 * 100) + '%';
+          if (skipHeld > 1.2) {
+            if (coopVote) {
+              skipHeld = 0;
+              _cutSkipLocalVoted = true;
+              if (Net && Net.isHost && Net.isHost()) {
+                hostRegisterCutSkipVote((Net && Net.localId) || 'host');
+              } else if (Net && Net.isClient && Net.isClient() && Net.sendToHost) {
+                if (_cutSkipVoteTotal < 2) _cutSkipVoteTotal = getCutSkipEligibleIds().length;
+                if (_cutSkipVoteCount < 1) _cutSkipVoteCount = 1;
+                Net.sendToHost({ type: 'cut_skip' });
+                updateCutSkipUI();
+              }
+            } else {
+              A.stopVoices();
+              if (Net && Net.isClient && Net.isClient() && Net.sendToHost) {
+                Net.sendToHost({ type: 'cut_skip' });
+              }
+              if (cutscene && cutscene.finish) cutscene.finish();
+              return;
+            }
           }
-          if (cutscene && cutscene.finish) cutscene.finish();
-          return;
+        } else if (skipHeld) {
+          skipHeld = 0;
+          if (skipFill && skipFill.style) skipFill.style.width = '0';
         }
-      } else if (skipHeld) {
-        skipHeld = 0;
-        if (skipFill && skipFill.style) skipFill.style.width = '0';
       }
       if (cutscene) cutscene.update(dt);
       if (!cutscene || (state !== 'opening' && state !== 'ending')) return;
@@ -10189,9 +10647,49 @@
     }
     updateMicCalibratorUI(dt);
     LO.TVFX.update(dt);
+    if (S.dynamicRes !== false && state === 'play' && !_isSoftwareGl && renderer) {
+      updateDynamicRes(dt);
+    }
     if (S.showFps) {
       fpsAcc += dt; fpsFrames++;
       if (fpsAcc > 0.5) { $('fps').textContent = Math.round(fpsFrames / fpsAcc) + ' FPS'; fpsAcc = 0; fpsFrames = 0; }
+    }
+  }
+
+  let _dynScaleMult = 1.0, _dynAcc = 0, _dynFrames = 0, _dynHighSec = 0, _dynCooldown = 2.0;
+  function updateDynamicRes(dt) {
+    if (!dt || dt <= 0 || dt > 0.25) return;
+    if (_dynCooldown > 0) { _dynCooldown -= dt; return; }
+    _dynAcc += dt;
+    _dynFrames++;
+    if (_dynAcc < 1.0) return;
+    const avgFps = _dynFrames / _dynAcc;
+    _dynAcc = 0;
+    _dynFrames = 0;
+    const lowThresh = (S.quality === 'high' || S.quality === 'ultra') ? 34 : 42;
+    let next = _dynScaleMult;
+    if (avgFps < lowThresh && _dynScaleMult > 0.55) {
+      _dynHighSec = 0;
+      next = Math.max(0.55, +(Math.round((_dynScaleMult - 0.08) * 100) / 100));
+    } else if (avgFps >= 56 && _dynScaleMult < 1.0) {
+      _dynHighSec += 1.0;
+      if (_dynHighSec >= 3.0) {
+        _dynHighSec = 0;
+        next = Math.min(1.0, +(Math.round((_dynScaleMult + 0.05) * 100) / 100));
+      }
+    } else {
+      _dynHighSec = 0;
+    }
+    if (next !== _dynScaleMult) {
+      _dynScaleMult = next;
+      _dynCooldown = 1.8;
+      const rawDpr = window.devicePixelRatio || 1;
+      const maxDpr = LO.isTouch ? 1.0 : (S.quality === 'ultra' ? 1.25 : 1.0);
+      const capPr = (S.quality === 'potato' || S.quality === 'low') ? Math.min(rawDpr, 1.0) : Math.min(rawDpr, maxDpr);
+      const scaleVal = Number(S.renderScale) || 1;
+      const pr = Math.max(0.35, Math.min(maxDpr, capPr * scaleVal * _dynScaleMult));
+      renderer.setPixelRatio(pr);
+      renderer.setSize(Math.max(1, window.innerWidth || 1280), Math.max(1, window.innerHeight || 720), false);
     }
   }
 
@@ -10298,6 +10796,12 @@
           closeRunSummary();
           break;
         case 'settings': settingsTab = 'all'; openPanel('settings', inPause ? 'pause' : 'title'); break;
+        case 'touch-layout':
+          if (LO.touchEditor && LO.touchEditor.open) {
+            if (b.closest('#settings')) closePanel();
+            LO.touchEditor.open();
+          }
+          break;
         case 'graphics': openPanel('graphics', inPause ? 'pause' : 'title'); break;
         case 'audio': openPanel('audio', inPause ? 'pause' : 'title'); break;
         case 'updates': openPanel('updates', 'title'); break;
@@ -10313,7 +10817,10 @@
           }
           break;
         case 'back': closePanel(); break;
-        case 'resume': resume(); break;
+        case 'resume':
+          if (LO.touchEditor && LO.touchEditor.isOpen && LO.touchEditor.isOpen()) LO.touchEditor.close();
+          resume();
+          break;
         case 'retry':
           closeRunSummary();
           if (LO.activeRunMods && LO.activeRunMods.hardcore) break;
@@ -10585,13 +11092,15 @@
       });
     }
     window.addEventListener('resize', applyDisplay);
-    LO.events.addEventListener('settings', () => applyDisplay());
+    LO.events.addEventListener('settings', () => { applyDisplay(); _lastSlotOrderSig = ''; applyItemSlotOrder(); });
     LO.events.addEventListener('gear-updated', () => {
       if (LO.refreshItemCaps) LO.refreshItemCaps();
       if (player && player.refreshGearCache) player.refreshGearCache();
     });
     LO.events.addEventListener('progression-updated', () => {
       _nvgUnlockedCache = !!(LO.Settings && LO.Settings.isNvgUnlocked && LO.Settings.isNvgUnlocked());
+      _lastSlotOrderSig = '';
+      applyItemSlotOrder();
     });
     if (window.LO && LO.Net) {
       const codeDisplay = document.getElementById('coop-room-code');
@@ -11503,13 +12012,8 @@
           }
         } else if (cmd === 'skip_cutscene') {
           if (state === 'loading' || state === 'opening' || cutscene) {
-            _coopLoadBarrierActive = false;
-            _waitingCoopLaunch = false;
-            if (Net.setLoadBarrierActive) Net.setLoadBarrierActive(false);
-            if (typeof endCutscene === 'function') endCutscene();
-            Net.broadcast({ type: 'begin_play' });
-            if (typeof beginPlay === 'function') beginPlay();
-            recordAudit('WORLD', 'SKIP CUTSCENE', 'Skipped opening cutscene for squad', 'Room');
+            hostFinishCutSkip();
+            recordAudit('WORLD', 'SKIP CUTSCENE', 'Force-skipped opening cutscene for squad', 'Room');
           }
         } else if (cmd === 'force_ending') {
           if (Net.inGame) {
@@ -12492,12 +12996,17 @@
           }
         } else if (msg.type === 'cut_skip') {
           if (Net.isHost() && (state === 'loading' || state === 'opening' || cutscene)) {
-            _coopLoadBarrierActive = false;
-            _waitingCoopLaunch = false;
-            if (Net.setLoadBarrierActive) Net.setLoadBarrierActive(false);
-            if (typeof endCutscene === 'function') endCutscene();
-            Net.broadcast({ type: 'begin_play' });
-            if (typeof beginPlay === 'function') beginPlay();
+            hostRegisterCutSkipVote(senderId);
+          }
+        } else if (msg.type === 'cut_skip_state') {
+          if (Net.isClient && Net.isClient()) {
+            const voted = Array.isArray(msg.votedIds) ? msg.votedIds : [];
+            _cutSkipVotes.clear();
+            voted.forEach(id => { if (id) _cutSkipVotes.add(id); });
+            _cutSkipVoteCount = typeof msg.count === 'number' ? msg.count : _cutSkipVotes.size;
+            _cutSkipVoteTotal = typeof msg.total === 'number' ? msg.total : getCutSkipEligibleIds().length;
+            _cutSkipLocalVoted = !!(Net.localId && _cutSkipVotes.has(Net.localId));
+            if (state === 'opening') updateCutSkipUI();
           }
         } else if (msg.type === 'begin_play') {
           _coopLoadBarrierActive = false;
@@ -12693,9 +13202,13 @@
             if (e.lineKind === 'static') A.staticBurst && A.staticBurst(siren.voice, 1.2, 0.6);
             else if (e.lineKind === 'radio') A.radioGarble && A.radioGarble(siren.voice, 2.2, 0.7);
             else if (e.line) A.say('siren', e.line, { panner: siren.voice && siren.voice.panner, pos: siren.pos, urgent: e.lineKind === 'hunt' });
+          } else if (e.kind === 'decoy' && !A.still && siren.playDecoy) {
+            siren.playDecoy({ x: e.x || 0, z: e.z || 0 }, e.lineKind, e.line, true);
           }
         } else if (msg.type === 'world_evt') {
-          if (msg.kind === 'smash_building' && world && world.buildings && world.smashBuilding) {
+          if (msg.kind === 'power_flicker') {
+            triggerGridFlicker(msg.dur || 2.2, true);
+          } else if (msg.kind === 'smash_building' && world && world.buildings && world.smashBuilding) {
             const b = world.buildings.find(x => x.id === msg.bId);
             if (b) {
               world.smashBuilding(b, { x: msg.x || 0, z: msg.z || 0 }, { x: msg.dx || 0, z: msg.dz || 1 }, { forceAll: !!msg.forceAll });
@@ -12842,6 +13355,12 @@
           if (Net.isHost()) {
             _coopLoadedPeers.delete(leftId);
             if (_coopLoadBarrierActive) checkCoopAllLoaded();
+            if (_cutSkipVotes.has(leftId) || state === 'opening') {
+              _cutSkipVotes.delete(leftId);
+              if (state === 'opening' || state === 'loading' || cutscene) {
+                hostSyncCutSkipVotes(true);
+              }
+            }
             Net.broadcast({ type: 'player_left', id: leftId });
             checkMatchOver();
           }
@@ -13815,8 +14334,11 @@ function boot() {
       },
       look(dx, dy, widthScale) {
         if (!player || !player.enabled || state !== 'play') return false;
+        const touchSens = (LO.settings && typeof LO.settings.touchSensitivity === 'number' && isFinite(LO.settings.touchSensitivity))
+          ? LO.settings.touchSensitivity
+          : 1.0;
         const s = 0.0052 * (Number.isFinite(widthScale) ? widthScale : 1) *
-          (LO.settings.sensitivity || 1) * (player.cameraUp ? 0.58 : 1);
+          touchSens * (player.cameraUp ? 0.58 : 1);
         player.yaw -= dx * s;
         player.pitch -= dy * s * (LO.settings.invertY ? -1 : 1);
         player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));

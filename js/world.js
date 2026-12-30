@@ -963,6 +963,52 @@
       });
     }
 
+    // Dynamic shadow casting on the closest active lantern/corridor lamp (and closest streetlamp on high)
+    W.setShadowMode = function (sh) {
+      const mode = sh || (LO.settings && LO.settings.shadows) || 'off';
+      const intSlot = W.interiorPool && W.interiorPool[0] && W.interiorPool[0].light;
+      if (intSlot) {
+        const wantIntSh = mode !== 'off';
+        const wantIntSz = mode === 'high' ? 512 : 256;
+        intSlot.castShadow = wantIntSh;
+        if (wantIntSh && intSlot.shadow) {
+          intSlot.shadow.bias = -0.0012;
+          intSlot.shadow.normalBias = 0.03;
+          if (intSlot.shadow.camera) {
+            intSlot.shadow.camera.near = 0.25;
+            intSlot.shadow.camera.far = 14;
+            intSlot.shadow.camera.updateProjectionMatrix();
+          }
+          if (intSlot.shadow.mapSize.width !== wantIntSz || intSlot.shadow.mapSize.height !== wantIntSz) {
+            intSlot.shadow.mapSize.set(wantIntSz, wantIntSz);
+            if (intSlot.shadow.map) { intSlot.shadow.map.dispose(); intSlot.shadow.map = null; }
+          }
+        }
+      }
+      const st0 = W.streetLampPool && W.streetLampPool[0];
+      if (st0) {
+        const wantStSh = mode === 'high';
+        st0.castShadow = wantStSh;
+        if (wantStSh && st0.shadow) {
+          st0.shadow.bias = -0.0015;
+          st0.shadow.normalBias = 0.04;
+          if (st0.shadow.camera) {
+            st0.shadow.camera.near = 0.4;
+            st0.shadow.camera.far = 26;
+            st0.shadow.camera.updateProjectionMatrix();
+          }
+          if (st0.shadow.mapSize.width !== 512 || st0.shadow.mapSize.height !== 512) {
+            st0.shadow.mapSize.set(512, 512);
+            if (st0.shadow.map) { st0.shadow.map.dispose(); st0.shadow.map = null; }
+          }
+        }
+      }
+      if (W.remoteFlashLight) {
+        W.remoteFlashLight.castShadow = false;
+      }
+    };
+    W.setShadowMode(S.shadows);
+
     function addInteriorLamp(x, ceilY, z, styleOverride) {
       const style = styleOverride || 'tungsten';
       decoCyl(M.pole, 0.018, 0.018, 0.44, x, ceilY - 0.22, z, 6);
@@ -7474,6 +7520,7 @@
       if (!mode || mode === 'normal') {
         W.powerBlackout = false;
         W.blackoutT = 0;
+        W.interiorFlickerMult = 1.0;
         W._lampsDeadSynced = false;
         for (let i = 0; i < W.flickers.length; i++) {
           const f = W.flickers[i];
@@ -7487,11 +7534,25 @@
           f._lastMatOn = f.on;
           f._lastGlowVis = f.on;
         }
+      } else if (mode === 'flicker') {
+        if (W.powerBlackout === 'berserk' || W.powerBlackout === 'dead') return;
+        W.powerBlackout = 'flicker';
+        W.blackoutT = 0;
+        W.blackoutEnd = 2.4;
+        W.blackoutSparkCd = 0;
+        W.interiorFlickerMult = 1.0;
+        W._lampsDeadSynced = false;
+        for (let i = 0; i < W.flickers.length; i++) {
+          W.flickers[i].t = 0.02 + rand() * 0.1;
+          W.flickers[i]._lastMatOn = undefined;
+          W.flickers[i]._lastGlowVis = undefined;
+        }
       } else if (mode === 'berserk') {
         W.powerBlackout = 'berserk';
         W.blackoutT = 0;
         W.blackoutEnd = 3.0;
         W.blackoutSparkCd = 0;
+        W.interiorFlickerMult = 1.0;
         W._lampsDeadSynced = false;
         for (let i = 0; i < W.flickers.length; i++) {
           W.flickers[i].t = 0.02 + rand() * 0.08;
@@ -7518,6 +7579,12 @@
           W.streetLampPool[pi]._lamp = null;
         }
       }
+    };
+    W.triggerPowerFlicker = function (dur) {
+      if (W.powerBlackout === 'berserk' || W.powerBlackout === 'dead') return false;
+      W.setStreetlightBlackout('flicker');
+      W.blackoutEnd = Math.max(0.8, Math.min(5.0, Number(dur) || 2.2));
+      return true;
     };
 
     function spawnTowerEmWave(em, time, maxR, dur, peakOp, tilt) {
@@ -7570,7 +7637,39 @@
         }
       }
 
-      if (W.powerBlackout === 'berserk') {
+      if (W.powerBlackout === 'flicker') {
+        W.blackoutT += dt;
+        if (W.blackoutSparkCd > 0) W.blackoutSparkCd -= dt;
+        const frac = W.blackoutT / Math.max(0.4, W.blackoutEnd);
+        if (frac >= 1) {
+          W.setStreetlightBlackout('normal');
+        } else {
+          const dip = Math.sin(W.blackoutT * 27.5) * Math.sin(W.blackoutT * 11.3);
+          W.interiorFlickerMult = dip < -0.2 ? 0.14 : (dip > 0.55 ? 1.38 : 0.72);
+          for (let i = 0; i < W.flickers.length; i++) {
+            const f = W.flickers[i];
+            if (f.mode === 'screen') { f.intensity = f.base * (0.5 + rand() * 0.5); if (f.light) f.light.intensity = f.intensity; continue; }
+            f.t -= dt;
+            if (f.t <= 0) {
+              const dropChance = frac < 0.7 ? 0.52 : 0.25;
+              f.on = rand() > dropChance;
+              f.t = 0.04 + rand() * 0.12;
+              if (!stillAudio && pPos && W.blackoutSparkCd <= 0 && rand() < 0.22 && LO.audio && LO.audio.streetlightSpark) {
+                if ((pPos.x - f.x) * (pPos.x - f.x) + (pPos.z - f.z) * (pPos.z - f.z) < 38 * 38) {
+                  LO.audio.streetlightSpark({ x: f.x, y: 6.5, z: f.z });
+                  W.blackoutSparkCd = 0.34;
+                }
+              }
+            }
+            const surge = f.on ? f.base * (0.9 + rand() * 0.65) : 0;
+            f.intensity = surge;
+            if (f.light) f.light.intensity = surge;
+            if (f.head && f._lastMatOn !== f.on) { f._lastMatOn = f.on; f.head.material = f.on ? M.lampOn : M.lampOff; }
+            if (f.glow && f._lastGlowVis !== f.on) { f._lastGlowVis = f.on; f.glow.visible = f.on; }
+          }
+          W._lampsDirty = true;
+        }
+      } else if (W.powerBlackout === 'berserk') {
         W.blackoutT += dt;
         if (W.blackoutSparkCd > 0) W.blackoutSparkCd -= dt;
         const frac = W.blackoutT / Math.max(0.5, W.blackoutEnd);
@@ -8104,13 +8203,14 @@
             const isFl = lamp.style === 'fluoro';
             slot.light.position.set(lamp.x, lamp.y - 0.04, lamp.z);
             slot.light.color.setHex(isFl ? 0xd0ebd0 : 0xffb86c);
-            slot.light.intensity = lamp.level * baseInt * prox;
+            const intFlk = (typeof W.interiorFlickerMult === 'number') ? W.interiorFlickerMult : 1.0;
+            slot.light.intensity = lamp.level * baseInt * prox * intFlk;
             slot.glow.position.set(lamp.x, lamp.y, lamp.z);
             slot.glow.material.map = isFl ? slot.fluoroTex : slot.tungstenTex;
-            slot.glow.material.opacity = Math.min(0.85, lamp.level * 0.85 * prox);
+            slot.glow.material.opacity = Math.min(0.85, lamp.level * 0.85 * prox * intFlk);
             const gs = 0.95 + lamp.level * 0.72;
             slot.glow.scale.set(gs, gs, 1);
-            slot.glow.visible = lamp.level > 0.08 && prox > 0.05;
+            slot.glow.visible = lamp.level > 0.08 && prox > 0.05 && intFlk > 0.1;
           } else {
             slot.light.intensity = 0;
             slot.glow.visible = false;
@@ -8914,6 +9014,22 @@
       if (W._bobbingPickups) W._bobbingPickups.length = 0;
       W.flickers.length = 0;
       W.dynamicFlickers.length = 0;
+      if (W.interiorPool) {
+        W.interiorPool.forEach(slot => {
+          if (slot && slot.light && slot.light.shadow && slot.light.shadow.map) {
+            slot.light.shadow.map.dispose();
+            slot.light.shadow.map = null;
+          }
+        });
+      }
+      if (W.streetLampPool) {
+        W.streetLampPool.forEach(sl => {
+          if (sl && sl.shadow && sl.shadow.map) {
+            sl.shadow.map.dispose();
+            sl.shadow.map = null;
+          }
+        });
+      }
       W.streetLampPool.length = 0;
       W.interiorLamps.length = 0;
       W.interiorPool.length = 0;

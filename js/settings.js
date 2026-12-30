@@ -24,6 +24,7 @@ window.LO = window.LO || {};
 
   const DEFAULTS = Object.assign({
     quality: 'medium',
+    dynamicRes: true,
     fov: 75,
     brightness: 1.0,
     filmGrain: true,
@@ -33,7 +34,7 @@ window.LO = window.LO || {};
     // audio
     master: 0.8, music: 0.6, sfx: 0.9, voice: 1.0, micThreshold: 0.022, disableVoiceAttenuation: false, subtitles: true, tts: true,
     // controls
-    sensitivity: 1.0, invertY: false,
+    sensitivity: 1.0, touchSensitivity: 1.0, touchScale: 1.0, touchLayout: null, invertY: false,
     toggleVoiceKey: 'KeyX',
     micMutedPref: false,
     voiceAutoJoin: false,
@@ -52,6 +53,8 @@ window.LO = window.LO || {};
     soundArcs: false,
     // remappable keybinds (falls back to DEFAULT_KEYBINDS)
     keybinds: {},
+    // custom bottom item slot order (unlocked after beating Normal once)
+    slotOrder: null,
     // progression & run records
     stats: {
       totalRuns: 0,
@@ -258,15 +261,18 @@ window.LO = window.LO || {};
     const clean = String(id || 'normal').toLowerCase();
     return Object.prototype.hasOwnProperty.call(DIFFICULTIES, clean) ? clean : 'normal';
   }
-  function isDifficultyUnlocked(id) {
-    const clean = normalizeDifficulty(id);
-    const d = DIFFICULTIES[clean];
-    if (!d || d.rank < 5) return true;
+  function hasBeatenNormal() {
     const st = sanitizeStats(S.stats);
     const bestRank = st.highestDifficulty && DIFFICULTIES[st.highestDifficulty] ? DIFFICULTIES[st.highestDifficulty].rank : 0;
     if (bestRank >= 2) return true;
     const m = st.difficultyMedals || {};
     return !!(m.normal || m.hard || m.nightmare || m.insanity || m.unfair);
+  }
+  function isDifficultyUnlocked(id) {
+    const clean = normalizeDifficulty(id);
+    const d = DIFFICULTIES[clean];
+    if (!d || d.rank < 5) return true;
+    return hasBeatenNormal();
   }
   function getActiveDifficulty() {
     const id = (LO.activeRunMods && LO.activeRunMods.difficulty) ? normalizeDifficulty(LO.activeRunMods.difficulty) : 'normal';
@@ -329,12 +335,79 @@ window.LO = window.LO || {};
     return out;
   }
   S.keybinds = sanitizeKeybinds(S.keybinds);
+
+  // ---------- Item Slot Order (customizable after beating Normal once) ----------
+  const DEFAULT_SLOT_ORDER = ['battery', 'bandage', 'flare', 'nvg', 'tracker', 'adrenaline', 'rock'];
+  const SLOT_META = {
+    battery:    { id: 'battery',    domId: 'slot-bat', keyId: 'item-key-bat', label: 'Battery',    titleBase: 'Equip / Load Spare Battery',   keyAction: 'slotBattery' },
+    bandage:    { id: 'bandage',    domId: 'slot-bnd', keyId: 'item-key-bnd', label: 'Bandage',    titleBase: 'Equip / Apply Field Bandage',  keyAction: 'slotBandage' },
+    flare:      { id: 'flare',      domId: 'slot-flr', keyId: 'item-key-flr', label: 'Flare',      titleBase: 'Equip / Throw Noise Flare',    keyAction: 'slotFlare' },
+    nvg:        { id: 'nvg',        domId: 'slot-nvg', keyId: 'item-key-nvg', label: 'NVG',        titleBase: 'Toggle Night Vision Goggles',  keyAction: 'nvg' },
+    tracker:    { id: 'tracker',    domId: 'slot-trk', keyId: 'item-key-trk', label: 'Tracker',    titleBase: 'Ping Motion Tracker',          keyAction: 'motionTracker' },
+    adrenaline: { id: 'adrenaline', domId: 'slot-adr', keyId: 'item-key-adr', label: 'Adrenaline', titleBase: 'Inject Adrenaline Shot',       keyAction: 'adrenaline' },
+    rock:       { id: 'rock',       domId: 'slot-rck', keyId: 'item-key-rck', label: 'Rock',       titleBase: 'Throw Rock',                   keyAction: 'throwRock' },
+  };
+  function sanitizeSlotOrder(raw) {
+    const out = [];
+    if (Array.isArray(raw)) {
+      for (let i = 0; i < raw.length; i++) {
+        const id = raw[i];
+        if (Object.prototype.hasOwnProperty.call(SLOT_META, id) && !out.includes(id)) {
+          out.push(id);
+        }
+      }
+    }
+    for (let i = 0; i < DEFAULT_SLOT_ORDER.length; i++) {
+      const id = DEFAULT_SLOT_ORDER[i];
+      if (!out.includes(id)) out.push(id);
+    }
+    return out;
+  }
+  S.slotOrder = sanitizeSlotOrder(S.slotOrder);
+  function getSlotOrder() {
+    return hasBeatenNormal() ? sanitizeSlotOrder(S.slotOrder) : DEFAULT_SLOT_ORDER.slice();
+  }
+  function setSlotOrder(order) {
+    if (!hasBeatenNormal()) return false;
+    S.slotOrder = sanitizeSlotOrder(order);
+    save();
+    LO.events && LO.events.dispatchEvent(new CustomEvent('settings', { detail: { key: 'slotOrder', value: S.slotOrder.slice() } }));
+    return true;
+  }
+  function resetSlotOrder() {
+    S.slotOrder = DEFAULT_SLOT_ORDER.slice();
+    save();
+    LO.events && LO.events.dispatchEvent(new CustomEvent('settings', { detail: { key: 'slotOrder', value: S.slotOrder.slice() } }));
+  }
+
   if (S.sprintMode !== 'toggle') S.sprintMode = 'hold';
   if (S.crouchMode !== 'toggle') S.crouchMode = 'hold';
   S.reducedFlashShake = !!S.reducedFlashShake;
   if (!['normal', 'large', 'xl'].includes(S.subtitleSize)) S.subtitleSize = 'normal';
   S.highContrastHud = !!S.highContrastHud;
   S.soundArcs = !!S.soundArcs;
+  S.dynamicRes = S.dynamicRes !== false;
+  S.touchSensitivity = (typeof S.touchSensitivity === 'number' && isFinite(S.touchSensitivity))
+    ? Math.max(0.3, Math.min(3.0, S.touchSensitivity))
+    : 1.0;
+  S.touchScale = (typeof S.touchScale === 'number' && isFinite(S.touchScale))
+    ? Math.max(0.75, Math.min(1.35, S.touchScale))
+    : 1.0;
+  function sanitizeTouchLayout(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const out = {};
+    const clamp = (v, lo, hi) => (typeof v === 'number' && isFinite(v)) ? Math.max(lo, Math.min(hi, Math.round(v))) : 0;
+    ['stick', 'buttons', 'pause'].forEach(k => {
+      const e = raw[k];
+      if (!e || typeof e !== 'object') return;
+      out[k] = {
+        dx: clamp(e.dx, -900, 900),
+        dy: clamp(e.dy, -900, 900),
+      };
+    });
+    return Object.keys(out).length ? out : null;
+  }
+  S.touchLayout = sanitizeTouchLayout(S.touchLayout);
 
   // ---------- Modifiers & Disqualification (Single Source of Truth) ----------
   const MODIFIER_KEYS = [
@@ -1063,6 +1136,7 @@ window.LO = window.LO || {};
     { section: 'DISPLAY' },
     { key: 'renderScale', label: 'Resolution Scale', type: 'choice', custom: true,
       values: [0.35, 0.4, 0.45, 0.5, 0.6, 0.75, 0.85, 1.0, 1.25, 1.5], labels: ['35%', '40%', '45%', '50%', '60%', '75%', '85%', '100%', '125%', '150%'] },
+    { key: 'dynamicRes', label: 'Dynamic Resolution', desc: 'Automatically lowers render scale during FPS drops on weak devices', type: 'choice', values: [false, true], labels: ['Off', 'On'] },
     { key: 'antialias', label: 'Anti-Aliasing', type: 'choice', custom: true, values: [false, true], labels: ['Off', 'On'] },
     { key: 'fov', label: 'Field of View', type: 'range', min: 55, max: 105, step: 1, fmt: v => v + '°' },
     { key: 'brightness', label: 'Brightness', desc: 'Raise this if you cannot see anything', type: 'range', min: 0.5, max: 2.0, step: 0.05, fmt: v => Math.round(v * 100) + '%' },
@@ -1109,6 +1183,10 @@ window.LO = window.LO || {};
     { key: 'sensitivity', label: 'Mouse Sensitivity', type: 'range', min: 0.2, max: 3, step: 0.05, fmt: v => v.toFixed(2) + 'x' },
     { key: 'invertY', label: 'Invert Y', type: 'choice', values: [false, true], labels: ['Off', 'On'] },
     { key: 'toggleVoiceKey', label: 'Toggle Voice', desc: 'Mute/unmute your microphone globally across matches', type: 'keybind' },
+    { section: 'TOUCH CONTROLS', touchOnly: true },
+    { key: 'touchSensitivity', label: 'Touch Look Sensitivity', desc: 'Independent camera drag speed for phones and tablets', type: 'range', min: 0.3, max: 3, step: 0.05, fmt: v => v.toFixed(2) + 'x', touchOnly: true },
+    { key: 'touchScale', label: 'Touch Control Size', desc: 'Resize the joystick and action button grid', type: 'range', min: 0.75, max: 1.35, step: 0.05, fmt: v => Math.round(v * 100) + '%', touchOnly: true },
+    { label: 'Touch Button Layout', desc: 'Drag the joystick, buttons, or pause icon anywhere on screen', type: 'action', action: 'touch-layout', btnText: 'CUSTOMIZE', touchOnly: true },
   ];
 
   const ACCESSIBILITY_OPTIONS = [
@@ -1241,6 +1319,7 @@ window.LO = window.LO || {};
     DIFFICULTIES,
     DIFFICULTY_ORDER,
     normalizeDifficulty,
+    hasBeatenNormal,
     isDifficultyUnlocked,
     getActiveDifficulty,
     DEFAULT_KEYBINDS,
@@ -1248,6 +1327,11 @@ window.LO = window.LO || {};
     getKeybind,
     setKeybind,
     resetKeybinds,
+    DEFAULT_SLOT_ORDER,
+    SLOT_META,
+    getSlotOrder,
+    setSlotOrder,
+    resetSlotOrder,
     GEAR_ORDER,
     GEAR_CATALOG,
     ACHIEVEMENT_CATALOG,

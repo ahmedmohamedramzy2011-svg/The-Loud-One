@@ -1,7 +1,7 @@
 // ============================================================
-//  THE LOUD ONE — mobile / touch controls (v2.9.76 fix)
+//  THE LOUD ONE — mobile / touch controls (v2.9.77)
 //  Uses LO.touchBridge so controls work in production builds too.
-//  Left thumb: responsive joystick. Right thumb: drag to look.
+//  Includes saved scale, independent sensitivity, and drag-to-move layout editor.
 //  Multi-touch safe: isolated touch IDs for stick, look, and hold buttons.
 // ============================================================
 (function () {
@@ -15,15 +15,59 @@
     return !!(b && b.isReady && b.isReady());
   };
 
-  // ---------- joystick ----------
   const stick = $('t-stick'), knob = $('t-knob');
+  const look = $('t-look');
+  const buttonsWrap = $('t-buttons');
+  const pauseBtn = $('t-pause');
+  let editing = false;
+
+  // ---------- custom layout & scaling (localStorage via LO.settings) ----------
+  const getScale = () => {
+    const v = LO.settings && typeof LO.settings.touchScale === 'number' ? LO.settings.touchScale : 1;
+    return isFinite(v) ? Math.max(0.75, Math.min(1.35, v)) : 1;
+  };
+  const getLayout = () => {
+    const raw = LO.settings && LO.settings.touchLayout;
+    return (raw && typeof raw === 'object') ? raw : {};
+  };
+  const getOffset = key => {
+    const e = getLayout()[key];
+    return e && isFinite(e.dx) && isFinite(e.dy) ? { dx: e.dx, dy: e.dy } : { dx: 0, dy: 0 };
+  };
+  function applyLayout() {
+    const scale = getScale();
+    if (stick) {
+      const o = getOffset('stick');
+      stick.style.transform = `translate3d(${o.dx}px, ${o.dy}px, 0) scale(${scale.toFixed(2)})`;
+    }
+    if (buttonsWrap) {
+      const o = getOffset('buttons');
+      buttonsWrap.style.transform = `translate3d(${o.dx}px, ${o.dy}px, 0) scale(${scale.toFixed(2)})`;
+    }
+    if (pauseBtn) {
+      const o = getOffset('pause');
+      pauseBtn.style.transform = `translate3d(calc(-50% + ${o.dx}px), ${o.dy}px, 0)`;
+    }
+  }
+  applyLayout();
+  if (LO.events && LO.events.addEventListener) {
+    LO.events.addEventListener('settings', e => {
+      const k = e && e.detail && e.detail.key;
+      if (k === 'touchScale' || k === 'touchLayout') {
+        applyLayout();
+        if (stickId !== null) updateStickGeom();
+      }
+    });
+  }
+
+  // ---------- joystick ----------
   let stickId = null, sx = 0, sy = 0, maxR = 52;
   const STICK_DEADZONE = 0.08;
   function updateStickGeom() {
     if (!stick) return;
     const r = stick.getBoundingClientRect();
     if (r.width > 0 && r.height > 0) {
-      maxR = Math.max(36, Math.min(60, r.width * 0.42));
+      maxR = Math.max(32, Math.min(72, r.width * 0.42));
       sx = r.left + r.width / 2;
       sy = r.top + r.height / 2;
     }
@@ -37,10 +81,10 @@
   }
   if (stick) {
     stick.addEventListener('touchstart', e => {
+      if (editing) return;
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
       if (!ready()) { endStick(); return; }
-      // Ignore a second finger landing on the stick while already dragging
       if (stickId !== null && hasTouchId(e.touches, stickId)) return;
       const t = e.changedTouches[0];
       if (!t) return;
@@ -52,11 +96,17 @@
   }
   function moveStick(t) {
     const b = B();
-    if (!b || !b.isReady()) { endStick(); return; }
+    if (!b || !b.isReady() || editing) { endStick(); return; }
+    const scale = getScale();
     let dx = t.clientX - sx, dy = t.clientY - sy;
     const d = Math.hypot(dx, dy);
     if (d > maxR) { dx = dx / d * maxR; dy = dy / d * maxR; }
-    if (knob) knob.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+    // Convert screen delta back into the scaled stick's local coordinate space
+    if (knob) {
+      const lx = dx / scale;
+      const ly = dy / scale;
+      knob.style.transform = `translate3d(${lx.toFixed(1)}px, ${ly.toFixed(1)}px, 0)`;
+    }
     const norm = Math.min(1, d / maxR);
     if (norm < STICK_DEADZONE) {
       b.setMove(null);
@@ -75,18 +125,18 @@
   }
 
   // ---------- look ----------
-  const look = $('t-look');
   let lookId = null, lx = 0, ly = 0;
   let lookWidthScale = Math.min(1.4, Math.max(0.75, 800 / Math.max(360, window.innerWidth || 800)));
   window.addEventListener('resize', () => {
     lookWidthScale = Math.min(1.4, Math.max(0.75, 800 / Math.max(360, window.innerWidth || 800)));
+    applyLayout();
     if (stickId !== null) updateStickGeom();
   }, { passive: true });
   if (look) {
     look.addEventListener('touchstart', e => {
+      if (editing) return;
       if (e.cancelable) e.preventDefault();
       if (!ready()) { lookId = null; return; }
-      // Ignore extra fingers touching the look zone while one thumb is already dragging
       if (lookId !== null && hasTouchId(e.touches, lookId)) return;
       const t = e.changedTouches[0];
       if (!t) return;
@@ -97,7 +147,7 @@
   }
 
   window.addEventListener('touchmove', e => {
-    if (stickId === null && lookId === null) return;
+    if (editing || (stickId === null && lookId === null)) return;
     const touches = e.changedTouches;
     let handled = false;
     for (let i = 0; i < touches.length; i++) {
@@ -111,7 +161,6 @@
         if (b && b.isReady()) {
           const dx = t.clientX - lx;
           const dy = t.clientY - ly;
-          // Guard against extreme single-frame touch-ID jump glitches
           if (Math.abs(dx) < 240 && Math.abs(dy) < 240) {
             b.look(dx, dy, lookWidthScale);
           }
@@ -126,7 +175,7 @@
   }, { passive: false });
 
   // ---------- buttons (per-touch tracking for hold buttons) ----------
-  const activeBtnTouches = new Map(); // touchId -> { el, act }
+  const activeBtnTouches = new Map();
   const btnNodes = Array.from(document.querySelectorAll('#touch .t-btn'));
   function releaseButtonTouch(tid) {
     const rec = activeBtnTouches.get(tid);
@@ -146,6 +195,7 @@
   btnNodes.forEach(btn => {
     const act = btn.dataset.t;
     btn.addEventListener('touchstart', e => {
+      if (editing) return;
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
       const b = B();
@@ -161,6 +211,7 @@
       b.press(act);
     }, { passive: false });
     const onBtnEnd = e => {
+      if (editing) return;
       if (e && e.cancelable) e.preventDefault();
       const touches = e && e.changedTouches ? e.changedTouches : [];
       if (!touches.length) {
@@ -178,6 +229,7 @@
   });
 
   const endTouch = e => {
+    if (editing) return;
     const touches = e.changedTouches;
     for (let i = 0; i < touches.length; i++) {
       const id = touches[i].identifier;
@@ -207,8 +259,143 @@
     if (document.hidden) resetAll();
   });
 
+  // ---------- drag-to-move / resize layout editor ----------
+  const edBar = $('touch-editor-bar');
+  const edSize = $('te-size'), edSizeVal = $('te-size-val');
+  const edSens = $('te-sens'), edSensVal = $('te-sens-val');
+  const edReset = $('te-reset'), edDone = $('te-done');
+
+  function syncEditorControls() {
+    const sc = getScale();
+    const sens = (LO.settings && typeof LO.settings.touchSensitivity === 'number') ? LO.settings.touchSensitivity : 1;
+    if (edSize) edSize.value = sc.toFixed(2);
+    if (edSizeVal) edSizeVal.textContent = Math.round(sc * 100) + '%';
+    if (edSens) edSens.value = sens.toFixed(2);
+    if (edSensVal) edSensVal.textContent = sens.toFixed(2) + 'x';
+  }
+  function saveLayoutOffset(key, dx, dy) {
+    const cur = Object.assign({}, getLayout());
+    cur[key] = { dx: Math.round(dx), dy: Math.round(dy) };
+    if (LO.Settings && LO.Settings.set) {
+      LO.Settings.set('touchLayout', cur);
+    } else if (LO.settings) {
+      LO.settings.touchLayout = cur;
+      applyLayout();
+    }
+  }
+  let dragState = null;
+  function startDrag(key, node, e) {
+    if (!editing || !node) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    const p = e.touches ? e.touches[0] : e;
+    if (!p) return;
+    const off = getOffset(key);
+    const rect = node.getBoundingClientRect();
+    dragState = {
+      key, node,
+      startX: p.clientX, startY: p.clientY,
+      baseDx: off.dx, baseDy: off.dy,
+      baseLeft: rect.left - off.dx,
+      baseTop: rect.top - off.dy,
+      w: rect.width, h: rect.height,
+    };
+    node.classList.add('te-dragging');
+  }
+  function moveDrag(e) {
+    if (!dragState) return;
+    if (e.cancelable) e.preventDefault();
+    const p = e.touches ? e.touches[0] : e;
+    if (!p) return;
+    const vw = window.innerWidth || 800;
+    const vh = window.innerHeight || 600;
+    const rawDx = dragState.baseDx + (p.clientX - dragState.startX);
+    const rawDy = dragState.baseDy + (p.clientY - dragState.startY);
+    const minLeft = 4, minTop = 4;
+    const maxLeft = Math.max(minLeft, vw - dragState.w - 4);
+    const maxTop = Math.max(minTop, vh - dragState.h - 4);
+    const clampedLeft = Math.max(minLeft, Math.min(maxLeft, dragState.baseLeft + rawDx));
+    const clampedTop = Math.max(minTop, Math.min(maxTop, dragState.baseTop + rawDy));
+    const dx = Math.round(clampedLeft - dragState.baseLeft);
+    const dy = Math.round(clampedTop - dragState.baseTop);
+    dragState.dx = dx; dragState.dy = dy;
+    const scale = getScale();
+    if (dragState.key === 'pause') {
+      dragState.node.style.transform = `translate3d(calc(-50% + ${dx}px), ${dy}px, 0)`;
+    } else {
+      dragState.node.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scale.toFixed(2)})`;
+    }
+  }
+  function endDrag() {
+    if (!dragState) return;
+    const { key, node, dx, dy } = dragState;
+    node.classList.remove('te-dragging');
+    if (typeof dx === 'number' && typeof dy === 'number') {
+      saveLayoutOffset(key, dx, dy);
+    }
+    dragState = null;
+  }
+  [[stick, 'stick'], [buttonsWrap, 'buttons'], [pauseBtn, 'pause']].forEach(([node, key]) => {
+    if (!node) return;
+    node.addEventListener('touchstart', e => startDrag(key, node, e), { passive: false, capture: true });
+    node.addEventListener('mousedown', e => startDrag(key, node, e), { capture: true });
+  });
+  window.addEventListener('touchmove', moveDrag, { passive: false });
+  window.addEventListener('mousemove', moveDrag);
+  window.addEventListener('touchend', endDrag, { passive: true });
+  window.addEventListener('touchcancel', endDrag, { passive: true });
+  window.addEventListener('mouseup', endDrag);
+
+  if (edSize) {
+    edSize.addEventListener('input', () => {
+      const v = Math.max(0.75, Math.min(1.35, parseFloat(edSize.value) || 1));
+      if (edSizeVal) edSizeVal.textContent = Math.round(v * 100) + '%';
+      if (LO.Settings && LO.Settings.set) LO.Settings.set('touchScale', v);
+      else if (LO.settings) { LO.settings.touchScale = v; applyLayout(); }
+    });
+  }
+  if (edSens) {
+    edSens.addEventListener('input', () => {
+      const v = Math.max(0.3, Math.min(3.0, parseFloat(edSens.value) || 1));
+      if (edSensVal) edSensVal.textContent = v.toFixed(2) + 'x';
+      if (LO.Settings && LO.Settings.set) LO.Settings.set('touchSensitivity', v);
+      else if (LO.settings) LO.settings.touchSensitivity = v;
+    });
+  }
+  if (edReset) {
+    edReset.addEventListener('click', () => {
+      if (LO.Settings && LO.Settings.set) {
+        LO.Settings.set('touchLayout', null);
+        LO.Settings.set('touchScale', 1.0);
+        LO.Settings.set('touchSensitivity', 1.0);
+      } else if (LO.settings) {
+        LO.settings.touchLayout = null;
+        LO.settings.touchScale = 1.0;
+        LO.settings.touchSensitivity = 1.0;
+      }
+      applyLayout();
+      syncEditorControls();
+    });
+  }
+  function openEditor() {
+    resetAll();
+    editing = true;
+    syncEditorControls();
+    applyLayout();
+    document.body.classList.add('touch-editing');
+  }
+  function closeEditor() {
+    endDrag();
+    editing = false;
+    document.body.classList.remove('touch-editing');
+    applyLayout();
+  }
+  if (edDone) edDone.addEventListener('click', closeEditor);
+  LO.touchEditor = { open: openEditor, close: closeEditor, isOpen: () => editing };
+
   // ---------- hold anywhere to skip the opening cutscene ----------
   window.addEventListener('touchstart', () => {
+    if (editing) return;
     const b = B();
     if (b && b.getState && b.getState() === 'opening') LO.touchHold = true;
   }, { passive: true });
@@ -256,7 +443,7 @@
 
   function sync(ts) {
     requestAnimationFrame(sync);
-    if (document.hidden || ts - lastSync < 95) return;
+    if (document.hidden || editing || ts - lastSync < 95) return;
     lastSync = ts;
     const b = B();
     const s = b && b.getHudState ? b.getHudState() : null;

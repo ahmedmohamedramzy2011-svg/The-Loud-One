@@ -363,11 +363,19 @@ window.LO = window.LO || {};
       this.burstPower = 0;
       return;
     }
-    const k = Math.min(1, 1 - Math.exp(-16 * (dt || 0.016)));
-    this.pos.lerp(this.targetPos, k);
-    this.yaw += angDiff(this.yaw, this.targetYaw) * k;
-    this.pitch += (this.targetPitch - this.pitch) * k;
-    this.crouch += (this.targetCrouch - this.crouch) * k;
+    const dSq = this.pos.distanceToSquared(this.targetPos);
+    if (dSq > 324) {
+      this.pos.copy(this.targetPos);
+      this.yaw = this.targetYaw;
+      this.pitch = this.targetPitch;
+      this.crouch = this.targetCrouch;
+    } else {
+      const k = Math.min(1, 1 - Math.exp(-16 * (dt || 0.016)));
+      this.pos.lerp(this.targetPos, k);
+      this.yaw += angDiff(this.yaw, this.targetYaw) * k;
+      this.pitch += (this.targetPitch - this.pitch) * k;
+      this.crouch += (this.targetCrouch - this.crouch) * k;
+    }
 
     this.root.position.copy(this.pos);
     this.root.rotation.y = this.yaw;

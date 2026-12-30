@@ -9,6 +9,8 @@
     heard: ['...I hear you...', '...who is there...', '...little noise...', '...something moved...'],
     search: ['...where did you go...', '...I know you are here...', '...make a sound... for me...', '...so quiet... so quiet...'],
     hunt: ['...FOUND YOU...', '...EMERGENCY... EMERGENCY...', '...run... run...', '...LOUD... SO LOUD...'],
+    decoy: ['...hey... over here...', '...help me... by the car...', '...I found it... come look...', '...wait up... it is me...', '...over here... hurry...'],
+    upload: ['...transmission intercepted...', '...stop the signal...', '...no one hears you...', '...come down from there...'],
   };
 
   function SirenHead(scene, world) {
@@ -38,6 +40,8 @@
     this.headTurn = 0;
     this.glow = 0;
     this.creakTimer = 4;
+    this.decoyTimer = 28 + Math.random() * 18;
+    this.decoyVoice = LO.audio.createMonsterVoice();
     this.hunting = false;
     this.echoTimer = 50 + Math.random() * 15;
     this.echoCount = 0;
@@ -265,7 +269,19 @@
     this.headGlow = new THREE.PointLight(0xff2a10, 0, 30, 2);
     this.headGlow.position.set(0, 0.3, 2.2); head.add(this.headGlow);
 
-    if (S.shadows !== 'off') R.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    this.setShadowMode(S.shadows);
+  };
+
+  SirenHead.prototype.setShadowMode = function (sh) {
+    const on = (sh || (LO.settings && LO.settings.shadows) || 'off') !== 'off';
+    if (!this.root) return;
+    this.root.traverse(o => {
+      if (o.isMesh) {
+        const isBasic = o.material && o.material.isMeshBasicMaterial;
+        o.castShadow = on && !isBasic;
+        o.receiveShadow = on && !isBasic;
+      }
+    });
   };
 
   SirenHead.prototype.headWorldPos = function (out) {
@@ -345,13 +361,40 @@
   };
 
   SirenHead.prototype.say = function (kind, dist) {
-    const arr = LINES[kind];
+    const arr = LINES[kind] || LINES.wander;
     const line = arr[(Math.random() * arr.length) | 0];
     const vol = Math.max(0.18, 1 - dist / 140);
     LO.audio.staticBurst(this.voice, 0.42, 0.22);
     LO.audio.radioGarble(this.voice, 0.9, 0.14);
     LO.audio.say('siren', line, { volume: vol, pos: this.pos, panner: this.voice && this.voice.panner, urgent: kind === 'hunt' || dist < 45 });
     this.onAudioEvent && this.onAudioEvent({ kind: 'say', lineKind: kind, line });
+  };
+
+  SirenHead.prototype.playDecoy = function (worldPos, lineKind, customLine, fromNet) {
+    if (!worldPos || !LO.audio) return false;
+    const kind = (lineKind && LINES[lineKind]) ? lineKind : 'decoy';
+    const arr = LINES[kind];
+    const line = customLine || arr[(Math.random() * arr.length) | 0];
+    const pos = { x: worldPos.x || 0, y: 2.2, z: worldPos.z || 0 };
+    if (!this.decoyVoice && LO.audio.createMonsterVoice) {
+      this.decoyVoice = LO.audio.createMonsterVoice();
+    }
+    const v = this.decoyVoice || this.voice;
+    if (v && v.panner && LO.audio.setPannerPos) {
+      LO.audio.setPannerPos(v.panner, pos);
+    }
+    LO.audio.staticBurst && LO.audio.staticBurst(v, 0.52, 0.28);
+    LO.audio.radioGarble && LO.audio.radioGarble(v, 1.05, 0.22);
+    LO.audio.say && LO.audio.say('siren', line, {
+      volume: kind === 'upload' ? 0.62 : 0.48,
+      pos,
+      panner: v && v.panner,
+      urgent: kind === 'upload',
+    });
+    if (!fromNet && this.onAudioEvent) {
+      this.onAudioEvent({ kind: 'decoy', x: pos.x, z: pos.z, lineKind: kind, line });
+    }
+    return true;
   };
 
   // ------------------------------------------------------------
@@ -741,6 +784,26 @@
     }
     this.creakTimer -= dt;
     if (this.creakTimer <= 0) { LO.audio.creak(this.voice); this.onAudioEvent && this.onAudioEvent({ kind: 'creak' }); this.creakTimer = 5 + Math.random() * 8; }
+    // Decoy / mimic voice cast from a flank away from Siren Head's actual body
+    if (!this.berserk && !fenceLocked && this.state !== 'hunt' && players.length) {
+      this.decoyTimer -= dt;
+      if (this.decoyTimer <= 0) {
+        const uploading = LO.missionPhase === 'uploading';
+        const anchor = players[(Math.random() * players.length) | 0];
+        if (anchor && anchor.pos) {
+          const ang = Math.random() * Math.PI * 2;
+          const off = uploading ? (16 + Math.random() * 14) : (20 + Math.random() * 16);
+          const dx = anchor.pos.x + Math.cos(ang) * off;
+          const dz = anchor.pos.z + Math.sin(ang) * off;
+          const kind = uploading ? (Math.random() < 0.62 ? 'upload' : 'decoy') : 'decoy';
+          this.playDecoy({ x: dx, z: dz }, kind);
+          if (uploading && this.world && this.world.triggerPowerFlicker && Math.random() < 0.45) {
+            this.world.triggerPowerFlicker(1.6 + Math.random() * 0.9);
+          }
+        }
+        this.decoyTimer = uploading ? (16 + Math.random() * 8) : (34 + Math.random() * 18);
+      }
+    }
 
     // ---------- MOVEMENT ----------
     if (this.state === 'wander') this.followPath(dt);

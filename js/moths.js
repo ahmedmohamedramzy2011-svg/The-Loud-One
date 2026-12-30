@@ -25,9 +25,23 @@
     this.buildSpots();
     this.moths = [];
     for (let i = 0; i < COUNT; i++) this.moths.push(this.makeMoth());
+    this.setShadowMode(LO.settings.shadows);
     this.reset();
   }
   LO.Moths = Moths;
+
+  Moths.prototype.setShadowMode = function (sh) {
+    const on = (sh || (LO.settings && LO.settings.shadows) || 'off') !== 'off';
+    if (!this.root) return;
+    this.root.traverse(o => {
+      if (o.isMesh) {
+        const m = o.material;
+        const isBasic = !!(m && m.isMeshBasicMaterial);
+        o.castShadow = on && !isBasic;
+        o.receiveShadow = on && !isBasic;
+      }
+    });
+  };
 
   // candidate places: dark corners inside buildings and alleys between them
   Moths.prototype.buildSpots = function () {
