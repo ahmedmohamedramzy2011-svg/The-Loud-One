@@ -9354,10 +9354,17 @@
       hudEl('shStatus', () => $('sh-status')).className = st;
       hudEl('shText', () => $('sh-text')).textContent = STATUS_TEXT[st];
     }
-    const dispPrompt = (LO.gamepad && LO.gamepad.formatPrompt) ? LO.gamepad.formatPrompt(player.prompt) : player.prompt;
-    if (dispPrompt !== _hc.prompt) {
-      _hc.prompt = dispPrompt;
-      hudEl('prompt', () => $('prompt')).innerHTML = dispPrompt;
+    const curInputMode = LO.inputMode || 'kbm';
+    const curPadType = LO.padType || '';
+    if (player.prompt !== _hc.rawPrompt || curInputMode !== _hc.rawPadMode || curPadType !== _hc.rawPadType) {
+      _hc.rawPrompt = player.prompt;
+      _hc.rawPadMode = curInputMode;
+      _hc.rawPadType = curPadType;
+      const dispPrompt = (LO.gamepad && LO.gamepad.formatPrompt) ? LO.gamepad.formatPrompt(player.prompt) : player.prompt;
+      if (dispPrompt !== _hc.prompt) {
+        _hc.prompt = dispPrompt;
+        hudEl('prompt', () => $('prompt')).innerHTML = dispPrompt;
+      }
     }
     const crossDisp = (player.cameraUp || mapOpen) ? 'none' : 'block';
     if (crossDisp !== _hc.crossDisp) {
@@ -9412,8 +9419,10 @@
       if (hRest !== _hc.hideRestless) { _hc.hideRestless = hRest; hideEl.classList.toggle('restless', hRest); }
       if (hDanger !== _hc.hideDanger) { _hc.hideDanger = hDanger; hideEl.classList.toggle('danger-near', hDanger); }
       if (hDanger) {
-        hideEl.style.setProperty('--hide-prox', hideProx.toFixed(2));
-        hideEl.style.setProperty('--hide-pulse', (Math.max(0.45, 1.25 - hideProx * 0.75)).toFixed(2) + 's');
+        const hpStr = hideProx.toFixed(2);
+        const hpPulse = (Math.max(0.45, 1.25 - hideProx * 0.75)).toFixed(2) + 's';
+        if (hpStr !== _hc.hideProx) { _hc.hideProx = hpStr; hideEl.style.setProperty('--hide-prox', hpStr); }
+        if (hpPulse !== _hc.hidePulse) { _hc.hidePulse = hpPulse; hideEl.style.setProperty('--hide-pulse', hpPulse); }
       }
       if (nearThreat && hideProx > 0.55 && player.shake !== undefined) {
         player.shake = Math.max(player.shake, (hideProx - 0.5) * 0.045);
@@ -14784,6 +14793,7 @@ function boot() {
     };
     if (LO.events && typeof LO.events.addEventListener === 'function') {
       LO.events.addEventListener('inputmode', () => {
+        _hc.rawPrompt = null;
         _hc.prompt = '';
         _hc.hideText = '';
         _hc.nvgFlashTxt = '';

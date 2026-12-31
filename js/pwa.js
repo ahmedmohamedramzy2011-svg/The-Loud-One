@@ -180,8 +180,21 @@ window.LO = window.LO || {};
 
   if ('serviceWorker' in navigator) {
     const proto = location.protocol;
-    const isLocal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-    if (proto === 'https:' || isLocal) {
+    const host = location.hostname || '';
+    const isLocal = host === 'localhost' || host === '127.0.0.1';
+    const isPreviewHost = /(^|\.)ais-(dev|pre)-/i.test(host) || /\.scf\.usercontent\.goog$/i.test(host);
+    if (isPreviewHost) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.getRegistrations()
+          .then(regs => Promise.all(regs.map(r => r.unregister())))
+          .catch(() => {});
+        if (window.caches && caches.keys) {
+          caches.keys()
+            .then(keys => Promise.all(keys.filter(k => k.startsWith('the-loud-one-')).map(k => caches.delete(k))))
+            .catch(() => {});
+        }
+      });
+    } else if (proto === 'https:' || isLocal) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
       });

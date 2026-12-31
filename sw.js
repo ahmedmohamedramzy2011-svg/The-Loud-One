@@ -1,4 +1,4 @@
-const CACHE_NAME = 'the-loud-one-v2.9.99';
+const CACHE_NAME = 'the-loud-one-v2.9.103';
 const CORE_SHELL = [
   '/',
   '/index.html',
@@ -9,13 +9,26 @@ const CORE_SHELL = [
   '/apple-touch-icon.png',
 ];
 
+function isValidResponseForPath(res, pathname) {
+  if (!res || !res.ok || res.redirected) return false;
+  if (res.type && res.type !== 'basic' && res.type !== 'default') return false;
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (/\.css$/i.test(pathname)) return ct.includes('text/css');
+  if (/\.js$/i.test(pathname)) return ct.includes('javascript') || ct.includes('ecmascript');
+  if (/\.json$/i.test(pathname)) return ct.includes('json');
+  if (pathname === '/' || /\.html$/i.test(pathname)) return ct.includes('text/html');
+  return true;
+}
+
 self.addEventListener('install', event => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache =>
       Promise.all(
         CORE_SHELL.map(url =>
-          cache.add(new Request(url, { cache: 'reload' })).catch(() => {})
+          fetch(new Request(url, { cache: 'reload' }))
+            .then(res => (isValidResponseForPath(res, url) ? cache.put(url, res) : null))
+            .catch(() => {})
         )
       )
     )
@@ -59,13 +72,17 @@ self.addEventListener('fetch', event => {
     event.respondWith(
       fetch(req)
         .then(res => {
-          if (res && res.ok) {
+          if (isValidResponseForPath(res, '/index.html')) {
             const copy = res.clone();
             caches.open(CACHE_NAME).then(c => c.put('/index.html', copy)).catch(() => {});
           }
           return res;
         })
-        .catch(() => caches.match('/index.html').then(r => r || caches.match('/')))
+        .catch(() =>
+          caches.match('/index.html')
+            .then(r => (r && isValidResponseForPath(r, '/index.html')) ? r : caches.match('/'))
+            .then(r => r || Response.error())
+        )
     );
     return;
   }
@@ -87,21 +104,22 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  // App JS/CSS: stale-while-revalidate for fast startup + fresh updates
+  // App JS/CSS/JSON: network-first with strict MIME validation so updates never stall or serve HTML as CSS
   if (/\.(js|css|json)$/i.test(url.pathname)) {
     event.respondWith(
-      caches.match(req).then(hit => {
-        const net = fetch(req)
-          .then(res => {
-            if (res && res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {});
-            }
-            return res;
-          })
-          .catch(() => hit);
-        return hit || net;
-      })
+      fetch(req)
+        .then(res => {
+          if (isValidResponseForPath(res, url.pathname)) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() =>
+          caches.match(req).then(hit =>
+            (hit && isValidResponseForPath(hit, url.pathname)) ? hit : Response.error()
+          )
+        )
     );
   }
 });

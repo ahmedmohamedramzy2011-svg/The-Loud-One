@@ -40,6 +40,13 @@ window.LO = window.LO || {};
   let sprintHeld = false;
   let crouchHeld = false;
   let prevButtons = [];
+  let bNowBuf = [];
+  let _ls = { x: 0, y: 0, mag: 0 };
+  let _rs = { x: 0, y: 0, mag: 0 };
+  let _wdVec = { x: 0, y: 0, mag: 0 };
+  let _gpMoveVec = { x: 0, y: 0 };
+  let _scrollCacheY = { el: null, startEl: null, ts: 0 };
+  let _scrollCacheX = { el: null, startEl: null, ts: 0 };
   let menuNavRepeatT = 0;
   let menuNavDir = '';
   let focusedEl = null;
@@ -52,7 +59,21 @@ window.LO = window.LO || {};
   let cursorHoverEl = null;
   let cursorDragRange = null;
   let cursorClickTimer = null;
+  let cursorNudgeEl = null;
+  let cursorNudgeTimer = null;
+  let watchdogTimer = null;
+  let lastGamepadAt = 0;
+  let lastKbmAt = 0;
   const origPrompts = {};
+
+  function commitButtons(count) {
+    for (let i = 0; i < count; i++) prevButtons[i] = bNowBuf[i];
+    if (prevButtons.length > count) prevButtons.length = count;
+  }
+  function clearButtons() {
+    prevButtons.length = 0;
+    bNowBuf.length = 0;
+  }
 
   function bridge() { return LO.gamepadBridge || null; }
   function settings() { return LO.settings || {}; }
@@ -218,6 +239,43 @@ window.LO = window.LO || {};
     }
   }
 
+  function applyCursorClasses(isGp) {
+    const html = document.documentElement;
+    const body = document.body;
+    if (html) {
+      html.classList.toggle('input-gamepad', isGp);
+      html.dataset.inputMode = inputMode;
+      html.dataset.padType = isGp ? activeType : '';
+      if (isGp) html.style.setProperty('cursor', 'none', 'important');
+      else html.style.removeProperty('cursor');
+    }
+    if (body) {
+      body.classList.toggle('input-gamepad', isGp);
+      body.dataset.inputMode = inputMode;
+      body.dataset.padType = isGp ? activeType : '';
+      if (isGp) body.style.setProperty('cursor', 'none', 'important');
+      else body.style.removeProperty('cursor');
+    }
+  }
+
+  function nudgeCursorHide() {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (!cursorNudgeEl || !document.body.contains(cursorNudgeEl)) {
+      cursorNudgeEl = document.createElement('div');
+      cursorNudgeEl.id = 'gp-cursor-nudge';
+      cursorNudgeEl.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(cursorNudgeEl);
+    }
+    // Brief transparent hit-test layer forces Chromium/Safari to re-evaluate
+    // and hide a stationary hardware cursor without moving the physical mouse.
+    cursorNudgeEl.classList.add('active');
+    if (cursorNudgeTimer) clearTimeout(cursorNudgeTimer);
+    cursorNudgeTimer = setTimeout(() => {
+      if (cursorNudgeEl) cursorNudgeEl.classList.remove('active');
+      cursorNudgeTimer = null;
+    }, 60);
+  }
+
   function setInputMode(mode, padType) {
     const nextPad = padType || activeType;
     const changed = mode !== inputMode || (mode === 'gamepad' && nextPad !== activeType);
@@ -225,17 +283,22 @@ window.LO = window.LO || {};
     if (padType) activeType = padType;
     LO.inputMode = inputMode;
     LO.padType = activeType;
-    if (!changed && document.body && document.body.dataset.inputMode === inputMode) return;
+    const isGp = mode === 'gamepad';
+    const htmlMissing = document.documentElement && document.documentElement.classList.contains('input-gamepad') !== isGp;
+    const bodyMissing = document.body && document.body.classList.contains('input-gamepad') !== isGp;
+    applyCursorClasses(isGp);
+    if (!changed && !htmlMissing && !bodyMissing && document.body && document.body.dataset.inputMode === inputMode) {
+      return;
+    }
     if (document.body) {
-      document.body.classList.toggle('input-gamepad', mode === 'gamepad');
-      document.body.dataset.inputMode = mode;
-      document.body.dataset.padType = mode === 'gamepad' ? activeType : '';
-      if (mode === 'gamepad') {
+      if (isGp) {
         const ae = document.activeElement;
         if (ae && ae !== document.body && !isTextInputFocused() && typeof ae.blur === 'function') {
           try { ae.blur(); } catch (e) {}
         }
+        nudgeCursorHide();
       } else {
+        if (cursorNudgeEl) cursorNudgeEl.classList.remove('active');
         setCursorMode(false, true);
         clearFocus();
       }
@@ -245,6 +308,48 @@ window.LO = window.LO || {};
       try {
         LO.events.dispatchEvent(new CustomEvent('inputmode', { detail: { mode: inputMode, padType: activeType } }));
       } catch (e) {}
+    }
+  }
+
+  function checkInputWatchdog() {
+    if (document.hidden || !isEnabled()) return;
+    const pad = getActivePad();
+    if (pad) {
+      const dz = Math.max(0.05, Math.min(0.35, typeof settings().gamepadDeadzone === 'number' ? settings().gamepadDeadzone : 0.14));
+      let active = false;
+      const len = pad.buttons ? pad.buttons.length : 0;
+      for (let i = 0; i < len; i++) {
+        if (btnDown(pad, i, i === STD_BTN.LT ? 0.35 : i === STD_BTN.RT ? 0.45 : undefined)) {
+          active = true;
+          break;
+        }
+      }
+      if (!active && pad.axes) {
+        const lsM = deadzoneVec(pad.axes[0] || 0, pad.axes[1] || 0, dz, _wdVec).mag;
+        const rsM = deadzoneVec(pad.axes[2] || 0, pad.axes[3] || 0, dz, _wdVec).mag;
+        if (lsM > 0.01 || rsM > 0.01) active = true;
+      }
+      if (active) {
+        lastGamepadAt = performance.now();
+        if (inputMode !== 'gamepad' || !document.documentElement.classList.contains('input-gamepad')) {
+          setInputMode('gamepad', detectPadType(pad.id));
+        }
+        return;
+      }
+    }
+    // Keep DOM classes & inline cursor strictly synced with current inputMode
+    const wantGp = inputMode === 'gamepad';
+    const htmlHas = document.documentElement.classList.contains('input-gamepad');
+    const bodyHas = document.body ? document.body.classList.contains('input-gamepad') : wantGp;
+    if (wantGp && (!htmlHas || !bodyHas)) {
+      applyCursorClasses(true);
+      nudgeCursorHide();
+    } else if (!wantGp && (htmlHas || bodyHas)) {
+      applyCursorClasses(false);
+    }
+    // If the user switched to gamepad recently and hasn't moved mouse since, enforce hidden cursor
+    if (pad && lastGamepadAt > lastKbmAt && inputMode !== 'gamepad' && (performance.now() - lastGamepadAt) < 1500) {
+      setInputMode('gamepad', detectPadType(pad.id));
     }
   }
 
@@ -295,12 +400,19 @@ window.LO = window.LO || {};
     return null;
   }
 
-  function deadzoneVec(x, y, dz) {
+  function deadzoneVec(x, y, dz, out) {
+    const target = out || { x: 0, y: 0, mag: 0 };
     const len = Math.hypot(x || 0, y || 0);
-    if (len <= dz) return { x: 0, y: 0, mag: 0 };
+    if (len <= dz) {
+      target.x = 0; target.y = 0; target.mag = 0;
+      return target;
+    }
     const norm = Math.min(1, (len - dz) / Math.max(0.01, 1 - dz));
     const scale = norm / len;
-    return { x: x * scale, y: y * scale, mag: norm };
+    target.x = x * scale;
+    target.y = y * scale;
+    target.mag = norm;
+    return target;
   }
 
   function btnVal(pad, idx) {
@@ -687,21 +799,33 @@ window.LO = window.LO || {};
   }
 
   function findScrollContainer(startEl, axis) {
+    const now = performance.now();
+    const cache = axis === 'x' ? _scrollCacheX : _scrollCacheY;
+    if (cache.el && cache.startEl === startEl && (now - cache.ts) < 200 && document.body && document.body.contains(cache.el)) {
+      return cache.el;
+    }
     const check = axis === 'x' ? isScrollableX : isScrollableY;
+    let found = null;
     let cur = startEl;
     while (cur && cur !== document.body && cur !== document.documentElement) {
-      if (check(cur)) return cur;
+      if (check(cur)) { found = cur; break; }
       cur = cur.parentElement;
     }
-    const root = getActiveOverlayRoot();
-    if (root) {
-      const preferred = root.querySelectorAll('.settings-body, .panel-body, .modal-body, .panel, .upd-list, .settings-group.active');
-      for (let i = 0; i < preferred.length; i++) {
-        if (check(preferred[i])) return preferred[i];
+    if (!found) {
+      const root = getActiveOverlayRoot();
+      if (root) {
+        const preferred = root.querySelectorAll('.settings-body, .panel-body, .modal-body, .panel, .upd-list, .settings-group.active');
+        for (let i = 0; i < preferred.length; i++) {
+          if (check(preferred[i])) { found = preferred[i]; break; }
+        }
+        if (!found && check(root)) found = root;
       }
-      if (check(root)) return root;
     }
-    return document.scrollingElement || document.documentElement;
+    if (!found) found = document.scrollingElement || document.documentElement;
+    cache.el = found;
+    cache.startEl = startEl;
+    cache.ts = now;
+    return found;
   }
 
   function applyScrollBy(startEl, dx, dy) {
@@ -773,7 +897,7 @@ window.LO = window.LO || {};
     const dt = lastTs ? Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000)) : 0.016;
     lastTs = ts;
 
-    if (!isEnabled()) {
+    if (document.hidden || !isEnabled()) {
       if (camHeld || useHeld || skipHeld || sprintHeld || crouchHeld || LO.gamepadStick || LO.gamepadHold) {
         clearHeld();
       }
@@ -795,7 +919,7 @@ window.LO = window.LO || {};
       connected = true;
       activeName = friendlyName(pad.id);
       activeType = detectPadType(pad.id);
-      prevButtons = [];
+      clearButtons();
     }
 
     const br = bridge();
@@ -806,22 +930,32 @@ window.LO = window.LO || {};
     const sens = Math.max(0.2, Math.min(3.0, typeof S.gamepadSensitivity === 'number' ? S.gamepadSensitivity : 1.0));
     const invertY = !!(S.gamepadInvertY || S.invertY);
 
-    const bNow = [];
     const btnCount = Math.max(18, (pad.buttons && pad.buttons.length) || 16);
+    let anyBtn = false;
+    let anyNewBtn = false;
     for (let i = 0; i < btnCount; i++) {
-      if (i === STD_BTN.LT) bNow[i] = btnDown(pad, i, 0.35);
-      else if (i === STD_BTN.RT) bNow[i] = btnDown(pad, i, 0.45);
-      else bNow[i] = btnDown(pad, i);
+      const v = i === STD_BTN.LT
+        ? btnDown(pad, i, 0.35)
+        : i === STD_BTN.RT
+          ? btnDown(pad, i, 0.45)
+          : btnDown(pad, i);
+      bNowBuf[i] = v;
+      if (v) {
+        anyBtn = true;
+        if (!prevButtons[i]) anyNewBtn = true;
+      }
     }
-    const pressed = idx => !!bNow[idx] && !prevButtons[idx];
-    const released = idx => !bNow[idx] && !!prevButtons[idx];
+    const pressed = idx => !!bNowBuf[idx] && !prevButtons[idx];
+    const released = idx => !bNowBuf[idx] && !!prevButtons[idx];
 
-    const ls = deadzoneVec(pad.axes[0] || 0, pad.axes[1] || 0, dz);
-    const rs = deadzoneVec(pad.axes[2] || 0, pad.axes[3] || 0, dz);
-    const anyBtn = bNow.some(Boolean);
+    const ls = deadzoneVec(pad.axes[0] || 0, pad.axes[1] || 0, dz, _ls);
+    const rs = deadzoneVec(pad.axes[2] || 0, pad.axes[3] || 0, dz, _rs);
     const anyInput = anyBtn || ls.mag > 0.01 || rs.mag > 0.01;
     if (anyInput) {
-      if (inputMode !== 'gamepad') setInputMode('gamepad', activeType);
+      lastGamepadAt = performance.now();
+      if (inputMode !== 'gamepad' || !document.documentElement.classList.contains('input-gamepad')) {
+        setInputMode('gamepad', activeType);
+      }
       if (br.noteInput) br.noteInput();
     }
 
@@ -830,22 +964,20 @@ window.LO = window.LO || {};
 
     // Initial warning / "CLICK OR PRESS ANY KEY" gate: accept ANY newly pressed controller button
     if (gState === 'gate') {
-      const anyNewBtn = bNow.some((v, idx) => v && !prevButtons[idx]);
       if (anyNewBtn) {
         if (br.leaveGate) br.leaveGate();
         rumble(0.08, 0.14, 45);
       }
-      prevButtons = bNow;
+      commitButtons(btnCount);
       return;
     }
 
     // Loading screen ("PRESS ANY KEY TO CONTINUE"): accept ANY newly pressed controller button
     if (gState === 'loading') {
-      const anyNewBtn = bNow.some((v, idx) => v && !prevButtons[idx]);
       if (anyNewBtn && br.continueLoading && br.continueLoading()) {
         rumble(0.08, 0.14, 45);
       }
-      prevButtons = bNow;
+      commitButtons(btnCount);
       return;
     }
 
@@ -855,7 +987,7 @@ window.LO = window.LO || {};
         if (br.pauseToggle && br.pauseToggle()) {
           clearHeld();
           clearFocus();
-          prevButtons = bNow;
+          commitButtons(btnCount);
           return;
         }
       }
@@ -863,12 +995,12 @@ window.LO = window.LO || {};
 
     // Opening cutscene skip / co-op vote (hold A / Cross / Start)
     if (gState === 'opening') {
-      const wantSkip = bNow[STD_BTN.A] || bNow[STD_BTN.START];
+      const wantSkip = bNowBuf[STD_BTN.A] || bNowBuf[STD_BTN.START];
       if (wantSkip !== skipHeld) {
         skipHeld = wantSkip;
         LO.gamepadHold = wantSkip;
       }
-      prevButtons = bNow;
+      commitButtons(btnCount);
       return;
     } else if (skipHeld) {
       skipHeld = false;
@@ -881,10 +1013,7 @@ window.LO = window.LO || {};
       if (pressed(STD_BTN.DLEFT) || pressed(STD_BTN.LB)) fireKey('ArrowLeft');
       if (pressed(STD_BTN.DRIGHT) || pressed(STD_BTN.RB)) fireKey('ArrowRight');
       if (pressed(STD_BTN.Y)) fireKey('KeyV');
-      if (Math.abs(rs.x) > 0.05 || Math.abs(rs.y) > 0.05) {
-        // Spectate camera hint — ignore gently
-      }
-      prevButtons = bNow;
+      commitButtons(btnCount);
       return;
     }
 
@@ -895,9 +1024,10 @@ window.LO = window.LO || {};
 
       // Analog movement (Left Stick)
       if (ls.mag > 0.01) {
-        const vec = { x: ls.x, y: ls.y };
-        LO.gamepadStick = vec;
-        br.setMove(vec);
+        _gpMoveVec.x = ls.x;
+        _gpMoveVec.y = ls.y;
+        LO.gamepadStick = _gpMoveVec;
+        br.setMove(_gpMoveVec);
       } else if (LO.gamepadStick) {
         LO.gamepadStick = null;
         br.setMove(null);
@@ -967,7 +1097,7 @@ window.LO = window.LO || {};
       // Back / View / Share: Town Map
       if (pressed(STD_BTN.BACK)) br.press('map');
 
-      prevButtons = bNow;
+      commitButtons(btnCount);
       return;
     }
 
@@ -980,7 +1110,7 @@ window.LO = window.LO || {};
     if (pressed(STD_BTN.TOUCHPAD)) {
       setCursorMode(!cursorMode);
       rumble(0.06, 0.14, 40);
-      prevButtons = bNow;
+      commitButtons(btnCount);
       return;
     }
 
@@ -1004,8 +1134,8 @@ window.LO = window.LO || {};
         const under = document.elementFromPoint ? document.elementFromPoint(cursorX, cursorY) : null;
         applyScrollBy(under, rs.x * scrollSpeed * dt, rs.y * scrollSpeed * dt);
         updateCursorHover(cursorX, cursorY);
-      } else if (bNow[STD_BTN.DUP] || bNow[STD_BTN.DDOWN]) {
-        const sDir = bNow[STD_BTN.DUP] ? -1 : 1;
+      } else if (bNowBuf[STD_BTN.DUP] || bNowBuf[STD_BTN.DDOWN]) {
+        const sDir = bNowBuf[STD_BTN.DUP] ? -1 : 1;
         const under = document.elementFromPoint ? document.elementFromPoint(cursorX, cursorY) : null;
         applyScrollBy(under, 0, sDir * 680 * dt);
         updateCursorHover(cursorX, cursorY);
@@ -1014,7 +1144,7 @@ window.LO = window.LO || {};
       if (pressed(STD_BTN.A) || pressed(STD_BTN.RT)) {
         if (clickAtCursor(cursorX, cursorY)) rumble(0.06, 0.12, 35);
       }
-      if (!bNow[STD_BTN.A] && !bNow[STD_BTN.RT] && cursorDragRange) {
+      if (!bNowBuf[STD_BTN.A] && !bNowBuf[STD_BTN.RT] && cursorDragRange) {
         cursorDragRange = null;
       }
       if (pressed(STD_BTN.X)) {
@@ -1023,13 +1153,13 @@ window.LO = window.LO || {};
       if (pressed(STD_BTN.B)) {
         if (!clickMenuBack()) setCursorMode(false);
       }
-      prevButtons = bNow;
+      commitButtons(btnCount);
       return;
     }
 
     // Menu navigation when not typing in a text field
     if (isTextInputFocused()) {
-      prevButtons = bNow;
+      commitButtons(btnCount);
       return;
     }
 
@@ -1040,10 +1170,10 @@ window.LO = window.LO || {};
     }
 
     let dir = '';
-    if (bNow[STD_BTN.DUP] || ls.y < -0.55) dir = 'up';
-    else if (bNow[STD_BTN.DDOWN] || ls.y > 0.55) dir = 'down';
-    else if (bNow[STD_BTN.DLEFT] || ls.x < -0.55) dir = 'left';
-    else if (bNow[STD_BTN.DRIGHT] || ls.x > 0.55) dir = 'right';
+    if (bNowBuf[STD_BTN.DUP] || ls.y < -0.55) dir = 'up';
+    else if (bNowBuf[STD_BTN.DDOWN] || ls.y > 0.55) dir = 'down';
+    else if (bNowBuf[STD_BTN.DLEFT] || ls.x < -0.55) dir = 'left';
+    else if (bNowBuf[STD_BTN.DRIGHT] || ls.x > 0.55) dir = 'right';
 
     if (dir) {
       if (dir !== menuNavDir) {
@@ -1072,7 +1202,7 @@ window.LO = window.LO || {};
       clickMenuBack();
     }
 
-    prevButtons = bNow;
+    commitButtons(btnCount);
   }
 
   function onConnected(e) {
@@ -1082,9 +1212,11 @@ window.LO = window.LO || {};
     activeName = friendlyName(pad.id);
     activeType = detectPadType(pad.id);
     connected = true;
-    prevButtons = [];
+    clearButtons();
     if (isEnabled()) {
+      lastGamepadAt = performance.now();
       setInputMode('gamepad', activeType);
+      nudgeCursorHide();
       showToast(activeName + ' connected');
       rumble(0.15, 0.25, 110);
     }
@@ -1105,7 +1237,7 @@ window.LO = window.LO || {};
 
   function onBlurOrHide() {
     clearHeld();
-    prevButtons = [];
+    clearButtons();
   }
 
   function onRealMouseMove(e) {
@@ -1119,27 +1251,36 @@ window.LO = window.LO || {};
     if (dist < 8) return;
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
+    lastKbmAt = performance.now();
     if (inputMode === 'gamepad') setInputMode('kbm');
   }
 
   function onRealMouseDown(e) {
     if (!e || !e.isTrusted) return;
+    lastKbmAt = performance.now();
     if (inputMode === 'gamepad') setInputMode('kbm');
   }
 
   function onRealKeyDown(e) {
     if (!e || !e.isTrusted) return;
+    lastKbmAt = performance.now();
     if (inputMode === 'gamepad') setInputMode('kbm');
   }
 
   function onRealTouchStart(e) {
     if (!e || !e.isTrusted) return;
+    lastKbmAt = performance.now();
     if (inputMode === 'gamepad') setInputMode('touch');
   }
 
   function start() {
     if (typeof window === 'undefined') return;
-    setInputMode(LO.isTouch ? 'touch' : 'kbm');
+    if (inputMode !== 'gamepad' && !connected) {
+      setInputMode(LO.isTouch ? 'touch' : 'kbm');
+    } else {
+      applyCursorClasses(inputMode === 'gamepad');
+      if (inputMode === 'gamepad') nudgeCursorHide();
+    }
     window.addEventListener('gamepadconnected', onConnected);
     window.addEventListener('gamepaddisconnected', onDisconnected);
     window.addEventListener('mousemove', onRealMouseMove, { passive: true });
@@ -1150,8 +1291,10 @@ window.LO = window.LO || {};
     window.addEventListener('blur', onBlurOrHide);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) onBlurOrHide();
+      else checkInputWatchdog();
     });
     if (!rafId) rafId = requestAnimationFrame(poll);
+    if (!watchdogTimer) watchdogTimer = setInterval(checkInputWatchdog, 250);
   }
 
   if (document.readyState === 'loading') {
