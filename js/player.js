@@ -614,6 +614,7 @@
       return false;
     }
     this.adrenalineShots--;
+    if (this.adrenalineShots <= 0 && this.equippedItem === 'adrenaline') this.equippedItem = null;
     this.runItemsUsed = (this.runItemsUsed || 0) + 1;
     // Bypass long cooldown so emergency syringe always fires
     this.adrenalineCooldown = 0;
@@ -1575,6 +1576,7 @@
     const infRocks = !!(LO.admin && LO.admin.infRocks);
     if (!infRocks && this.rocks <= 0) { this.hint && this.hint('No rocks. Look for them on the ground.'); return; }
     if (!infRocks) this.rocks--;
+    if (!infRocks && this.rocks <= 0 && this.equippedItem === 'rock') this.equippedItem = null;
     const dir = _throwDir;
     this.camera.getWorldDirection(dir);
     const mesh = new THREE.Mesh(rockGeo, rockMat);
@@ -1799,8 +1801,39 @@
     flrGrp.visible = false;
     this.flareTipSprite = flrTipSprite;
 
-    this.rightHand.anchor.add(batGrp, bndGrp, flrGrp);
-    this.handItemModels = { battery: batGrp, bandage: bndGrp, flare: flrGrp };
+    // ---- 3D Item: Adrenaline Shot ----
+    const adrGrp = new THREE.Group();
+    const adrBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.011, 0.011, 0.095, 8),
+      new THREE.MeshLambertMaterial({ color: 0xd9e8df, emissive: 0x0c2416 })
+    );
+    const adrFluid = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0085, 0.0085, 0.056, 8),
+      new THREE.MeshBasicMaterial({ color: 0x39ff88 })
+    );
+    adrFluid.position.y = -0.006;
+    const adrCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.013, 0.013, 0.018, 8),
+      new THREE.MeshLambertMaterial({ color: 0x1b1e24 })
+    );
+    adrCap.position.y = 0.050;
+    const adrPlunger = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.006, 0.006, 0.032, 6),
+      new THREE.MeshLambertMaterial({ color: 0xd11a1a, emissive: 0x260404 })
+    );
+    adrPlunger.position.y = -0.062;
+    adrGrp.add(adrBody, adrFluid, adrCap, adrPlunger);
+    adrGrp.visible = false;
+
+    // ---- 3D Item: Rock (reuses projectile rockGeo / rockMat) ----
+    const rckGrp = new THREE.Group();
+    const rckMesh = new THREE.Mesh(rockGeo, rockMat);
+    rckMesh.scale.setScalar(0.30);
+    rckGrp.add(rckMesh);
+    rckGrp.visible = false;
+
+    this.rightHand.anchor.add(batGrp, bndGrp, flrGrp, adrGrp, rckGrp);
+    this.handItemModels = { battery: batGrp, bandage: bndGrp, flare: flrGrp, adrenaline: adrGrp, rock: rckGrp };
 
     // Shared projectile glow material & hidden warmup mesh so first flare throw triggers zero uploads/compiles
     if (this.scene && !this._flareWarmupMesh) {
@@ -1822,6 +1855,8 @@
         batVis: this.handItemModels && this.handItemModels.battery ? this.handItemModels.battery.visible : false,
         bndVis: this.handItemModels && this.handItemModels.bandage ? this.handItemModels.bandage.visible : false,
         flrVis: this.handItemModels && this.handItemModels.flare ? this.handItemModels.flare.visible : false,
+        adrVis: this.handItemModels && this.handItemModels.adrenaline ? this.handItemModels.adrenaline.visible : false,
+        rckVis: this.handItemModels && this.handItemModels.rock ? this.handItemModels.rock.visible : false,
         tipScale: this.flareTipSprite ? this.flareTipSprite.scale.x : 0,
         handInt: this.handLight ? this.handLight.intensity : 0,
         flarePoolInt: this.flareLightPool && this.flareLightPool[0] ? this.flareLightPool[0].intensity : 0,
@@ -1834,6 +1869,8 @@
         if (this.handItemModels.battery) this.handItemModels.battery.visible = true;
         if (this.handItemModels.bandage) this.handItemModels.bandage.visible = true;
         if (this.handItemModels.flare) this.handItemModels.flare.visible = true;
+        if (this.handItemModels.adrenaline) this.handItemModels.adrenaline.visible = true;
+        if (this.handItemModels.rock) this.handItemModels.rock.visible = true;
       }
       if (this.flareTipSprite) this.flareTipSprite.scale.set(0.14, 0.14, 1);
       if (this.handLight) this.handLight.intensity = 0.55;
@@ -1856,6 +1893,8 @@
         if (this.handItemModels.battery) this.handItemModels.battery.visible = pr.batVis;
         if (this.handItemModels.bandage) this.handItemModels.bandage.visible = pr.bndVis;
         if (this.handItemModels.flare) this.handItemModels.flare.visible = pr.flrVis;
+        if (this.handItemModels.adrenaline) this.handItemModels.adrenaline.visible = pr.adrVis;
+        if (this.handItemModels.rock) this.handItemModels.rock.visible = pr.rckVis;
       }
       if (this.flareTipSprite) this.flareTipSprite.scale.set(pr.tipScale, pr.tipScale, 1);
       if (this.handLight) this.handLight.intensity = pr.handInt;
@@ -1881,7 +1920,22 @@
     if (type === 'battery') return this.batteries || 0;
     if (type === 'bandage') return this.bandages || 0;
     if (type === 'flare') return this.flares || 0;
+    if (type === 'nvg') return this.hasNvg ? 1 : 0;
+    if (type === 'tracker') return this.hasTracker ? 1 : 0;
+    if (type === 'adrenaline') return this.adrenalineShots || 0;
+    if (type === 'rock') return this.rocks || 0;
     return 0;
+  };
+
+  Player.prototype.canSelectItem = function (type) {
+    if (type === 'battery') return hasInfBattery() || (this.batteries || 0) > 0;
+    if (type === 'bandage') return !activeDiff().noBandages && (this.bandages || 0) > 0;
+    if (type === 'flare') return (this.flares || 0) > 0;
+    if (type === 'nvg') return !!this.hasNvg && (!LO.ver || LO.ver().v292);
+    if (type === 'tracker') return !!this.hasTracker;
+    if (type === 'adrenaline') return (this.adrenalineShots || 0) > 0;
+    if (type === 'rock') return (!LO.ver || LO.ver().rocks) && (!!(LO.admin && LO.admin.infRocks) || (this.rocks || 0) > 0);
+    return false;
   };
 
   Player.prototype.holsterItem = function () {
@@ -1895,17 +1949,25 @@
   Player.prototype.selectItem = function (type) {
     if (!this.enabled || this.downed || this.alive === false || this.adminFrozen) return false;
     if (this.hidden || this.onLadder || this.onZipline || this.mapOpen) return false;
-    if (type !== 'battery' && type !== 'bandage' && type !== 'flare') return false;
+    const valid = type === 'battery' || type === 'bandage' || type === 'flare' ||
+      type === 'nvg' || type === 'tracker' || type === 'adrenaline' || type === 'rock';
+    if (!valid) return false;
     if (this.handAnim && this.handAnim.mode === 'using') return false;
 
-    const count = this.getItemCount(type);
-    const infBat = type === 'battery' && hasInfBattery();
-    if (!infBat && count <= 0) {
+    if (!this.canSelectItem(type)) {
       if (this.equippedItem === type) this.equippedItem = null;
       LO.audio.click && LO.audio.click(false);
       this.onItemEmpty && this.onItemEmpty(type);
-      const emptyMsg = type === 'battery' ? 'No spare batteries.' : type === 'bandage' ? 'No bandages carried.' : 'No noise flares carried.';
-      this.hint && this.hint(emptyMsg);
+      const emptyMsgs = {
+        battery: 'No spare batteries.',
+        bandage: 'No bandages carried.',
+        flare: 'No noise flares carried.',
+        nvg: 'Night Vision Goggles not acquired.',
+        tracker: 'Motion Tracker is locked.',
+        adrenaline: 'No Adrenaline Shots carried.',
+        rock: 'No rocks carried.',
+      };
+      this.hint && this.hint(emptyMsgs[type] || 'Item unavailable.');
       return false;
     }
 
@@ -1930,14 +1992,13 @@
     if (this.hidden || this.onLadder || this.onZipline || this.mapOpen || this.cameraUp) return false;
     if (this.handAnim && this.handAnim.mode === 'using') return false;
 
-    const infBat = hasInfBattery();
     const order = [null];
-    const slotOrder = (LO.Settings && LO.Settings.getSlotOrder) ? LO.Settings.getSlotOrder() : ['battery', 'bandage', 'flare'];
+    const slotOrder = (LO.Settings && LO.Settings.getSlotOrder)
+      ? LO.Settings.getSlotOrder()
+      : ['battery', 'bandage', 'flare', 'nvg', 'tracker', 'adrenaline', 'rock'];
     for (let i = 0; i < slotOrder.length; i++) {
       const id = slotOrder[i];
-      if (id === 'battery' && (infBat || (this.batteries || 0) > 0)) order.push('battery');
-      else if (id === 'bandage' && (this.bandages || 0) > 0) order.push('bandage');
-      else if (id === 'flare' && (this.flares || 0) > 0) order.push('flare');
+      if (this.canSelectItem(id)) order.push(id);
     }
     if (order.length <= 1) {
       if (this.equippedItem) this.holsterItem();
@@ -1959,6 +2020,10 @@
     if (this.equippedItem === 'battery') return this.useBattery();
     if (this.equippedItem === 'bandage') return this.useBandage();
     if (this.equippedItem === 'flare') return this.throwFlare();
+    if (this.equippedItem === 'nvg') return this.toggleNvg();
+    if (this.equippedItem === 'tracker') return this.triggerTracker();
+    if (this.equippedItem === 'adrenaline') return this.useAdrenalineShot();
+    if (this.equippedItem === 'rock') return this.throwRock();
     return false;
   };
 
@@ -2020,14 +2085,17 @@
       if (anim.t >= anim.dur) {
         this.handAnim = null;
         anim = null;
-        if (this.equippedItem && this.getItemCount(this.equippedItem) <= 0 && !(this.equippedItem === 'battery' && hasInfBattery())) {
+        const keepEq = (this.equippedItem === 'battery' && hasInfBattery()) ||
+          (this.equippedItem === 'rock' && LO.admin && LO.admin.infRocks);
+        if (this.equippedItem && this.getItemCount(this.equippedItem) <= 0 && !keepEq) {
           this.equippedItem = null;
         }
       }
     }
 
+    const models = this.handItemModels || {};
     const activeItem = anim ? anim.item : (canHold ? this.equippedItem : null);
-    const wantRaised = canHold && !!activeItem;
+    const wantRaised = canHold && !!(activeItem && models[activeItem]);
     const riseRate = wantRaised ? 9.5 : 11.5;
     this.handRaise = Math.max(0, Math.min(1, (this.handRaise || 0) + (wantRaised ? 1 : -1) * stepDt * riseRate));
     this.handSwitchT = Math.max(0, (this.handSwitchT || 0) - stepDt * 4.2);
@@ -2046,11 +2114,12 @@
     const switchDip = Math.sin(swX * Math.PI) * 0.11;
 
     // Show only the active 3D item (except after flare release mid-throw!)
-    const models = this.handItemModels || {};
     const flareReleased = !!(anim && anim.item === 'flare' && anim.t >= 0.11 && !this._pendingFlare);
     if (models.battery) models.battery.visible = activeItem === 'battery';
     if (models.bandage) models.bandage.visible = activeItem === 'bandage' && !(anim && anim.item === 'bandage' && anim.t > 0.24 && anim.t < 0.62);
     if (models.flare) models.flare.visible = activeItem === 'flare' && !flareReleased;
+    if (models.adrenaline) models.adrenaline.visible = activeItem === 'adrenaline';
+    if (models.rock) models.rock.visible = activeItem === 'rock';
 
     // Base rest pose per item + tactile sway
     const sx = (this.swayX || 0) * 0.022;
@@ -2088,6 +2157,20 @@
       if (this.rightHand) {
         this.rightHand.fingers.rotation.x = 0.35;
         this.rightHand.thumb.rotation.z = -0.22;
+      }
+    } else if (activeItem === 'adrenaline') {
+      rx += 0.01; ry -= 0.01;
+      rRotX += 0.28; rRotZ -= 0.16;
+      if (this.rightHand) {
+        this.rightHand.fingers.rotation.x = 0.32;
+        this.rightHand.thumb.rotation.z = -0.20;
+      }
+    } else if (activeItem === 'rock') {
+      rx -= 0.01; ry -= 0.01;
+      rRotX += 0.12; rRotZ += 0.08;
+      if (this.rightHand) {
+        this.rightHand.fingers.rotation.x = 0.42;
+        this.rightHand.thumb.rotation.z = -0.18;
       }
     }
 

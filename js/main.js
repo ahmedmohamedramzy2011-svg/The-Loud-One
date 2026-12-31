@@ -9752,7 +9752,7 @@
       if (slN) {
         slN.hidden = !nvgShowSlot;
         slN.classList.toggle('empty', !nvgHas);
-        slN.classList.toggle('equipped', nvgOn);
+        slN.classList.toggle('equipped', nvgOn || player.equippedItem === 'nvg');
         slN.classList.toggle('nvg-active', nvgOn);
       }
       if (ctN) {
@@ -9807,7 +9807,7 @@
       if (slT) {
         slT.hidden = !hasTrk;
         slT.classList.toggle('empty', trkCd > 0.05);
-        slT.classList.toggle('equipped', pulseActive);
+        slT.classList.toggle('equipped', pulseActive || player.equippedItem === 'tracker');
       }
       if (ctT) ctT.textContent = trkCd > 0.05 ? `${Math.ceil(trkCd)}s` : 'RDY';
     }
@@ -9919,13 +9919,18 @@
         battery: hudEl('slotBat', () => $('slot-bat')),
         bandage: hudEl('slotBnd', () => $('slot-bnd')),
         flare: hudEl('slotFlr', () => $('slot-flr')),
+        nvg: hudEl('slotNvg', () => $('slot-nvg')),
+        tracker: hudEl('slotTrk', () => $('slot-trk')),
+        adrenaline: hudEl('slotAdr', () => $('slot-adr')),
+        rock: hudEl('slotRck', () => $('slot-rck')),
       };
       Object.keys(slotMap).forEach(k => {
         const el = slotMap[k];
         if (!el) return;
-        const isEq = eqNow === k;
+        const keepActive = (k === 'nvg' && nvgOn) || (k === 'tracker' && pulseActive);
+        const isEq = eqNow === k || keepActive;
         el.classList.toggle('equipped', isEq);
-        if (isEq) triggerItemSlotClass(el, 'anim-equip', 380);
+        if (eqNow === k) triggerItemSlotClass(el, 'anim-equip', 380);
         else if (prevEq === k && !el.classList.contains('anim-consume')) triggerItemSlotClass(el, 'anim-holster', 260);
       });
     }
@@ -9934,12 +9939,28 @@
     if (eh) {
       if (eqHintShow !== _hc.equipHintVis) { _hc.equipHintVis = eqHintShow; eh.hidden = !eqHintShow; }
       if (eqHintShow) {
+        const isGp = !!(LO.gamepad && LO.gamepad.isActive && LO.gamepad.isActive());
+        const gpG = isGp && LO.gamepad.getGlyphs ? LO.gamepad.getGlyphs() : null;
+        const useBtn = gpG ? gpG.rt : 'CLICK';
+        const cycHint = gpG ? `${gpG.lb}/${gpG.rb} HOLSTER` : 'SCROLL HOLSTER';
         const kf = (act, fb) => (LO.Settings && LO.Settings.getKeybind && LO.Settings.formatKeyCode) ? LO.Settings.formatKeyCode(LO.Settings.getKeybind(act)) : fb;
-        const hintStr = eqNow === 'battery'
-          ? (LO.isTouch ? 'TAP BATTERY TO LOAD (+45%)' : `[CLICK / ${kf('slotBattery', '1')}] LOAD BATTERY  ·  SCROLL HOLSTER`)
-          : eqNow === 'bandage'
-            ? (LO.isTouch ? 'TAP BANDAGE TO HEAL (+40 HP)' : `[CLICK / ${kf('slotBandage', '2')}] APPLY BANDAGE  ·  SCROLL HOLSTER`)
-            : (LO.isTouch ? 'TAP FLARE TO THROW DECOY' : `[CLICK / ${kf('slotFlare', '3')}] THROW FLARE  ·  SCROLL HOLSTER`);
+        let hintStr = '';
+        if (eqNow === 'battery') {
+          hintStr = LO.isTouch && !isGp ? 'TAP BATTERY TO LOAD (+45%)' : `[${useBtn}${gpG ? '' : ' / ' + kf('slotBattery', '1')}] LOAD BATTERY  ·  ${cycHint}`;
+        } else if (eqNow === 'bandage') {
+          hintStr = LO.isTouch && !isGp ? 'TAP BANDAGE TO HEAL (+40 HP)' : `[${useBtn}${gpG ? '' : ' / ' + kf('slotBandage', '2')}] APPLY BANDAGE  ·  ${cycHint}`;
+        } else if (eqNow === 'flare') {
+          hintStr = LO.isTouch && !isGp ? 'TAP FLARE TO THROW DECOY' : `[${useBtn}${gpG ? '' : ' / ' + kf('slotFlare', '3')}] THROW FLARE  ·  ${cycHint}`;
+        } else if (eqNow === 'nvg') {
+          const nvgLbl = player.nvgOn ? 'DISABLE NIGHT VISION' : 'ENABLE NIGHT VISION';
+          hintStr = LO.isTouch && !isGp ? `TAP NVG TO ${player.nvgOn ? 'DISABLE' : 'ENABLE'}` : `[${useBtn}${gpG ? ' / ↑' : ' / ' + kf('nvg', '4')}] ${nvgLbl}  ·  ${cycHint}`;
+        } else if (eqNow === 'tracker') {
+          hintStr = LO.isTouch && !isGp ? 'TAP TRACKER TO PING' : `[${useBtn}${gpG ? ' / →' : ' / ' + kf('motionTracker', '5')}] PING TRACKER  ·  ${cycHint}`;
+        } else if (eqNow === 'adrenaline') {
+          hintStr = LO.isTouch && !isGp ? 'TAP ADRENALINE TO INJECT' : `[${useBtn}${gpG ? ' / ↓' : ' / ' + kf('adrenaline', '6')}] INJECT ADRENALINE  ·  ${cycHint}`;
+        } else if (eqNow === 'rock') {
+          hintStr = LO.isTouch && !isGp ? 'TAP ROCK TO THROW' : `[${useBtn}${gpG ? ' / ' + gpG.r3 : ' / ' + kf('throwRock', 'G')}] THROW ROCK  ·  ${cycHint}`;
+        }
         if (hintStr !== _hc.equipHintTxt) { _hc.equipHintTxt = hintStr; eh.textContent = hintStr; }
       }
     }
@@ -14762,6 +14783,7 @@ function boot() {
       LO.events.addEventListener('inputmode', () => {
         _hc.prompt = '';
         _hc.nvgFlashTxt = '';
+        _hc.equipHintTxt = '';
         _lastCutSkipText = '';
         if (typeof updateCutSkipUI === 'function') updateCutSkipUI();
       });

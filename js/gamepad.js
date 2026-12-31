@@ -23,6 +23,7 @@ window.LO = window.LO || {};
     DDOWN: 13,
     DLEFT: 14,
     DRIGHT: 15,
+    TOUCHPAD: 17, // PS4/PS5 DualShock / DualSense touchpad click
   };
 
   let activeIndex = -1;
@@ -44,6 +45,13 @@ window.LO = window.LO || {};
   let focusedEl = null;
   let lastMouseX = null;
   let lastMouseY = null;
+  let cursorMode = false;
+  let cursorX = (typeof window !== 'undefined' ? window.innerWidth * 0.5 : 400);
+  let cursorY = (typeof window !== 'undefined' ? window.innerHeight * 0.5 : 300);
+  let cursorEl = null;
+  let cursorHoverEl = null;
+  let cursorDragRange = null;
+  let cursorClickTimer = null;
   const origPrompts = {};
 
   function bridge() { return LO.gamepadBridge || null; }
@@ -208,6 +216,7 @@ window.LO = window.LO || {};
           try { ae.blur(); } catch (e) {}
         }
       } else {
+        setCursorMode(false, true);
         clearFocus();
       }
     }
@@ -548,6 +557,196 @@ window.LO = window.LO || {};
     return false;
   }
 
+  // ---------- Virtual Mouse Cursor Mode (PS5 Touchpad) ----------
+  function ensureCursorEl() {
+    if (cursorEl && document.body && document.body.contains(cursorEl)) return cursorEl;
+    if (typeof document === 'undefined' || !document.body) return null;
+    cursorEl = document.createElement('div');
+    cursorEl.id = 'gp-cursor';
+    cursorEl.setAttribute('aria-hidden', 'true');
+    cursorEl.innerHTML = '<svg viewBox="0 0 28 28" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">' +
+      '<path d="M5 3.5L22.5 13.8L14.3 15.6L11.2 23.8L5 3.5Z" fill="#101116" stroke="#f5f0e6" stroke-width="1.8" stroke-linejoin="round"/>' +
+      '<path d="M6.8 6.4L19.4 13.7L13.2 15.1L10.9 21.1L6.8 6.4Z" fill="#d11a1a" fill-opacity="0.32"/>' +
+      '</svg>';
+    document.body.appendChild(cursorEl);
+    return cursorEl;
+  }
+
+  function updateCursorPosDOM() {
+    const el = ensureCursorEl();
+    if (!el) return;
+    el.style.transform = `translate3d(${Math.round(cursorX)}px, ${Math.round(cursorY)}px, 0)`;
+  }
+
+  function clearCursorHover() {
+    if (cursorHoverEl && cursorHoverEl.classList) {
+      cursorHoverEl.classList.remove('gp-cursor-hover');
+      try {
+        cursorHoverEl.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, cancelable: true, clientX: cursorX, clientY: cursorY }));
+      } catch (e) {}
+    }
+    cursorHoverEl = null;
+  }
+
+  function setCursorMode(on, silent) {
+    const want = !!on;
+    if (want === cursorMode) return;
+    cursorMode = want;
+    cursorDragRange = null;
+    if (document.body) document.body.classList.toggle('gp-cursor-active', cursorMode);
+    if (cursorMode) {
+      clearFocus();
+      cursorX = Math.max(8, Math.min(window.innerWidth - 8, cursorX || window.innerWidth * 0.5));
+      cursorY = Math.max(8, Math.min(window.innerHeight - 8, cursorY || window.innerHeight * 0.5));
+      const el = ensureCursorEl();
+      if (el) el.classList.add('visible');
+      updateCursorPosDOM();
+      updateCursorHover(cursorX, cursorY);
+      if (!silent) {
+        const g = getGlyphs();
+        showToast(`Virtual mouse ON — L-Stick move · R-Stick scroll · ${g.confirm} click`);
+      }
+    } else {
+      clearCursorHover();
+      if (cursorEl) cursorEl.classList.remove('visible', 'clicking');
+      if (!silent) showToast('Virtual mouse OFF');
+    }
+  }
+
+  function getInteractiveAt(el) {
+    if (!el || !el.closest) return null;
+    return el.closest('button, [role="button"], a[href], input, select, textarea, summary, label, .settings-tab, .upd li, #v1-secret-dot');
+  }
+
+  function dispatchPointer(type, target, x, y) {
+    if (!target) return;
+    try {
+      const opts = { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 };
+      if (typeof PointerEvent === 'function' && type.indexOf('pointer') === 0) {
+        target.dispatchEvent(new PointerEvent(type, opts));
+      } else {
+        target.dispatchEvent(new MouseEvent(type, opts));
+      }
+    } catch (e) {}
+  }
+
+  function updateCursorHover(x, y) {
+    const raw = document.elementFromPoint ? document.elementFromPoint(x, y) : null;
+    const hit = getInteractiveAt(raw) || raw;
+    if (hit !== cursorHoverEl) {
+      clearCursorHover();
+      cursorHoverEl = hit;
+      if (cursorHoverEl && cursorHoverEl !== document.body && cursorHoverEl !== document.documentElement) {
+        if (getInteractiveAt(cursorHoverEl) && cursorHoverEl.classList) {
+          cursorHoverEl.classList.add('gp-cursor-hover');
+        }
+        dispatchPointer('pointerover', cursorHoverEl, x, y);
+        dispatchPointer('mouseover', cursorHoverEl, x, y);
+      }
+    }
+    if (raw) {
+      dispatchPointer('pointermove', raw, x, y);
+      dispatchPointer('mousemove', raw, x, y);
+    }
+  }
+
+  function isScrollableY(el) {
+    if (!el || el === document.body || el === document.documentElement) return false;
+    if (el.scrollHeight <= el.clientHeight + 2) return false;
+    const cs = window.getComputedStyle(el);
+    const oy = cs.overflowY;
+    return oy === 'auto' || oy === 'scroll' || oy === 'overlay';
+  }
+
+  function isScrollableX(el) {
+    if (!el || el === document.body || el === document.documentElement) return false;
+    if (el.scrollWidth <= el.clientWidth + 2) return false;
+    const cs = window.getComputedStyle(el);
+    const ox = cs.overflowX;
+    return ox === 'auto' || ox === 'scroll' || ox === 'overlay';
+  }
+
+  function findScrollContainer(startEl, axis) {
+    const check = axis === 'x' ? isScrollableX : isScrollableY;
+    let cur = startEl;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      if (check(cur)) return cur;
+      cur = cur.parentElement;
+    }
+    const root = getActiveOverlayRoot();
+    if (root) {
+      const preferred = root.querySelectorAll('.settings-body, .panel-body, .modal-body, .panel, .upd-list, .settings-group.active');
+      for (let i = 0; i < preferred.length; i++) {
+        if (check(preferred[i])) return preferred[i];
+      }
+      if (check(root)) return root;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+
+  function applyScrollBy(startEl, dx, dy) {
+    if (Math.abs(dy) > 0.01) {
+      const scY = findScrollContainer(startEl, 'y');
+      if (scY) scY.scrollTop += dy;
+    }
+    if (Math.abs(dx) > 0.01) {
+      const scX = findScrollContainer(startEl, 'x');
+      if (scX) scX.scrollLeft += dx;
+    }
+  }
+
+  function setRangeFromCursor(range, x) {
+    if (!range || range.disabled) return;
+    const r = range.getBoundingClientRect();
+    if (r.width <= 1) return;
+    const t = Math.max(0, Math.min(1, (x - r.left) / r.width));
+    const min = isFinite(parseFloat(range.min)) ? parseFloat(range.min) : 0;
+    const max = isFinite(parseFloat(range.max)) ? parseFloat(range.max) : 1;
+    const step = parseFloat(range.step) || 0.01;
+    let val = min + t * (max - min);
+    val = Math.round(val / step) * step;
+    val = Math.max(min, Math.min(max, val));
+    range.value = String(val);
+    range.dispatchEvent(new Event('input', { bubbles: true }));
+    range.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function pulseCursorClick() {
+    const el = ensureCursorEl();
+    if (!el) return;
+    el.classList.add('clicking');
+    if (cursorClickTimer) clearTimeout(cursorClickTimer);
+    cursorClickTimer = setTimeout(() => {
+      if (cursorEl) cursorEl.classList.remove('clicking');
+      cursorClickTimer = null;
+    }, 120);
+  }
+
+  function clickAtCursor(x, y) {
+    const raw = document.elementFromPoint ? document.elementFromPoint(x, y) : null;
+    if (!raw) return false;
+    pulseCursorClick();
+    const target = getInteractiveAt(raw) || raw;
+    if (target.tagName === 'INPUT' && (target.type || '').toLowerCase() === 'range') {
+      cursorDragRange = target;
+      setRangeFromCursor(target, x);
+      return true;
+    }
+    dispatchPointer('pointerdown', raw, x, y);
+    dispatchPointer('mousedown', raw, x, y);
+    dispatchPointer('pointerup', raw, x, y);
+    dispatchPointer('mouseup', raw, x, y);
+    if (typeof target.focus === 'function' && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+      try { target.focus({ preventScroll: true }); } catch (e) {}
+    }
+    if (typeof target.click === 'function') {
+      target.click();
+    } else if (typeof raw.click === 'function') {
+      raw.click();
+    }
+    return true;
+  }
+
   // ---------- Main Frame Poll ----------
   function poll(ts) {
     rafId = requestAnimationFrame(poll);
@@ -588,7 +787,8 @@ window.LO = window.LO || {};
     const invertY = !!(S.gamepadInvertY || S.invertY);
 
     const bNow = [];
-    for (let i = 0; i < 16; i++) {
+    const btnCount = Math.max(18, (pad.buttons && pad.buttons.length) || 16);
+    for (let i = 0; i < btnCount; i++) {
       if (i === STD_BTN.LT) bNow[i] = btnDown(pad, i, 0.35);
       else if (i === STD_BTN.RT) bNow[i] = btnDown(pad, i, 0.45);
       else bNow[i] = btnDown(pad, i);
@@ -670,6 +870,7 @@ window.LO = window.LO || {};
 
     // Gameplay mode
     if (gState === 'play' && br.isReady() && !blocked) {
+      if (cursorMode) setCursorMode(false, true);
       clearFocus();
 
       // Analog movement (Left Stick)
@@ -755,10 +956,67 @@ window.LO = window.LO || {};
       clearHeld();
     }
 
+    // PS5 Touchpad click toggles virtual mouse cursor mode in menus & overlays
+    if (pressed(STD_BTN.TOUCHPAD)) {
+      setCursorMode(!cursorMode);
+      rumble(0.06, 0.14, 40);
+      prevButtons = bNow;
+      return;
+    }
+
+    // Virtual mouse cursor mode (move with L-Stick, fast scroll with R-Stick, click/drag with Cross or R2)
+    if (cursorMode) {
+      if (ls.mag > 0.01) {
+        const accel = Math.pow(ls.mag, 1.35);
+        const speed = 780 * Math.max(0.55, Math.min(2.0, sens));
+        cursorX = Math.max(4, Math.min(window.innerWidth - 4, cursorX + (ls.x / ls.mag) * accel * speed * dt));
+        cursorY = Math.max(4, Math.min(window.innerHeight - 4, cursorY + (ls.y / ls.mag) * accel * speed * dt));
+        updateCursorPosDOM();
+        if (cursorDragRange) {
+          setRangeFromCursor(cursorDragRange, cursorX);
+        } else {
+          updateCursorHover(cursorX, cursorY);
+        }
+      }
+
+      if (rs.mag > 0.01) {
+        const scrollSpeed = 1150 * Math.pow(rs.mag, 1.25);
+        const under = document.elementFromPoint ? document.elementFromPoint(cursorX, cursorY) : null;
+        applyScrollBy(under, rs.x * scrollSpeed * dt, rs.y * scrollSpeed * dt);
+        updateCursorHover(cursorX, cursorY);
+      } else if (bNow[STD_BTN.DUP] || bNow[STD_BTN.DDOWN]) {
+        const sDir = bNow[STD_BTN.DUP] ? -1 : 1;
+        const under = document.elementFromPoint ? document.elementFromPoint(cursorX, cursorY) : null;
+        applyScrollBy(under, 0, sDir * 680 * dt);
+        updateCursorHover(cursorX, cursorY);
+      }
+
+      if (pressed(STD_BTN.A) || pressed(STD_BTN.RT)) {
+        if (clickAtCursor(cursorX, cursorY)) rumble(0.06, 0.12, 35);
+      }
+      if (!bNow[STD_BTN.A] && !bNow[STD_BTN.RT] && cursorDragRange) {
+        cursorDragRange = null;
+      }
+      if (pressed(STD_BTN.X)) {
+        if (clickMenuQuickStart()) rumble(0.1, 0.18, 55);
+      }
+      if (pressed(STD_BTN.B)) {
+        if (!clickMenuBack()) setCursorMode(false);
+      }
+      prevButtons = bNow;
+      return;
+    }
+
     // Menu navigation when not typing in a text field
     if (isTextInputFocused()) {
       prevButtons = bNow;
       return;
+    }
+
+    // Right Stick fast-scrolls active menu panels even in normal focus nav mode
+    if (rs.mag > 0.01) {
+      const scrollSpeed = 980 * Math.pow(rs.mag, 1.25);
+      applyScrollBy(focusedEl, rs.x * scrollSpeed * dt, rs.y * scrollSpeed * dt);
     }
 
     let dir = '';
@@ -819,6 +1077,7 @@ window.LO = window.LO || {};
     connected = false;
     activeIndex = -1;
     clearHeld();
+    setCursorMode(false, true);
     clearFocus();
     setInputMode(LO.isTouch ? 'touch' : 'kbm');
     if (isEnabled()) showToast(label + ' disconnected');
@@ -884,6 +1143,8 @@ window.LO = window.LO || {};
   LO.gamepad = {
     isConnected: () => connected,
     isActive: () => inputMode === 'gamepad',
+    isCursorMode: () => cursorMode,
+    setCursorMode,
     getName: () => activeName,
     getPadType: () => activeType,
     getGlyphs,
