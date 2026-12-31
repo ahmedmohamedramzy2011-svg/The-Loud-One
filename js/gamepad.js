@@ -27,6 +27,8 @@ window.LO = window.LO || {};
 
   let activeIndex = -1;
   let activeName = '';
+  let activeType = 'xbox'; // 'ps' | 'xbox'
+  let inputMode = 'kbm';   // 'gamepad' | 'kbm' | 'touch'
   let rafId = 0;
   let lastTs = 0;
   let toastTimer = null;
@@ -40,10 +42,182 @@ window.LO = window.LO || {};
   let menuNavRepeatT = 0;
   let menuNavDir = '';
   let focusedEl = null;
+  let lastMouseX = null;
+  let lastMouseY = null;
+  const origPrompts = {};
 
   function bridge() { return LO.gamepadBridge || null; }
   function settings() { return LO.settings || {}; }
   function isEnabled() { return settings().gamepadEnabled !== false; }
+
+  function detectPadType(raw) {
+    const lo = String(raw || '').toLowerCase();
+    if (lo.includes('dualsense') || lo.includes('dualshock') || lo.includes('playstation') || lo.includes('wireless controller') || lo.includes('054c:')) {
+      return 'ps';
+    }
+    return 'xbox';
+  }
+
+  function getGlyphs(type) {
+    if ((type || activeType) === 'ps') {
+      return {
+        type: 'ps',
+        confirm: '×',
+        back: '○',
+        quick: '□',
+        jump: '△',
+        lb: 'L1',
+        rb: 'R1',
+        lt: 'L2',
+        rt: 'R2',
+        map: 'SHARE',
+        menu: 'OPTIONS',
+        l3: 'L3',
+        r3: 'R3',
+        move: 'L-STICK',
+      };
+    }
+    return {
+      type: 'xbox',
+      confirm: 'A',
+      back: 'B',
+      quick: 'X',
+      jump: 'Y',
+      lb: 'LB',
+      rb: 'RB',
+      lt: 'LT',
+      rt: 'RT',
+      map: 'VIEW',
+      menu: 'MENU',
+      l3: 'L3',
+      r3: 'R3',
+      move: 'L-STICK',
+    };
+  }
+
+  function formatPrompt(html) {
+    if (inputMode !== 'gamepad' || !html) return html;
+    const g = getGlyphs();
+    return String(html)
+      .replace(/<kbd>\s*E\s*<\/kbd>/gi, `<kbd>${g.confirm}</kbd>`)
+      .replace(/<kbd>\s*W\s*<\/kbd>\s*\/\s*<kbd>\s*S\s*<\/kbd>/gi, `<kbd>${g.move}</kbd>`)
+      .replace(/<kbd>\s*Space\s*<\/kbd>/gi, `<kbd>${g.jump}</kbd>`)
+      .replace(/<kbd>\s*Q\s*<\/kbd>/gi, `<kbd>${g.lt}</kbd>`)
+      .replace(/<kbd>\s*F\s*<\/kbd>/gi, `<kbd>${g.quick}</kbd>`)
+      .replace(/<kbd>\s*G\s*<\/kbd>/gi, `<kbd>${g.r3}</kbd>`)
+      .replace(/<kbd>\s*M\s*<\/kbd>/gi, `<kbd>${g.map}</kbd>`)
+      .replace(/<kbd>\s*V\s*<\/kbd>/gi, `<kbd>${g.rt}</kbd>`);
+  }
+
+  function captureOrig(key, el) {
+    if (!el || Object.prototype.hasOwnProperty.call(origPrompts, key)) return;
+    origPrompts[key] = el.textContent;
+  }
+
+  function syncGlyphPrompts() {
+    if (typeof document === 'undefined') return;
+    const isGp = inputMode === 'gamepad';
+    const g = getGlyphs();
+
+    const gateBlink = document.querySelector('#gate .blink');
+    if (gateBlink) {
+      captureOrig('gateBlink', gateBlink);
+      gateBlink.textContent = isGp ? 'PRESS ANY BUTTON' : origPrompts.gateBlink;
+    }
+
+    const loadCont = document.getElementById('loading-continue');
+    if (loadCont && !loadCont.hidden) {
+      loadCont.textContent = isGp
+        ? 'PRESS ANY BUTTON TO CONTINUE'
+        : (LO.isTouch ? 'TAP OR PRESS ANY KEY TO CONTINUE' : 'PRESS ANY KEY TO CONTINUE');
+    }
+
+    const mapBadge = document.getElementById('map-hud-badge');
+    if (mapBadge) {
+      captureOrig('mapBadge', mapBadge);
+      mapBadge.textContent = isGp ? `[${g.map}] TOWN MAP` : origPrompts.mapBadge;
+    }
+
+    const specHint = document.querySelector('#spectate-bar .spec-hint');
+    if (specHint) {
+      captureOrig('specHint', specHint);
+      specHint.textContent = isGp
+        ? `[${g.lb} / ${g.rb}] Switch Teammate  ·  [${g.jump}] 1st/3rd Person  ·  [${g.menu}] Menu`
+        : origPrompts.specHint;
+    }
+
+    const downedSub = document.getElementById('downed-sub');
+    if (downedSub) {
+      captureOrig('downedSub', downedSub);
+      downedSub.textContent = isGp
+        ? `A TEAMMATE MUST HOLD [${g.confirm}] TO REVIVE YOU BEFORE BLEEDOUT`
+        : origPrompts.downedSub;
+    }
+
+    const snareLabel = document.querySelector('.snare-label');
+    if (snareLabel) {
+      captureOrig('snareLabel', snareLabel);
+      snareLabel.textContent = isGp
+        ? `PINNED BY ROOT-SNARE — TAP [${g.jump}] TO STRUGGLE FREE`
+        : origPrompts.snareLabel;
+    }
+
+    const deathHint = document.getElementById('death-archive-hint');
+    if (deathHint) {
+      captureOrig('deathHint', deathHint);
+      deathHint.textContent = isGp
+        ? `PRESS [${g.jump}] TO SWAP ARCHIVE REEL`
+        : origPrompts.deathHint;
+    }
+
+    const noteClose = document.getElementById('bmt-note-close');
+    if (noteClose) {
+      captureOrig('noteClose', noteClose);
+      noteClose.textContent = isGp ? `CLOSE [${g.confirm} / ${g.back}]` : origPrompts.noteClose;
+    }
+
+    const itemKeys = [
+      ['item-key-nvg', '↑'],
+      ['item-key-trk', '→'],
+      ['item-key-adr', '↓'],
+      ['item-key-rck', g.r3],
+    ];
+    for (let i = 0; i < itemKeys.length; i++) {
+      const el = document.getElementById(itemKeys[i][0]);
+      if (!el) continue;
+      captureOrig(itemKeys[i][0], el);
+      el.textContent = isGp ? itemKeys[i][1] : origPrompts[itemKeys[i][0]];
+    }
+  }
+
+  function setInputMode(mode, padType) {
+    const nextPad = padType || activeType;
+    const changed = mode !== inputMode || (mode === 'gamepad' && nextPad !== activeType);
+    inputMode = mode;
+    if (padType) activeType = padType;
+    LO.inputMode = inputMode;
+    LO.padType = activeType;
+    if (!changed && document.body && document.body.dataset.inputMode === inputMode) return;
+    if (document.body) {
+      document.body.classList.toggle('input-gamepad', mode === 'gamepad');
+      document.body.dataset.inputMode = mode;
+      document.body.dataset.padType = mode === 'gamepad' ? activeType : '';
+      if (mode === 'gamepad') {
+        const ae = document.activeElement;
+        if (ae && ae !== document.body && !isTextInputFocused() && typeof ae.blur === 'function') {
+          try { ae.blur(); } catch (e) {}
+        }
+      } else {
+        clearFocus();
+      }
+    }
+    syncGlyphPrompts();
+    if (LO.events && typeof LO.events.dispatchEvent === 'function') {
+      try {
+        LO.events.dispatchEvent(new CustomEvent('inputmode', { detail: { mode: inputMode, padType: activeType } }));
+      } catch (e) {}
+    }
+  }
 
   function friendlyName(raw) {
     const s = String(raw || '').trim();
@@ -401,6 +575,7 @@ window.LO = window.LO || {};
     if (!connected) {
       connected = true;
       activeName = friendlyName(pad.id);
+      activeType = detectPadType(pad.id);
       prevButtons = [];
     }
 
@@ -425,7 +600,10 @@ window.LO = window.LO || {};
     const rs = deadzoneVec(pad.axes[2] || 0, pad.axes[3] || 0, dz);
     const anyBtn = bNow.some(Boolean);
     const anyInput = anyBtn || ls.mag > 0.01 || rs.mag > 0.01;
-    if (anyInput && br.noteInput) br.noteInput();
+    if (anyInput) {
+      if (inputMode !== 'gamepad') setInputMode('gamepad', activeType);
+      if (br.noteInput) br.noteInput();
+    }
 
     const gState = br.getState();
     const blocked = !!(br.isBlocked && br.isBlocked());
@@ -435,6 +613,16 @@ window.LO = window.LO || {};
       const anyNewBtn = bNow.some((v, idx) => v && !prevButtons[idx]);
       if (anyNewBtn) {
         if (br.leaveGate) br.leaveGate();
+        rumble(0.08, 0.14, 45);
+      }
+      prevButtons = bNow;
+      return;
+    }
+
+    // Loading screen ("PRESS ANY KEY TO CONTINUE"): accept ANY newly pressed controller button
+    if (gState === 'loading') {
+      const anyNewBtn = bNow.some((v, idx) => v && !prevButtons[idx]);
+      if (anyNewBtn && br.continueLoading && br.continueLoading()) {
         rumble(0.08, 0.14, 45);
       }
       prevButtons = bNow;
@@ -614,9 +802,11 @@ window.LO = window.LO || {};
     if (!pad) return;
     activeIndex = pad.index;
     activeName = friendlyName(pad.id);
+    activeType = detectPadType(pad.id);
     connected = true;
     prevButtons = [];
     if (isEnabled()) {
+      setInputMode('gamepad', activeType);
       showToast(activeName + ' connected');
       rumble(0.15, 0.25, 110);
     }
@@ -630,6 +820,7 @@ window.LO = window.LO || {};
     activeIndex = -1;
     clearHeld();
     clearFocus();
+    setInputMode(LO.isTouch ? 'touch' : 'kbm');
     if (isEnabled()) showToast(label + ' disconnected');
   }
 
@@ -638,10 +829,45 @@ window.LO = window.LO || {};
     prevButtons = [];
   }
 
+  function onRealMouseMove(e) {
+    if (!e || !e.isTrusted) return;
+    if (lastMouseX === null || lastMouseY === null) {
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      return;
+    }
+    const dist = Math.hypot(e.clientX - lastMouseX, e.clientY - lastMouseY);
+    if (dist < 8) return;
+    lastMouseX = e.clientX;
+    lastMouseY = e.clientY;
+    if (inputMode === 'gamepad') setInputMode('kbm');
+  }
+
+  function onRealMouseDown(e) {
+    if (!e || !e.isTrusted) return;
+    if (inputMode === 'gamepad') setInputMode('kbm');
+  }
+
+  function onRealKeyDown(e) {
+    if (!e || !e.isTrusted) return;
+    if (inputMode === 'gamepad') setInputMode('kbm');
+  }
+
+  function onRealTouchStart(e) {
+    if (!e || !e.isTrusted) return;
+    if (inputMode === 'gamepad') setInputMode('touch');
+  }
+
   function start() {
     if (typeof window === 'undefined') return;
+    setInputMode(LO.isTouch ? 'touch' : 'kbm');
     window.addEventListener('gamepadconnected', onConnected);
     window.addEventListener('gamepaddisconnected', onDisconnected);
+    window.addEventListener('mousemove', onRealMouseMove, { passive: true });
+    window.addEventListener('mousedown', onRealMouseDown, { passive: true });
+    window.addEventListener('wheel', onRealMouseDown, { passive: true });
+    window.addEventListener('keydown', onRealKeyDown, { passive: true });
+    window.addEventListener('touchstart', onRealTouchStart, { passive: true });
     window.addEventListener('blur', onBlurOrHide);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) onBlurOrHide();
@@ -657,7 +883,12 @@ window.LO = window.LO || {};
 
   LO.gamepad = {
     isConnected: () => connected,
+    isActive: () => inputMode === 'gamepad',
     getName: () => activeName,
+    getPadType: () => activeType,
+    getGlyphs,
+    formatPrompt,
+    syncGlyphPrompts,
     rumble,
     clearHeld,
     clearFocus,

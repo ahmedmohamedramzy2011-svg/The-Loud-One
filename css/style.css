@@ -5592,3 +5592,115 @@ body.pwa-installed .footer-install-sep {
 .footer-settings-btn.gp-focus .footer-cog {
   transform: rotate(45deg);
 }
+
+/* Hide mouse cursor & duplicate hover states while using a controller */
+body.input-gamepad,
+body.input-gamepad * {
+  cursor: none !important;
+}
+body.input-gamepad .menu button:hover:not(.gp-focus),
+body.input-gamepad .menu button:focus-visible:not(.gp-focus) {
+  color: var(--ink);
+  transform: none;
+}
+body.input-gamepad .menu button:hover:not(.gp-focus)::before,
+body.input-gamepad .menu button:focus-visible:not(.gp-focus)::before {
+  transform: translateY(-50%) scale(0);
+}
+body.input-gamepad #version-btn:hover:not(.gp-focus),
+body.input-gamepad .footer-settings-btn:hover:not(.gp-focus) {
+  color: inherit;
+  border-bottom-color: transparent;
+}
+body.input-gamepad .footer-settings-btn:hover:not(.gp-focus) .footer-cog {
+  transform: none;
+}
+
+/* Controller glyph badges on menu close (✕), Start Run, and Back buttons */
+body.input-gamepad .panel-close {
+  position: relative;
+  margin-left: 30px;
+}
+body.input-gamepad .panel-close::before {
+  position: absolute;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-body), sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #f4efe4;
+  background: rgba(18, 18, 22, 0.92);
+  border: 1.5px solid rgba(244, 239, 228, 0.58);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+body.input-gamepad[data-pad-type="ps"] .panel-close::before { content: "○"; font-size: 12px; }
+body.input-gamepad[data-pad-type="xbox"] .panel-close::before { content: "B"; }
+body.input-gamepad .panel-close.gp-focus::before {
+  border-color: var(--red);
+  color: #fff;
+  box-shadow: 0 0 8px rgba(209, 26, 26, 0.65);
+}
+
+body.input-gamepad #solo-start-btn::before,
+body.input-gamepad #solo-mod-start-btn::before,
+body.input-gamepad #coop-host-btn::before,
+body.input-gamepad #coop-start-btn::before,
+body.input-gamepad #coop-random-btn::before,
+body.input-gamepad .coop-actions .coop-btn[data-action="back"]::before,
+body.input-gamepad .coop-actions .coop-btn[data-action="coop-cancel"]::before,
+body.input-gamepad .coop-actions .coop-btn[data-action="coop-leave"]::before,
+body.input-gamepad .mp-code-join-row .coop-btn[data-action="coop-cancel"]::before {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  border-radius: 50%;
+  font-family: var(--font-body), sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: #f4efe4;
+  background: rgba(14, 14, 18, 0.9);
+  border: 1.5px solid rgba(244, 239, 228, 0.65);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+body.input-gamepad[data-pad-type="ps"] #solo-start-btn::before,
+body.input-gamepad[data-pad-type="ps"] #solo-mod-start-btn::before,
+body.input-gamepad[data-pad-type="ps"] #coop-host-btn::before,
+body.input-gamepad[data-pad-type="ps"] #coop-start-btn::before,
+body.input-gamepad[data-pad-type="ps"] #coop-random-btn::before {
+  content: "□";
+  font-size: 11px;
+}
+body.input-gamepad[data-pad-type="xbox"] #solo-start-btn::before,
+body.input-gamepad[data-pad-type="xbox"] #solo-mod-start-btn::before,
+body.input-gamepad[data-pad-type="xbox"] #coop-host-btn::before,
+body.input-gamepad[data-pad-type="xbox"] #coop-start-btn::before,
+body.input-gamepad[data-pad-type="xbox"] #coop-random-btn::before {
+  content: "X";
+}
+body.input-gamepad[data-pad-type="ps"] .coop-actions .coop-btn[data-action="back"]::before,
+body.input-gamepad[data-pad-type="ps"] .coop-actions .coop-btn[data-action="coop-cancel"]::before,
+body.input-gamepad[data-pad-type="ps"] .coop-actions .coop-btn[data-action="coop-leave"]::before,
+body.input-gamepad[data-pad-type="ps"] .mp-code-join-row .coop-btn[data-action="coop-cancel"]::before {
+  content: "○";
+  font-size: 12px;
+}
+body.input-gamepad[data-pad-type="xbox"] .coop-actions .coop-btn[data-action="back"]::before,
+body.input-gamepad[data-pad-type="xbox"] .coop-actions .coop-btn[data-action="coop-cancel"]::before,
+body.input-gamepad[data-pad-type="xbox"] .coop-actions .coop-btn[data-action="coop-leave"]::before,
+body.input-gamepad[data-pad-type="xbox"] .mp-code-join-row .coop-btn[data-action="coop-cancel"]::before {
+  content: "B";
+}

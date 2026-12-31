@@ -98,6 +98,7 @@
   let _lastTipIdx = -1;
   let _inGameSirenBgUrl = null;
   let _loadingContinueCleanup = null;
+  let _loadingContinueTrigger = null;
   let _coopLoadBarrierSeq = 0;
   let _coopLoadBarrierId = 0;
   let _coopLoadBarrierActive = false;
@@ -6633,6 +6634,7 @@
   }
 
   function cleanupLoadingContinue() {
+    _loadingContinueTrigger = null;
     if (_loadingContinueCleanup) {
       try { _loadingContinueCleanup(); } catch (e) {}
       _loadingContinueCleanup = null;
@@ -6702,7 +6704,10 @@
 
   function waitForSoloContinue(token, skipIntro) {
     cleanupLoadingContinue();
-    const promptTxt = LO.isTouch ? 'TAP OR PRESS ANY KEY TO CONTINUE' : 'PRESS ANY KEY TO CONTINUE';
+    const isGpMode = (LO.gamepad && LO.gamepad.isActive && LO.gamepad.isActive()) || (LO.gamepad && LO.gamepad.isConnected && LO.gamepad.isConnected() && LO.inputMode !== 'kbm' && LO.inputMode !== 'touch');
+    const promptTxt = isGpMode
+      ? 'PRESS ANY BUTTON TO CONTINUE'
+      : (LO.isTouch ? 'TAP OR PRESS ANY KEY TO CONTINUE' : 'PRESS ANY KEY TO CONTINUE');
     const contEl = ensureLoadingContinueEl();
     if (contEl) {
       contEl.textContent = promptTxt;
@@ -6731,6 +6736,7 @@
       A.init();
       proceedAfterLoading(skipIntro);
     };
+    _loadingContinueTrigger = () => trigger({ type: 'gamepad' });
     const screenEl = $('loading-screen');
     window.addEventListener('keydown', trigger);
     if (screenEl) screenEl.addEventListener('pointerdown', trigger);
@@ -6990,7 +6996,11 @@
     const total = _cutSkipVoteTotal || getCutSkipEligibleIds().length;
     const count = _cutSkipVoteCount || 0;
     const coopMulti = total > 1;
-    let txt = 'Hold SPACE (or touch the screen) to skip';
+    const gpActive = !!(LO.gamepad && LO.gamepad.isActive && LO.gamepad.isActive());
+    const gg = gpActive && LO.gamepad.getGlyphs ? LO.gamepad.getGlyphs() : null;
+    let txt = gpActive && gg
+      ? `Hold ${gg.confirm} (or ${gg.menu}) to skip`
+      : 'Hold SPACE (or touch the screen) to skip';
     let clsActive = false;
     let clsReady = false;
     if (coopMulti) {
@@ -6998,10 +7008,14 @@
         txt = `Waiting for all players to skip (${count}/${total})`;
         clsReady = true;
       } else if (count > 0) {
-        txt = `Skip requested (${count}/${total}) — Hold SPACE or touch to agree`;
+        txt = gpActive && gg
+          ? `Skip requested (${count}/${total}) — Hold ${gg.confirm} to agree`
+          : `Skip requested (${count}/${total}) — Hold SPACE or touch to agree`;
         clsActive = true;
       } else {
-        txt = `Hold SPACE (or touch) to vote skip (0/${total})`;
+        txt = gpActive && gg
+          ? `Hold ${gg.confirm} to vote skip (0/${total})`
+          : `Hold SPACE (or touch) to vote skip (0/${total})`;
       }
     }
     if (skipHint && txt !== _lastCutSkipText) {
@@ -9340,9 +9354,10 @@
       hudEl('shStatus', () => $('sh-status')).className = st;
       hudEl('shText', () => $('sh-text')).textContent = STATUS_TEXT[st];
     }
-    if (player.prompt !== _hc.prompt) {
-      _hc.prompt = player.prompt;
-      hudEl('prompt', () => $('prompt')).innerHTML = player.prompt;
+    const dispPrompt = (LO.gamepad && LO.gamepad.formatPrompt) ? LO.gamepad.formatPrompt(player.prompt) : player.prompt;
+    if (dispPrompt !== _hc.prompt) {
+      _hc.prompt = dispPrompt;
+      hudEl('prompt', () => $('prompt')).innerHTML = dispPrompt;
     }
     const crossDisp = (player.cameraUp || mapOpen) ? 'none' : 'block';
     if (crossDisp !== _hc.crossDisp) {
@@ -9765,7 +9780,10 @@
         const nb = hudEl('nvgBat', () => $('nvg-bat-readout'));
         if (nb) nb.textContent = nvgBatTxt;
       }
-      const nvgFlashTxt = nvgCd > 0.05 ? `FLASH ${nvgCd.toFixed(1)}s` : (LO.isTouch ? 'FLASH READY' : '[V] FLASH READY');
+      const nvgFlashLbl = (LO.gamepad && LO.gamepad.isActive && LO.gamepad.isActive() && LO.gamepad.getGlyphs)
+        ? `[${LO.gamepad.getGlyphs().rt}] FLASH READY`
+        : (LO.isTouch ? 'FLASH READY' : '[V] FLASH READY');
+      const nvgFlashTxt = nvgCd > 0.05 ? `FLASH ${nvgCd.toFixed(1)}s` : nvgFlashLbl;
       if (nvgFlashTxt !== _hc.nvgFlashTxt) {
         _hc.nvgFlashTxt = nvgFlashTxt;
         const nf = hudEl('nvgFlashBtn', () => $('nvg-flash-btn'));
@@ -14600,6 +14618,11 @@ function boot() {
         if (g) { g.click(); return true; }
         return false;
       },
+      continueLoading() {
+        if (state !== 'loading' || typeof _loadingContinueTrigger !== 'function') return false;
+        _loadingContinueTrigger();
+        return true;
+      },
       pauseToggle() {
         if (state === 'play' || state === 'spectate') {
           if (coopMenuOpen) resume();
@@ -14735,6 +14758,14 @@ function boot() {
         }
       },
     };
+    if (LO.events && typeof LO.events.addEventListener === 'function') {
+      LO.events.addEventListener('inputmode', () => {
+        _hc.prompt = '';
+        _hc.nvgFlashTxt = '';
+        _lastCutSkipText = '';
+        if (typeof updateCutSkipUI === 'function') updateCutSkipUI();
+      });
+    }
     // expose for debugging only in testing builds
     if (LO.isTesting) {
       LO.debug = { setTitleT(t) { titleT = t; }, get deathRoom() { return deathRoom; }, setGameTime(t) { gameTime = t; }, get cutscene() { return cutscene; }, get state() { return state; }, get world() { return world; }, get siren() { return siren; }, get player() { return player; }, get moths() { return moths; }, get sneaky() { return sneaky; }, get fastone() { return fastone; }, get hazards() { return hazards; }, get entitiesV285() { return entitiesV285; }, startGame, startEnding, beginPlay };
