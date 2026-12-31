@@ -315,6 +315,46 @@ window.LO = window.LO || {};
     return false;
   }
 
+  function clickMenuQuickStart() {
+    const root = getActiveOverlayRoot();
+    if (!root) return false;
+    let target = null;
+    if (root.id === 'solo-setup') {
+      const candidates = root.querySelectorAll('[data-action="solo-start"]');
+      for (let i = 0; i < candidates.length; i++) {
+        if (isElVisible(candidates[i])) { target = candidates[i]; break; }
+      }
+    } else if (root.id === 'coop-lobby') {
+      const btn = document.getElementById('coop-start-btn');
+      if (btn && isElVisible(btn)) target = btn;
+    } else if (root.id === 'coop-join') {
+      const hostPane = document.getElementById('mp-pane-host');
+      const passPrompt = document.getElementById('coop-pass-prompt');
+      if (hostPane && hostPane.classList.contains('active') && !hostPane.hidden) {
+        const btn = document.getElementById('coop-host-btn');
+        if (btn && isElVisible(btn)) target = btn;
+      } else if (passPrompt && !passPrompt.hidden && isElVisible(passPrompt)) {
+        const btn = document.getElementById('coop-pass-submit');
+        if (btn && isElVisible(btn)) target = btn;
+      } else {
+        const codeIn = document.getElementById('coop-code-input');
+        const connectBtn = document.getElementById('coop-connect-btn');
+        const randomBtn = document.getElementById('coop-random-btn');
+        if (codeIn && String(codeIn.value || '').trim().length >= 5 && connectBtn && isElVisible(connectBtn)) {
+          target = connectBtn;
+        } else if (randomBtn && isElVisible(randomBtn)) {
+          target = randomBtn;
+        }
+      }
+    }
+    if (target) {
+      setFocusEl(target);
+      target.click();
+      return true;
+    }
+    return false;
+  }
+
   function clickMenuBack() {
     const br = bridge();
     const note = document.getElementById('bmt-note-overlay');
@@ -323,8 +363,8 @@ window.LO = window.LO || {};
       if (c) { c.click(); return true; }
     }
     const root = getActiveOverlayRoot();
-    if (root && root.id !== 'title' && root.id !== 'death') {
-      const closeBtn = root.querySelector('.panel-close, [data-action="close"], #pwa-guide-close, #btn-resume');
+    if (root && root.id !== 'title' && root.id !== 'death' && root.id !== 'gate') {
+      const closeBtn = root.querySelector('.panel-close, [data-action="close"], [data-action="back"], [data-action="coop-cancel"], [data-action="coop-leave"], #pwa-guide-close, #btn-resume');
       if (closeBtn && isElVisible(closeBtn)) {
         closeBtn.click();
         return true;
@@ -389,6 +429,17 @@ window.LO = window.LO || {};
 
     const gState = br.getState();
     const blocked = !!(br.isBlocked && br.isBlocked());
+
+    // Initial warning / "CLICK OR PRESS ANY KEY" gate: accept ANY newly pressed controller button
+    if (gState === 'gate') {
+      const anyNewBtn = bNow.some((v, idx) => v && !prevButtons[idx]);
+      if (anyNewBtn) {
+        if (br.leaveGate) br.leaveGate();
+        rumble(0.08, 0.14, 45);
+      }
+      prevButtons = bNow;
+      return;
+    }
 
     // Start / Options: Pause or Resume anytime in active play / pause / spectate
     if (pressed(STD_BTN.START)) {
@@ -547,6 +598,9 @@ window.LO = window.LO || {};
 
     if (pressed(STD_BTN.A)) {
       if (clickMenuConfirm()) rumble(0.08, 0.14, 45);
+    }
+    if (pressed(STD_BTN.X)) {
+      if (clickMenuQuickStart()) rumble(0.1, 0.18, 55);
     }
     if (pressed(STD_BTN.B)) {
       clickMenuBack();

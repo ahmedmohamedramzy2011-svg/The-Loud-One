@@ -5569,7 +5569,26 @@ body.pwa-installed .footer-install-sep {
   transform: translate(-50%, 0);
 }
 .gp-focus {
-  outline: 2px solid rgba(255, 198, 92, 0.95) !important;
+  outline: 2px solid var(--red) !important;
   outline-offset: 2px !important;
-  box-shadow: 0 0 0 4px rgba(209, 26, 26, 0.28) !important;
+  box-shadow: 0 0 12px rgba(209, 26, 26, 0.75), 0 0 0 3px rgba(209, 26, 26, 0.28) !important;
+}
+.menu button.gp-focus {
+  color: var(--red);
+  transform: translateX(6px);
+  outline: none !important;
+  box-shadow: none !important;
+}
+.menu button.gp-focus::before {
+  transform: translateY(-50%) scale(1);
+}
+#version-btn.gp-focus,
+.footer-settings-btn.gp-focus {
+  color: var(--red);
+  border-bottom-color: var(--red);
+  outline: none !important;
+  box-shadow: none !important;
+}
+.footer-settings-btn.gp-focus .footer-cog {
+  transform: rotate(45deg);
 }

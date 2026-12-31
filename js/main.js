@@ -14594,6 +14594,12 @@ function boot() {
       isReady: () => !!(state === 'play' && player && player.enabled && !player.downed && player.alive !== false),
       isBlocked: () => !!(chatOpen || bmtNoteOpen || adminAuthOpen || coopMenuOpen || (LO.admin && LO.admin.open)),
       noteInput: () => { if (typeof onAfkUserInput === 'function') onAfkUserInput(); },
+      leaveGate() {
+        if (state !== 'gate') return false;
+        const g = $('gate');
+        if (g) { g.click(); return true; }
+        return false;
+      },
       pauseToggle() {
         if (state === 'play' || state === 'spectate') {
           if (coopMenuOpen) resume();
