@@ -36,10 +36,11 @@ window.LO = window.LO || {};
     const M = (o) => simple ? new THREE.MeshLambertMaterial(o) : new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.78 }, o));
 
     this.mats = {
-      puddle: new THREE.MeshBasicMaterial({ color: 0x0c141c, transparent: true, opacity: 0.85, depthWrite: false }),
+      puddle: new THREE.MeshBasicMaterial({ color: 0x0c141c, transparent: true, opacity: 0.86, depthWrite: false }),
       arc: new THREE.MeshBasicMaterial({ color: 0x7ae2ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false }),
       wire: M({ color: 0x1e2024, roughness: 0.9 }),
-      pole: M({ color: 0x453528, roughness: 0.9 }),
+      pole: M({ color: 0x3a3a3e, roughness: 0.85, metalness: 0.3 }),
+      lampOff: M({ color: 0x4b4c42, roughness: 0.6 }),
       rust: M({ color: 0x5c3624, metalness: 0.45, roughness: 0.75 }),
       steel: M({ color: 0x6b7075, metalness: 0.65, roughness: 0.45 }),
       valveRed: M({ color: 0x8f221b, roughness: 0.55 }),
@@ -49,10 +50,14 @@ window.LO = window.LO || {};
     };
 
     this.geos = {
-      puddle: new THREE.CircleGeometry(1.9, 10),
-      arcRing: new THREE.RingGeometry(0.45, 1.8, 10),
-      wire: new THREE.CylinderGeometry(0.035, 0.035, 3.6, 5),
-      poleStub: new THREE.CylinderGeometry(0.14, 0.16, 1.35, 6),
+      puddle: new THREE.CircleGeometry(2.35, 10),
+      arcRing: new THREE.RingGeometry(0.55, 2.25, 10),
+      wire: new THREE.CylinderGeometry(0.03, 0.03, 3.9, 5),
+      poleStub: new THREE.CylinderGeometry(0.14, 0.17, 0.68, 6),
+      lampShaft: new THREE.CylinderGeometry(0.095, 0.135, 5.6, 6, 1, true),
+      lampArm: new THREE.BoxGeometry(0.11, 0.11, 1.45),
+      lampHead: new THREE.BoxGeometry(0.46, 0.18, 0.64),
+      lampLens: new THREE.PlaneGeometry(0.36, 0.52),
       trapBase: new THREE.CylinderGeometry(0.46, 0.52, 0.06, 8),
       trapJaw: new THREE.TorusGeometry(0.42, 0.04, 4, 8, Math.PI),
       pipeV: new THREE.CylinderGeometry(0.11, 0.12, 1.25, 7),
@@ -136,6 +141,7 @@ window.LO = window.LO || {};
     g.position.set(x, 0.02, z);
     g.rotation.y = ry;
 
+    // Live water puddle right across the road lane / centerline
     const puddle = new THREE.Mesh(this.geos.puddle, this.mats.puddle);
     puddle.rotation.x = -Math.PI / 2;
     puddle.position.y = 0.015;
@@ -144,18 +150,43 @@ window.LO = window.LO || {};
     const arcMat = this.mats.arc.clone();
     const arcRing = new THREE.Mesh(this.geos.arcRing, arcMat);
     arcRing.rotation.x = -Math.PI / 2;
-    arcRing.position.y = 0.025;
+    arcRing.position.y = 0.026;
     g.add(arcRing);
 
-    const wire = new THREE.Mesh(this.geos.wire, this.mats.wire);
-    wire.rotation.z = Math.PI / 2 - 0.14;
-    wire.position.set(0.4, 0.35, 0);
-    g.add(wire);
+    // Snapped lamppost base stump on the curb edge (+X in local space)
+    const stump = new THREE.Mesh(this.geos.poleStub, this.mats.pole);
+    stump.position.set(5.35, 0.30, 0);
+    stump.rotation.z = 0.22;
+    g.add(stump);
 
-    const pole = new THREE.Mesh(this.geos.poleStub, this.mats.pole);
-    pole.position.set(2.05, 0.55, 0);
-    pole.rotation.z = 0.38;
-    g.add(pole);
+    // Knocked-down lamppost shaft sloping from the curb stump into the puddle
+    const shaft = new THREE.Mesh(this.geos.lampShaft, this.mats.pole);
+    shaft.position.set(2.50, 0.31, 0);
+    shaft.rotation.z = -(Math.PI / 2 - 0.068);
+    g.add(shaft);
+
+    // Horizontal lamppost arm + fixture head resting inside the water puddle
+    const arm = new THREE.Mesh(this.geos.lampArm, this.mats.pole);
+    arm.position.set(-0.29, 0.24, 0.65);
+    arm.rotation.x = 0.18;
+    g.add(arm);
+
+    const head = new THREE.Mesh(this.geos.lampHead, this.mats.lampOff);
+    head.position.set(-0.29, 0.11, 1.36);
+    head.rotation.x = 0.18;
+    g.add(head);
+
+    // Cracked lens patch flickering with the same live arc material
+    const lens = new THREE.Mesh(this.geos.lampLens, arcMat);
+    lens.position.set(-0.29, 0.205, 1.36);
+    lens.rotation.x = -Math.PI / 2 + 0.18;
+    g.add(lens);
+
+    // Live sagging wire draping from the snapped pole into the puddle
+    const wire = new THREE.Mesh(this.geos.wire, this.mats.wire);
+    wire.position.set(2.15, 0.19, -0.45);
+    wire.rotation.set(0.08, 0.24, -(Math.PI / 2 - 0.07));
+    g.add(wire);
 
     this.root.add(g);
     this.list.push({
@@ -164,7 +195,7 @@ window.LO = window.LO || {};
       label: 'Downed Power Line',
       lethal: true,
       pos: new THREE.Vector3(x, 0.1, z),
-      radius: 2.05,
+      radius: 2.38,
       phase: phase || 0,
       cycleLen: 6.0,
       activeLen: 3.7,
@@ -176,6 +207,62 @@ window.LO = window.LO || {};
       arcRing,
       arcMat,
     });
+  };
+
+  Hazards.prototype._pickClearSteamAngle = function (x, z, baseRy) {
+    const W = this.world;
+    if (!W) return baseRy;
+    const dirs = 16;
+    const maxCheck = 4.2;
+    const minRequired = 3.0;
+    const step = 0.45;
+    const pad = 0.55;
+    const buildings = W.buildings || [];
+    let bestRy = null;
+    let bestDist = -1;
+    let bestPenalty = Infinity;
+
+    for (let k = 0; k < dirs; k++) {
+      const ry = baseRy + (k / dirs) * Math.PI * 2;
+      const sx = Math.sin(ry), sz = Math.cos(ry);
+      let hitDist = maxCheck;
+      let hitBuilding = false;
+      for (let d = 0.55; d <= maxCheck; d += step) {
+        const px = x + sx * d;
+        const pz = z + sz * d;
+        for (let bi = 0; bi < buildings.length; bi++) {
+          const b = buildings[bi];
+          if (!b || b.smashed) continue;
+          if (px + pad > b.minX && px - pad < b.maxX && pz + pad > b.minZ && pz - pad < b.maxZ) {
+            hitBuilding = true;
+            hitDist = d;
+            break;
+          }
+        }
+        if (hitBuilding) break;
+        const cols = W.queryColliders ? W.queryColliders(px, pz, pad + 0.1) : (W.colliders || []);
+        let hitCol = false;
+        for (let ci = 0; ci < cols.length; ci++) {
+          const c = cols[ci];
+          if (!c || c.disabled || c.minY > 1.85 || c.maxY < 0.35) continue;
+          if (px + pad > c.minX && px - pad < c.maxX && pz + pad > c.minZ && pz - pad < c.maxZ) {
+            hitCol = true;
+            hitDist = d;
+            break;
+          }
+        }
+        if (hitCol) break;
+      }
+      if (hitBuilding && hitDist < 3.4) continue;
+      if (hitDist < minRequired) continue;
+      const angDiff = Math.abs(Math.atan2(Math.sin(ry - baseRy), Math.cos(ry - baseRy)));
+      if (hitDist > bestDist + 0.05 || (Math.abs(hitDist - bestDist) <= 0.05 && angDiff < bestPenalty)) {
+        bestDist = hitDist;
+        bestPenalty = angDiff;
+        bestRy = ry;
+      }
+    }
+    return bestRy;
   };
 
   Hazards.prototype._addBearTrap = function (x, z, ry) {
@@ -332,21 +419,32 @@ window.LO = window.LO || {};
     const spawn = W.spawn || { x: 1.2, z: -138 };
     const farFromSpawn = (x, z, minD) => Math.hypot(x - spawn.x, z - spawn.z) >= minD;
 
-    // 1. Power Lines (5-6 along street curbs / corners)
+    // 1. Downed Power Lines (knocked-down lampposts lying across the middle of roads)
     const sts = W.STREETS || [-108, -54, 0, 54, 108];
     const pwSpots = [
-      [sts[1] + 5.8, sts[2] - 18, 0.4],
-      [sts[3] - 5.8, sts[2] + 20, 2.2],
-      [sts[2] + 5.8, sts[3] - 16, 1.1],
-      [sts[1] - 5.8, sts[1] + 19, 3.0],
-      [sts[3] + 5.8, sts[3] + 14, 0.8],
-      [sts[2] - 5.8, sts[1] + 22, 1.9],
+      // [centerX, centerZ, ry (points +X stump toward curb), altOffsetX, altOffsetZ]
+      [sts[1] + 0.4, sts[2] - 18, 0, 0, -6],
+      [sts[3] - 0.4, sts[2] + 20, Math.PI, 0, -6],
+      [sts[2] + 0.4, sts[3] - 16, 0, 0, 6],
+      [sts[1] - 0.4, sts[1] + 19, Math.PI, 0, -5],
+      [sts[3] + 14, sts[3] + 0.4, -Math.PI / 2, 6, 0],
+      [sts[2] - 20, sts[1] - 0.4, Math.PI / 2, -5, 0],
     ];
     for (let i = 0; i < pwSpots.length; i++) {
-      const [px, pz, ry] = pwSpots[i];
-      if (!farFromSpawn(px, pz, 22)) continue;
-      if (!this._clearPos(px, pz, 1.4, true)) continue;
-      this._addPowerline(px, pz, ry, rand() * 5.0);
+      const [bx, bz, ry, ox, oz] = pwSpots[i];
+      let placed = false;
+      for (let attempt = 0; attempt < 3 && !placed; attempt++) {
+        const px = bx + ox * attempt;
+        const pz = bz + oz * attempt;
+        if (!farFromSpawn(px, pz, 22)) continue;
+        if (!this._clearPos(px, pz, 1.85, true)) continue;
+        // Also ensure the snapped base stump edge stays clear of buildings/obstacles
+        const stx = px + Math.cos(ry) * 5.25;
+        const stz = pz - Math.sin(ry) * 5.25;
+        if (!this._clearPos(stx, stz, 0.55, false)) continue;
+        this._addPowerline(px, pz, ry, rand() * 5.0);
+        placed = true;
+      }
     }
 
     // 2. Bear Traps (Woodland Perimeter Ring trails + forest approaches)
@@ -374,18 +472,27 @@ window.LO = window.LO || {};
       }
     }
 
-    // 3. Steam / Gas Leaks (along block alleys & utility edges)
+    // 3. Steam / Gas Leaks (along block alleys & utility edges, always pointing away from buildings)
     const bc = (LO.World && LO.World.BLOCK_C) || [-81, -27, 27, 81];
     let steamAdded = 0;
     for (let bi = 0; bi < bc.length && steamAdded < 6; bi++) {
       for (let bj = 0; bj < bc.length && steamAdded < 6; bj++) {
         if ((bi + bj) % 2 !== 0) continue;
-        const sx = bc[bi] + (bi % 2 ? -18.5 : 18.5);
-        const sz = bc[bj] + (bj % 2 ? 12 : -12);
-        if (!farFromSpawn(sx, sz, 20)) continue;
-        if (!this._clearPos(sx, sz, 1.3, false)) continue;
-        this._addSteam(sx, sz, (bi + bj) * 1.1, rand() * 5.5);
-        steamAdded++;
+        const baseX = bc[bi] + (bi % 2 ? -18.5 : 18.5);
+        const baseZ = bc[bj] + (bj % 2 ? 12 : -12);
+        const baseRy = bi % 2 ? -Math.PI / 2 : Math.PI / 2;
+        const tries = [[0, 0], [0, 3.5], [0, -3.5], [bi % 2 ? -1.2 : 1.2, 0]];
+        for (let ti = 0; ti < tries.length; ti++) {
+          const sx = baseX + tries[ti][0];
+          const sz = baseZ + tries[ti][1];
+          if (!farFromSpawn(sx, sz, 20)) continue;
+          if (!this._clearPos(sx, sz, 1.3, false)) continue;
+          const ry = this._pickClearSteamAngle(sx, sz, baseRy);
+          if (ry === null) continue;
+          this._addSteam(sx, sz, ry, rand() * 5.5);
+          steamAdded++;
+          break;
+        }
       }
     }
 

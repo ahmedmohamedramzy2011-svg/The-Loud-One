@@ -2,6 +2,9 @@
 //  THE LOUD ONE — settings (graphics / audio / controls)
 // ============================================================
 window.LO = window.LO || {};
+if (!window.LO.events && typeof EventTarget !== 'undefined') {
+  window.LO.events = new EventTarget();
+}
 
 (function () {
   const KEY = 'theLoudOne.settings.v1';

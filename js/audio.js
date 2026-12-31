@@ -4,7 +4,8 @@
 //  use the browser's speech synthesizer with subtitles as backup.
 // ============================================================
 (function () {
-  const S = LO.settings;
+  window.LO = window.LO || {};
+  const S = LO.settings || {};
   const A = {};
   LO.audio = A;
 
@@ -174,7 +175,9 @@
   }
   A.syncMix = applyVolumes;
   A.getCoopScale = coopScale;
-  LO.events.addEventListener('settings', applyVolumes);
+  if (LO.events && typeof LO.events.addEventListener === 'function') {
+    LO.events.addEventListener('settings', applyVolumes);
+  }
 
   A.now = () => (ctx ? ctx.currentTime : 0);
 

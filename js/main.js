@@ -11259,24 +11259,26 @@
     document.addEventListener('pointerdown', tryAutoFs, { capture: true, passive: true });
     document.addEventListener('touchend', tryAutoFs, { capture: true, passive: true });
     syncFsButtons();
-    LO.events.addEventListener('settings', e => {
-      applyDisplay();
-      _lastSlotOrderSig = '';
-      applyItemSlotOrder();
-      syncFsButtons();
-      if (e && e.detail && e.detail.key === 'autoFullscreen' && e.detail.value) {
-        enterFullscreen(false);
-      }
-    });
-    LO.events.addEventListener('gear-updated', () => {
-      if (LO.refreshItemCaps) LO.refreshItemCaps();
-      if (player && player.refreshGearCache) player.refreshGearCache();
-    });
-    LO.events.addEventListener('progression-updated', () => {
-      _nvgUnlockedCache = !!(LO.Settings && LO.Settings.isNvgUnlocked && LO.Settings.isNvgUnlocked());
-      _lastSlotOrderSig = '';
-      applyItemSlotOrder();
-    });
+    if (LO.events && typeof LO.events.addEventListener === 'function') {
+      LO.events.addEventListener('settings', e => {
+        applyDisplay();
+        _lastSlotOrderSig = '';
+        applyItemSlotOrder();
+        syncFsButtons();
+        if (e && e.detail && e.detail.key === 'autoFullscreen' && e.detail.value) {
+          enterFullscreen(false);
+        }
+      });
+      LO.events.addEventListener('gear-updated', () => {
+        if (LO.refreshItemCaps) LO.refreshItemCaps();
+        if (player && player.refreshGearCache) player.refreshGearCache();
+      });
+      LO.events.addEventListener('progression-updated', () => {
+        _nvgUnlockedCache = !!(LO.Settings && LO.Settings.isNvgUnlocked && LO.Settings.isNvgUnlocked());
+        _lastSlotOrderSig = '';
+        applyItemSlotOrder();
+      });
+    }
     if (window.LO && LO.Net) {
       const codeDisplay = document.getElementById('coop-room-code');
       const rosterEl = document.getElementById('coop-roster');
