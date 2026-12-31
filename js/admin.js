@@ -337,7 +337,6 @@
           steam: 0xffaa33,
           glass: 0xb8ecff,
           floorboard: 0xd8a862,
-          tindebris: 0xd4d8dc,
         };
         for (let i = 0; i < hazards.list.length; i++) {
           const h = hazards.list[i];
@@ -1653,13 +1652,6 @@
         setStatus(`Disarmed ${n} bear trap${n === 1 ? '' : 's'}.`);
         break;
       }
-      case 'haz-reset-tin': {
-        if (!ensurePlayContext()) return;
-        const haz = H.getHazards && H.getHazards();
-        const n = haz && haz.resetTin ? haz.resetTin() : 0;
-        setStatus(`Restored ${n} tin debris pile${n === 1 ? '' : 's'}.`);
-        break;
-      }
       case 'haz-reset-all': {
         if (!ensurePlayContext()) return;
         const haz = H.getHazards && H.getHazards();
@@ -1919,7 +1911,7 @@
       const haz = H && H.getHazards && H.getHazards();
       const sum = haz && haz.getSummary ? haz.getSummary() : null;
       const summaryNote = sum
-        ? `HAZARDS LIVE — Powerlines:${sum.powerline} · Traps:${sum.beartrapActive}/${sum.beartrap} · Steam:${sum.steam} · Glass:${sum.glass} · Boards:${sum.floorboard} · Tin:${sum.tinIntact}/${sum.tindebris}`
+        ? `HAZARDS LIVE — Powerlines:${sum.powerline} · Traps:${sum.beartrapActive}/${sum.beartrap} · Steam:${sum.steam} · Glass:${sum.glass} · Boards:${sum.floorboard}`
         : 'Hazards spawn during active play.';
       const banner = document.createElement('div');
       banner.className = 'adm-banner';
@@ -1929,11 +1921,11 @@
       body.appendChild(banner);
 
       body.appendChild(group('HAZARD TOGGLES & VISUALS', [
-        toggleBtn('Disable All Hazards', 'noHazards', 'Master switch for all 6 types'),
+        toggleBtn('Disable All Hazards', 'noHazards', 'Master switch for all 5 types'),
         toggleBtn('Disable Power Lines', 'noPowerlines', 'Street puddle shock arcs'),
         toggleBtn('Disable Bear Traps', 'noBearTraps', 'Forest trail traps + slow'),
         toggleBtn('Disable Steam Leaks', 'noSteam', 'Alley pipe bursts'),
-        toggleBtn('Disable Noise Hazards', 'noNoiseHazards', 'Glass, boards, tin piles'),
+        toggleBtn('Disable Noise Hazards', 'noNoiseHazards', 'Glass & creaking boards'),
         toggleBtn('Show Hazard Beacons', 'dbgHazards', 'Floating diamonds above hazards'),
       ]));
 
@@ -1943,12 +1935,10 @@
         btn('Nearest Steam Leak', 'haz-tp', 'steam'),
         btn('Nearest Broken Glass', 'haz-tp', 'glass'),
         btn('Nearest Creak Boards', 'haz-tp', 'floorboard'),
-        btn('Nearest Tin Debris', 'haz-tp', 'tindebris'),
       ]));
 
       body.appendChild(group('HAZARD STATE ACTIONS', [
         btn('Disarm All Bear Traps', 'haz-disarm-traps'),
-        btn('Restore Tin Debris', 'haz-reset-tin'),
         btn('Reset All Hazards', 'haz-reset-all', null, 'primary'),
         btn('Clear Bear Trap Slow', 'p-clear-slow'),
       ]));

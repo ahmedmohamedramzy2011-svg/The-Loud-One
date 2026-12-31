@@ -1,7 +1,7 @@
 // ============================================================
 //  THE LOUD ONE — Environmental Hazards (v2.7.6)
 //  3 Lethal Hazards (Power Lines, Bear Traps, Steam Leaks)
-//  3 Noise Hazards (Broken Glass, Creaking Floorboards, Tin Debris)
+//  2 Noise Hazards (Broken Glass, Creaking Floorboards)
 // ============================================================
 window.LO = window.LO || {};
 
@@ -46,7 +46,6 @@ window.LO = window.LO || {};
       steam: new THREE.MeshBasicMaterial({ color: 0xdbe6ec, transparent: true, opacity: 0.0, depthWrite: false }),
       glass: new THREE.MeshBasicMaterial({ color: 0x9ec8d8, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
       board: M({ color: 0x493524, roughness: 0.95 }),
-      tin: M({ color: 0x677078, metalness: 0.55, roughness: 0.5, side: THREE.DoubleSide }),
     };
 
     this.geos = {
@@ -61,7 +60,6 @@ window.LO = window.LO || {};
       steamCone: new THREE.ConeGeometry(0.55, 2.5, 8, 1, true),
       glassShard: new THREE.PlaneGeometry(0.42, 0.32),
       boardPlank: new THREE.BoxGeometry(0.42, 0.04, 1.55),
-      tinSheet: new THREE.BoxGeometry(1.35, 1.15, 0.04),
     };
   };
 
@@ -327,32 +325,6 @@ window.LO = window.LO || {};
     });
   };
 
-  Hazards.prototype._addTinDebris = function (x, z, ry) {
-    const g = new THREE.Group();
-    g.position.set(x, 0.02, z);
-    g.rotation.y = ry || 0;
-    const sheets = [];
-    for (let i = 0; i < 3; i++) {
-      const m = new THREE.Mesh(this.geos.tinSheet, this.mats.tin);
-      m.position.set((i - 1) * 0.28, 0.56, (i - 1) * 0.14);
-      m.rotation.set(0.28 - i * 0.1, (i - 1) * 0.22, (i - 1) * 0.08);
-      g.add(m);
-      sheets.push(m);
-    }
-    this.root.add(g);
-    this.list.push({
-      id: 'haz_td_' + this.list.length,
-      type: 'tindebris',
-      label: 'Loose Tin Debris',
-      lethal: false,
-      pos: new THREE.Vector3(x, 0.2, z),
-      radius: 1.55,
-      toppled: false,
-      group: g,
-      sheets,
-    });
-  };
-
   Hazards.prototype._populate = function (seed) {
     const W = this.world;
     if (!W) return;
@@ -456,23 +428,6 @@ window.LO = window.LO || {};
         break;
       }
     }
-
-    // 6. Loose Corrugated Tin Debris (alleys / passages)
-    let tinAdded = 0;
-    for (let bi = 0; bi < bc.length && tinAdded < 6; bi++) {
-      for (let bj = 0; bj < bc.length && tinAdded < 6; bj++) {
-        if ((bi + bj) % 2 === 0) continue;
-        for (let t = 0; t < 6; t++) {
-          const tx = bc[bi] + (rand() - 0.5) * 14;
-          const tz = bc[bj] + (bj % 2 ? -18.5 : 18.5) + (t === 0 ? 0 : (rand() - 0.5) * 2.5);
-          if (!farFromSpawn(tx, tz, 18)) continue;
-          if (!this._clearPos(tx, tz, 1.35, false)) continue;
-          this._addTinDebris(tx, tz, rand() * Math.PI * 2);
-          tinAdded++;
-          break;
-        }
-      }
-    }
   };
 
   Hazards.prototype.reset = function () {
@@ -486,12 +441,6 @@ window.LO = window.LO || {};
         h.disarmed = false;
         h.jawL.rotation.x = -0.35;
         h.jawR.rotation.x = Math.PI + 0.35;
-      } else if (h.type === 'tindebris') {
-        h.toppled = false;
-        for (let s = 0; s < h.sheets.length; s++) {
-          h.sheets[s].position.set((s - 1) * 0.28, 0.56, (s - 1) * 0.14);
-          h.sheets[s].rotation.set(0.28 - s * 0.1, (s - 1) * 0.22, (s - 1) * 0.08);
-        }
       } else if (h.type === 'floorboard') {
         h.wobble = 0;
       } else if (h.type === 'powerline') {
@@ -511,22 +460,6 @@ window.LO = window.LO || {};
         h.disarmed = true;
         h.jawL.rotation.x = 0.02;
         h.jawR.rotation.x = Math.PI - 0.02;
-        n++;
-      }
-    }
-    return n;
-  };
-
-  Hazards.prototype.resetTin = function () {
-    let n = 0;
-    for (let i = 0; i < this.list.length; i++) {
-      const h = this.list[i];
-      if (h.type === 'tindebris' && h.toppled) {
-        h.toppled = false;
-        for (let s = 0; s < h.sheets.length; s++) {
-          h.sheets[s].position.set((s - 1) * 0.28, 0.56, (s - 1) * 0.14);
-          h.sheets[s].rotation.set(0.28 - s * 0.1, (s - 1) * 0.22, (s - 1) * 0.08);
-        }
         n++;
       }
     }
@@ -562,16 +495,6 @@ window.LO = window.LO || {};
         if (this.world && this.world.scatterBirdsAt) this.world.scatterBirdsAt(h.pos, 24, 0);
         if (onHint) onHint('The rock snapped a bear trap open.');
         if (this.onStateChange) this.onStateChange(i, 'disarmed');
-        triggered = true;
-      } else if (h.type === 'tindebris' && !h.toppled && d2 <= 2.2 * 2.2) {
-        h.toppled = true;
-        for (let s = 0; s < h.sheets.length; s++) {
-          h.sheets[s].position.set((s - 1) * 0.55, 0.05 + s * 0.02, (s - 1) * 0.3);
-          h.sheets[s].rotation.set(Math.PI * 0.48, (s - 1) * 0.6, 0.1 * s);
-        }
-        if (LO.audio && LO.audio.hazardTinClatter) LO.audio.hazardTinClatter(h.pos);
-        if (this.world && this.world.scatterBirdsAt) this.world.scatterBirdsAt(h.pos, 26, 0);
-        if (this.onStateChange) this.onStateChange(i, 'toppled');
         triggered = true;
       }
     }
@@ -722,21 +645,6 @@ window.LO = window.LO || {};
             addPlayerNoise(30, 'floorboard');
           }
         }
-      } else if (h.type === 'tindebris') {
-        if (!h.toppled && pPos && moving && !crouching) {
-          const dx = pPos.x - h.pos.x, dz = pPos.z - h.pos.z, dy = Math.abs((pPos.y || 0) - 0.1);
-          if (dy < 1.1 && dx * dx + dz * dz <= h.radius * h.radius) {
-            h.toppled = true;
-            for (let s = 0; s < h.sheets.length; s++) {
-              h.sheets[s].position.set((s - 1) * 0.55, 0.05 + s * 0.02, (s - 1) * 0.3);
-              h.sheets[s].rotation.set(Math.PI * 0.48, (s - 1) * 0.6, 0.1 * s);
-            }
-            if (LO.audio && LO.audio.hazardTinClatter) LO.audio.hazardTinClatter(h.pos);
-            if (this.world && this.world.scatterBirdsAt) this.world.scatterBirdsAt(h.pos, 26, time);
-            if (this.onStateChange) this.onStateChange(i, 'toppled');
-            addPlayerNoise(44, 'tindebris');
-          }
-        }
       }
     }
   };
@@ -749,23 +657,15 @@ window.LO = window.LO || {};
       h.jawL.rotation.x = 0.02;
       h.jawR.rotation.x = Math.PI - 0.02;
       if (LO.audio && LO.audio.hazardTrapSnap) LO.audio.hazardTrapSnap(h.pos);
-    } else if (state === 'toppled' && h.type === 'tindebris' && !h.toppled) {
-      h.toppled = true;
-      for (let s = 0; s < h.sheets.length; s++) {
-        h.sheets[s].position.set((s - 1) * 0.55, 0.05 + s * 0.02, (s - 1) * 0.3);
-        h.sheets[s].rotation.set(Math.PI * 0.48, (s - 1) * 0.6, 0.1 * s);
-      }
-      if (LO.audio && LO.audio.hazardTinClatter) LO.audio.hazardTinClatter(h.pos);
     }
   };
 
   Hazards.prototype.getSummary = function () {
-    const counts = { powerline: 0, beartrap: 0, beartrapActive: 0, steam: 0, glass: 0, floorboard: 0, tindebris: 0, tinIntact: 0 };
+    const counts = { powerline: 0, beartrap: 0, beartrapActive: 0, steam: 0, glass: 0, floorboard: 0 };
     for (let i = 0; i < this.list.length; i++) {
       const h = this.list[i];
       if (counts[h.type] !== undefined) counts[h.type]++;
       if (h.type === 'beartrap' && !h.disarmed) counts.beartrapActive++;
-      if (h.type === 'tindebris' && !h.toppled) counts.tinIntact++;
     }
     return counts;
   };

@@ -289,7 +289,6 @@ window.LO = window.LO || {};
         const h = hazards[i];
         if (!h || !h.pos) continue;
         if (h.type === 'beartrap' && h.disarmed) continue;
-        if (h.type === 'tindebris' && h.toppled) continue;
         const hx = toX(h.pos.x), hy = toY(h.pos.z);
         if (h.type === 'powerline' || h.type === 'steam' || h.type === 'beartrap') {
           g.fillStyle = h.type === 'powerline' ? '#f0a830' : (h.type === 'steam' ? '#d96f2e' : '#965c34');

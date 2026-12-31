@@ -2919,21 +2919,6 @@
     o.connect(bp); bp.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.4);
   };
 
-  A.hazardTinClatter = function (pos) {
-    if (!ctx) return;
-    const t = ctx.currentTime, dest = hazardBus(pos, 9);
-    const freqs = [310, 485, 690, 940];
-    for (let i = 0; i < 3; i++) {
-      const st = t + i * 0.11;
-      const f = freqs[(Math.random() * freqs.length) | 0];
-      const o = ctx.createOscillator(); o.type = 'square';
-      o.frequency.setValueAtTime(f, st); o.frequency.exponentialRampToValueAtTime(f * 0.65, st + 0.28);
-      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * 1.4; bp.Q.value = 2.5;
-      const g = ctx.createGain(); env(g, st, 0.003, 0.22 / (i + 1), 0.28, 0.0001);
-      o.connect(bp); bp.connect(g); g.connect(dest); o.start(st); o.stop(st + 0.32);
-    }
-  };
-
   // ---------- v2.8.5 / v2.9.1 Entities & Easter Egg Procedural Audio ----------
   let houndSniffState = null;
   let houndSniffFallbackCd = 0;

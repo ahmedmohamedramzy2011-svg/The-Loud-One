@@ -13352,7 +13352,6 @@
           else if (msg.kind === 'steam' && A.hazardSteamBurn) A.hazardSteamBurn(pos);
           else if (msg.kind === 'glass' && A.hazardGlass) A.hazardGlass(pos);
           else if (msg.kind === 'floorboard' && A.hazardCreak) A.hazardCreak(pos);
-          else if (msg.kind === 'tindebris' && A.hazardTinClatter) A.hazardTinClatter(pos);
           else if (msg.kind === 'crow' && A.crowScreech) A.crowScreech(pos);
         } else if (msg.type === 'moth_shriek') {
           const pos = { x: msg.x || 0, y: msg.y || 2, z: msg.z || 0 };
