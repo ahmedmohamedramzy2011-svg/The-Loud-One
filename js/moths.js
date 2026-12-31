@@ -190,11 +190,11 @@
     const footG = new THREE.ConeGeometry(0.036, 0.14, lowQ ? 4 : 6);
     const armG = lathe(0.62, [[0.04, 0], [0.03, 0.9], [0.022, 1]], lowQ ? 4 : 6);
     const fingerG = lathe(0.2, [[0.012, 0], [0.004, 1]], 4);
-    const headBaseG = new THREE.SphereGeometry(0.13, lowQ ? 8 : 12, lowQ ? 6 : 10);
-    const eyeG = new THREE.SphereGeometry(0.075, lowQ ? 8 : 12, lowQ ? 6 : 10);
+    const headBaseG = new THREE.SphereGeometry(0.13, lowQ ? 6 : 8, lowQ ? 4 : 6);
+    const eyeG = new THREE.SphereGeometry(0.075, lowQ ? 6 : 8, lowQ ? 4 : 6);
     const collarG = new THREE.ConeGeometry(0.03, 0.14, 4);
-    const ringGs = [0, 1, 2].map(i => new THREE.TorusGeometry(0.135 - i * 0.012, 0.012, 4, lowQ ? 8 : 14));
-    const antTubes = antCurves.map(c => new THREE.TubeGeometry(c, lowQ ? 6 : 10, 0.008, 4));
+    const ringGs = [0, 1, 2].map(i => new THREE.TorusGeometry(0.135 - i * 0.012, 0.012, 4, lowQ ? 6 : 9));
+    const antTubes = antCurves.map(c => new THREE.TubeGeometry(c, lowQ ? 4 : 6, 0.008, 4));
     const barbG = new THREE.CylinderGeometry(0.003, 0.003, 0.07, 3);
 
     // Bake static fur body parts (thorax, abdomen, 10 neck collar tufts) into 1 geometry

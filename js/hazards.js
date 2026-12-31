@@ -50,12 +50,12 @@ window.LO = window.LO || {};
     };
 
     this.geos = {
-      puddle: new THREE.CircleGeometry(1.9, 14),
-      arcRing: new THREE.RingGeometry(0.45, 1.8, 16),
+      puddle: new THREE.CircleGeometry(1.9, 10),
+      arcRing: new THREE.RingGeometry(0.45, 1.8, 10),
       wire: new THREE.CylinderGeometry(0.035, 0.035, 3.6, 5),
       poleStub: new THREE.CylinderGeometry(0.14, 0.16, 1.35, 6),
-      trapBase: new THREE.CylinderGeometry(0.46, 0.52, 0.06, 10),
-      trapJaw: new THREE.TorusGeometry(0.42, 0.04, 5, 12, Math.PI),
+      trapBase: new THREE.CylinderGeometry(0.46, 0.52, 0.06, 8),
+      trapJaw: new THREE.TorusGeometry(0.42, 0.04, 4, 8, Math.PI),
       pipeV: new THREE.CylinderGeometry(0.11, 0.12, 1.25, 7),
       valve: new THREE.TorusGeometry(0.18, 0.03, 5, 10),
       steamCone: new THREE.ConeGeometry(0.55, 2.5, 8, 1, true),

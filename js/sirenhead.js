@@ -142,15 +142,15 @@
 
     // ---------------- torso ----------------
     const torso = new THREE.Group(); torso.position.y = 0.40; hip.add(torso); this.torso = torso;
-    const waist = lathe(1.8, [[0.44, 0], [0.33, 0.25], [0.27, 0.52], [0.34, 0.78], [0.42, 1]], skin, 12);
+    const waist = lathe(1.8, [[0.44, 0], [0.33, 0.25], [0.27, 0.52], [0.34, 0.78], [0.42, 1]], skin, 8);
     waist.position.y = 1.65; waist.scale.z = 0.65; torso.add(waist);
     const chest = new THREE.Group(); chest.position.y = 1.45; torso.add(chest); this.chest = chest;
-    const cage = lathe(2.4, [[0.42, 1], [0.72, 0.75], [0.8, 0.45], [0.72, 0.15], [0.45, 0]], skin, 14);
+    const cage = lathe(2.4, [[0.42, 1], [0.72, 0.75], [0.8, 0.45], [0.72, 0.15], [0.45, 0]], skin, 9);
     cage.position.y = 2.4; cage.scale.z = 0.62; chest.add(cage);
     const chestBoneParts = [];
     for (let i = 0; i < 6; i++) {                                    // ribs pushing through the skin
       const rr = 0.66 + Math.sin(i / 5 * Math.PI) * 0.12;
-      const rg = new THREE.TorusGeometry(rr, 0.045, 5, 16, Math.PI * 1.1);
+      const rg = new THREE.TorusGeometry(rr, 0.045, 4, 10, Math.PI * 1.1);
       chestBoneParts.push({ geo: rg, x: 0, y: 0.45 + i * 0.3, z: 0.03, rx: Math.PI / 2, ry: 0, rz: -Math.PI * 0.05, sx: 1, sy: 0.64, sz: 1, _dispose: rg });
     }
     const sternG = new THREE.BoxGeometry(0.1, 1.5, 0.08);
@@ -231,9 +231,9 @@
     this.horns = [];
     const hornProfile = [[0.26, 0], [0.3, 0.25], [0.42, 0.55], [0.62, 0.78], [0.95, 0.94], [1.08, 1]];
     const ringZ = [0.5, 1.1, 1.7], ringRadii = [0.33, 0.47, 0.78];
-    const ringGs = ringRadii.map(rr => new THREE.TorusGeometry(rr, 0.035, 5, 18));
-    const housingG = new THREE.CylinderGeometry(0.42, 0.46, 0.8, 14);
-    const capG = new THREE.SphereGeometry(0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    const ringGs = ringRadii.map(rr => new THREE.TorusGeometry(rr, 0.035, 4, 10));
+    const housingG = new THREE.CylinderGeometry(0.42, 0.46, 0.8, 9);
+    const capG = new THREE.SphereGeometry(0.42, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2);
     const hornRustGeo = mergeParts([
       ...ringZ.map((z, i) => ({ geo: ringGs[i], z })),
       { geo: housingG, z: -0.3, rx: Math.PI / 2 },
@@ -248,12 +248,12 @@
       s.userData.baseRot = s.rotation.clone();
       s.userData.side = side;
       const pts = hornProfile.map(([r, t]) => new V2(r, t * 2.2));
-      const hornG = new THREE.LatheGeometry(pts, 20); hornG.rotateX(Math.PI / 2);
+      const hornG = new THREE.LatheGeometry(pts, 12); hornG.rotateX(Math.PI / 2);
       s.add(new THREE.Mesh(hornG, metal));
       const innerM = new THREE.Mesh(hornG.clone(), inside); innerM.scale.set(0.96, 0.96, 1); s.add(innerM);
       s.add(new THREE.Mesh(hornRustGeo, rust));
-      const lip = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.07, 6, 24), metal); lip.position.z = 2.2; s.add(lip);
-      const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.95, 20), new THREE.MeshBasicMaterial({ color: 0xff2200, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(1.08, 0.07, 5, 14), metal); lip.position.z = 2.2; s.add(lip);
+      const mouth = new THREE.Mesh(new THREE.CircleGeometry(0.95, 12), new THREE.MeshBasicMaterial({ color: 0xff2200, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
       mouth.position.z = 0.7; s.add(mouth);
       this.mouths.push(mouth);
       this.horns.push(s);
@@ -262,7 +262,7 @@
     // sagging cables from the cross-arm down to the shoulder collar
     const wireGeos = [[-0.6, -0.78], [0.6, 0.82], [-0.2, -0.42]].map(([x0, x1]) => {
       const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(x0, 3.8, 0), new THREE.Vector3((x0 + x1) / 2, 2.1, 0.28), new THREE.Vector3(x1, 0.35, 0.16)]);
-      return { geo: new THREE.TubeGeometry(curve, 12, 0.025, 4) };
+      return { geo: new THREE.TubeGeometry(curve, 7, 0.025, 4) };
     });
     neck.add(new THREE.Mesh(mergeParts(wireGeos), wireMat));
     wireGeos.forEach(w => w.geo.dispose());

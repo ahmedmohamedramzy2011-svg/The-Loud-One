@@ -1,4 +1,4 @@
-const CACHE_NAME = 'the-loud-one-v2.9.95';
+const CACHE_NAME = 'the-loud-one-v2.9.96';
 const CORE_SHELL = [
   '/',
   '/index.html',

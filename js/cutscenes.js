@@ -366,11 +366,11 @@
       const body = W.mat({ color: 0x14213a, roughness: 0.45, metalness: 0.35 });
       const white = W.mat({ color: 0xe0e0e0, roughness: 0.5 });
       const canopy = new THREE.MeshStandardMaterial({ color: 0x0b1c24, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.85 });
-      const cabin = new THREE.Mesh(new THREE.SphereGeometry(1.25, 18, 14), body); cabin.scale.set(1.05, 1.0, 1.65); heli.add(cabin);
-      const nose = new THREE.Mesh(new THREE.SphereGeometry(1.22, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), canopy);
+      const cabin = new THREE.Mesh(new THREE.SphereGeometry(1.25, 12, 8), body); cabin.scale.set(1.05, 1.0, 1.65); heli.add(cabin);
+      const nose = new THREE.Mesh(new THREE.SphereGeometry(1.22, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), canopy);
       nose.rotation.x = Math.PI / 2 - 0.25; nose.position.set(0, 0.15, 1.0); nose.scale.set(1.0, 1.0, 0.9); heli.add(nose);
       box(2.65, 0.25, 2.2, white, 0, -0.35, -0.2, heli);                                  // police stripe
-      const boomG = new THREE.CylinderGeometry(0.18, 0.42, 5.2, 12); boomG.rotateX(Math.PI / 2);
+      const boomG = new THREE.CylinderGeometry(0.18, 0.42, 5.2, 8); boomG.rotateX(Math.PI / 2);
       const tailBoom = new THREE.Mesh(boomG, body); tailBoom.position.set(0, 0.25, -4.3); heli.add(tailBoom);
       box(0.12, 1.5, 0.9, body, 0, 0.9, -6.6, heli, 0.3);                                 // vertical fin
       box(1.8, 0.08, 0.6, body, 0, 0.3, -6.1, heli);                                      // stabiliser
@@ -1000,7 +1000,7 @@
       color: 0x8be2ff, transparent: true, opacity: 0, side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    const blastRing = new THREE.Mesh(trackRes(new THREE.RingGeometry(0.8, 4.2, 32)), blastRingMat);
+    const blastRing = new THREE.Mesh(trackRes(new THREE.RingGeometry(0.8, 4.2, 18)), blastRingMat);
     blastRing.rotation.x = -Math.PI / 2;
     blastRing.position.set(towerPos.x, 1.0, towerPos.z);
     blastRing.castShadow = false; blastRing.receiveShadow = false;
@@ -1012,7 +1012,7 @@
       color: 0x9ef0ff, transparent: true, opacity: 0, side: THREE.FrontSide,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    const blastDome = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 18, 10)), blastDomeMat);
+    const blastDome = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 12, 8)), blastDomeMat);
     blastDome.position.set(towerPos.x, Math.max(4, towerDeckY * 0.55), towerPos.z);
     blastDome.castShadow = false; blastDome.receiveShadow = false;
     blastDome.frustumCulled = false;
@@ -1022,7 +1022,7 @@
     const fireCoreMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    const fireCore = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 14, 10)), fireCoreMat);
+    const fireCore = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 10, 7)), fireCoreMat);
     fireCore.position.set(towerPos.x, towerDeckY * 0.65, towerPos.z);
     fireCore.castShadow = false; fireCore.receiveShadow = false;
     fireCore.frustumCulled = false;
@@ -1032,7 +1032,7 @@
     const fireShellMat = trackRes(new THREE.MeshBasicMaterial({
       color: 0xff7b24, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    const fireShell = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 16, 12)), fireShellMat);
+    const fireShell = new THREE.Mesh(trackRes(new THREE.SphereGeometry(1, 11, 8)), fireShellMat);
     fireShell.position.set(towerPos.x, towerDeckY * 0.58, towerPos.z);
     fireShell.castShadow = false; fireShell.receiveShadow = false;
     fireShell.frustumCulled = false;
@@ -1099,14 +1099,14 @@
     wasteland.visible = false;
     // Translucent dark soot layer right above asphalt/sidewalk level so streets still read as charred ruins
     const scorchMat = trackRes(new THREE.MeshBasicMaterial({ color: 0x1a1512, transparent: true, opacity: 0.42, depthWrite: false }));
-    const scorchDisc = new THREE.Mesh(trackRes(new THREE.CircleGeometry((W.HALF || 110) * 1.25, 36)), scorchMat);
+    const scorchDisc = new THREE.Mesh(trackRes(new THREE.CircleGeometry((W.HALF || 110) * 1.25, 18)), scorchMat);
     scorchDisc.rotation.x = -Math.PI / 2;
     scorchDisc.position.set(0, 0.145, 0);
     scorchDisc.castShadow = false; scorchDisc.receiveShadow = false;
     wasteland.add(scorchDisc);
     // Dark blast crater where the cell tower detonated
     const craterMat = trackRes(new THREE.MeshBasicMaterial({ color: 0x0d0b09, transparent: true, opacity: 0.94, depthWrite: false }));
-    const craterDisc = new THREE.Mesh(trackRes(new THREE.CircleGeometry(18, 24)), craterMat);
+    const craterDisc = new THREE.Mesh(trackRes(new THREE.CircleGeometry(18, 14)), craterMat);
     craterDisc.rotation.x = -Math.PI / 2;
     craterDisc.position.set(towerPos.x, 0.16, towerPos.z);
     craterDisc.castShadow = false; craterDisc.receiveShadow = false;

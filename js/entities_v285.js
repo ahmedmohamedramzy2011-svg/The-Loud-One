@@ -269,7 +269,7 @@ window.LO = window.LO || {};
     const head = new THREE.Group();
     head.position.set(0, 1.85, 0.02);
     head.rotation.z = 0.22;
-    const face = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), this.mats.mimicSkin);
+    const face = new THREE.Mesh(new THREE.SphereGeometry(0.21, 9, 7), this.mats.mimicSkin);
     face.scale.set(0.82, 1.24, 0.88);
     head.add(face);
     [-0.072, 0.072].forEach(ex => {
@@ -413,7 +413,7 @@ window.LO = window.LO || {};
     dHeadPivot.add(dLens);
 
     const dConeLen = 11.5;
-    const dConeGeo = new THREE.ConeGeometry(2.5, dConeLen, 14, 1, true);
+    const dConeGeo = new THREE.ConeGeometry(2.5, dConeLen, 9, 1, true);
     dConeGeo.translate(0, -dConeLen * 0.5, 0);
     dConeGeo.rotateX(Math.PI / 2);
     const dConeMat = new THREE.MeshBasicMaterial({

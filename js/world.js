@@ -732,7 +732,7 @@
       g.fillStyle = gr; g.fillRect(0, 0, 2, 256);
       const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
       W.skyMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false });
-      const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 24, 16), W.skyMat);
+      const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 16, 10), W.skyMat);
       sky.renderOrder = -10; W.sky = sky;
       scene.add(sky);
       // stars
@@ -745,7 +745,7 @@
       W.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xaab4cc, size: 1.4, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.45 }));
       scene.add(W.stars);
       // moon
-      const moon = new THREE.Mesh(new THREE.SphereGeometry(22, 20, 14), new THREE.MeshBasicMaterial({ color: 0xd8dccc, fog: false }));
+      const moon = new THREE.Mesh(new THREE.SphereGeometry(22, 12, 8), new THREE.MeshBasicMaterial({ color: 0xd8dccc, fog: false }));
       moon.position.set(-300, 420, 560); scene.add(moon); W.moon = moon;
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex('rgba(190,200,220,0.35)'), fog: false, depthWrite: false, transparent: true }));
       halo.scale.set(200, 200, 1); halo.position.copy(moon.position); scene.add(halo); W.moonHalo = halo;
@@ -1232,13 +1232,13 @@
     const pineTrunkGeo = (() => {
       const parts = [];
       const addG = (geo, c0, c1, yMin, yMax) => parts.push({ geo, c0, c1, yMin, yMax });
-      // root flare + tapered trunk + lower dead branch snags
-      const flare = new THREE.CylinderGeometry(0.28, 0.50, 1.15, 6); flare.translate(0, 0.56, 0);
+      // root flare + tapered trunk + lower dead branch snags (open-ended to avoid hidden caps)
+      const flare = new THREE.CylinderGeometry(0.28, 0.50, 1.15, 5, 1, true); flare.translate(0, 0.56, 0);
       addG(flare, [0.42, 0.36, 0.31], [0.68, 0.60, 0.52], 0, 1.15);
-      const main = new THREE.CylinderGeometry(0.07, 0.30, 8.8, 6); main.translate(0, 4.4, 0);
+      const main = new THREE.CylinderGeometry(0.07, 0.30, 8.8, 5, 1, true); main.translate(0, 4.4, 0);
       addG(main, [0.62, 0.56, 0.48], [0.48, 0.42, 0.38], 0, 8.8);
       [[1.9, 0.4, 0.9], [2.45, 2.5, -0.85], [3.05, 4.4, 0.78]].forEach(([by, rotY, tilt], i) => {
-        const sn = new THREE.CylinderGeometry(0.02, 0.055, 0.95 - i * 0.1, 4);
+        const sn = new THREE.CylinderGeometry(0.02, 0.055, 0.95 - i * 0.1, 3, 1, true);
         sn.translate(0, 0.45, 0);
         sn.rotateZ(tilt);
         sn.rotateY(rotY);
@@ -1250,16 +1250,15 @@
 
     const pineCrownGeo = (() => {
       const parts = [];
-      // 5 tiered bough skirts + pointed spire cap (darker shaded interior/bottom, misty pine needles outer/upper)
+      // 4 tiered 5-sided bough skirts preserving full silhouette at ~43% fewer tris across 1,320 trees
       const tiers = [
-        { y: 3.35, rTop: 0.72, rBot: 2.55, h: 2.35, ry: 0.25, tilt: 0.03 },
-        { y: 4.85, rTop: 0.62, rBot: 2.18, h: 2.15, ry: 1.45, tilt: -0.025 },
-        { y: 6.25, rTop: 0.48, rBot: 1.78, h: 1.95, ry: 2.80, tilt: 0.02 },
-        { y: 7.55, rTop: 0.34, rBot: 1.38, h: 1.75, ry: 0.85, tilt: -0.02 },
-        { y: 8.75, rTop: 0.04, rBot: 0.96, h: 1.75, ry: 2.10, tilt: 0.015 },
+        { y: 3.45, rTop: 0.72, rBot: 2.58, h: 2.55, ry: 0.25, tilt: 0.03 },
+        { y: 5.25, rTop: 0.56, rBot: 2.08, h: 2.30, ry: 1.50, tilt: -0.025 },
+        { y: 6.95, rTop: 0.38, rBot: 1.56, h: 2.10, ry: 2.80, tilt: 0.02 },
+        { y: 8.60, rTop: 0.04, rBot: 1.04, h: 2.05, ry: 0.95, tilt: 0.015 },
       ];
       tiers.forEach(t => {
-        const c = new THREE.CylinderGeometry(t.rTop, t.rBot, t.h, 7, 1, false);
+        const c = new THREE.CylinderGeometry(t.rTop, t.rBot, t.h, 5, 1, false);
         c.rotateY(t.ry);
         c.rotateZ(t.tilt);
         c.translate(0, t.y, 0);
@@ -1271,7 +1270,7 @@
     const deadTreeGeo = (() => {
       const parts = [];
       const addSeg = (rT, rB, len, x, y, z, rx, ry, rz) => {
-        const g = new THREE.CylinderGeometry(rT, rB, len, 5);
+        const g = new THREE.CylinderGeometry(rT, rB, len, 4, 1, true);
         g.translate(0, len * 0.5, 0);
         g.rotateX(rx || 0); g.rotateZ(rz || 0); g.rotateY(ry || 0);
         g.translate(x, y, z);
@@ -4199,15 +4198,15 @@
               const y = D_DISH * (r / R_DISH) * (r / R_DISH);
               pts.push(new THREE.Vector2(r, y));
             }
-            const bowl = new THREE.Mesh(new THREE.LatheGeometry(pts, 22), dishMat);
+            const bowl = new THREE.Mesh(new THREE.LatheGeometry(pts, 12), dishMat);
             pivot.add(bowl);
 
-            const rim = new THREE.Mesh(new THREE.TorusGeometry(R_DISH + 0.012, 0.032, 7, 24), backMat);
+            const rim = new THREE.Mesh(new THREE.TorusGeometry(R_DISH + 0.012, 0.032, 5, 14), backMat);
             rim.rotation.x = Math.PI / 2;
             rim.position.y = THICK + D_DISH - 0.012;
             pivot.add(rim);
 
-            const rearHub = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.27, 0.22, 12), backMat);
+            const rearHub = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.27, 0.22, 8), backMat);
             rearHub.position.y = -0.10;
             pivot.add(rearHub);
 
@@ -4299,10 +4298,10 @@
           emGroup.position.set(mastX, mastTop - 0.1, mastZ);
           emGroup.userData.keepDynamic = true;
           towerRoot.add(emGroup);
-          const emRingGeo = new THREE.RingGeometry(0.90, 1.0, 48);
+          const emRingGeo = new THREE.RingGeometry(0.90, 1.0, 24);
           emRingGeo.rotateX(-Math.PI / 2);
-          const emSphereGeo = new THREE.SphereGeometry(1, 20, 14);
-          const emArcGeo = new THREE.TorusGeometry(0.75, 0.045, 6, 28);
+          const emSphereGeo = new THREE.SphereGeometry(1, 12, 8);
+          const emArcGeo = new THREE.TorusGeometry(0.75, 0.045, 4, 16);
           const emWaves = [];
           for (let wi = 0; wi < 6; wi++) {
             const wMat = new THREE.MeshBasicMaterial({
@@ -4739,14 +4738,14 @@
                 const y = D_DISH * (r / R_DISH) * (r / R_DISH);
                 pts.push(new THREE.Vector2(r, y));
               }
-              pivot.add(new THREE.Mesh(new THREE.LatheGeometry(pts, 22), dishMat));
+              pivot.add(new THREE.Mesh(new THREE.LatheGeometry(pts, 12), dishMat));
 
-              const rim = new THREE.Mesh(new THREE.TorusGeometry(R_DISH + 0.012, 0.032, 7, 24), backMat);
+              const rim = new THREE.Mesh(new THREE.TorusGeometry(R_DISH + 0.012, 0.032, 5, 14), backMat);
               rim.rotation.x = Math.PI / 2;
               rim.position.y = THICK + D_DISH - 0.012;
               pivot.add(rim);
 
-              const rearHub = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.27, 0.22, 12), backMat);
+              const rearHub = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.27, 0.22, 8), backMat);
               rearHub.position.y = -0.10;
               pivot.add(rearHub);
 
@@ -5698,19 +5697,19 @@
                 [new THREE.Vector3(bx - 5.2, by + 0.05, bz + 0.55), new THREE.Vector3(bx - 3.2, by + 0.05, bz + 0.95), new THREE.Vector3(bx - 1.35, by + 0.06, bz + 0.2)],
                 [new THREE.Vector3(bx + 5.1, by + 0.05, bz - 1.65), new THREE.Vector3(bx + 2.9, by + 0.05, bz - 1.35), new THREE.Vector3(bx + 1.25, by + 0.06, bz - 0.85)],
               ].forEach(pts => {
-                const cGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 14, 0.048, 6, false);
+                const cGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 9, 0.048, 5, false);
                 bunker.add(new THREE.Mesh(cGeo, darkSteelMat));
               });
 
               // Elevated octagonal steel containment dais around the pedestal
               const daisOuter = new THREE.Mesh(new THREE.CylinderGeometry(1.58, 1.72, 0.14, 8), darkSteelMat);
               daisOuter.position.set(bx, by + 0.07, bz - 0.35);
-              const daisRing = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.028, 6, 8), hazardMat);
+              const daisRing = new THREE.Mesh(new THREE.TorusGeometry(1.62, 0.028, 5, 8), hazardMat);
               daisRing.rotation.x = Math.PI * 0.5;
               daisRing.rotation.z = Math.PI / 8;
               daisRing.position.set(bx, by + 0.12, bz - 0.35);
               const daisGlowMat = new THREE.MeshBasicMaterial({ color: 0x3ef0ff, transparent: true, opacity: 0.72 });
-              const daisGlowRing = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.022, 6, 24), daisGlowMat);
+              const daisGlowRing = new THREE.Mesh(new THREE.TorusGeometry(1.06, 0.022, 4, 14), daisGlowMat);
               daisGlowRing.rotation.x = Math.PI * 0.5;
               daisGlowRing.position.set(bx, by + 0.145, bz - 0.35);
               bunker.add(daisOuter, daisRing, daisGlowRing);
@@ -5720,7 +5719,7 @@
               pedBase.position.set(bx, by + 0.25, bz - 0.35);
               const pedCol = new THREE.Mesh(new THREE.CylinderGeometry(0.40, 0.50, 0.70, 8), darkSteelMat);
               pedCol.position.set(bx, by + 0.70, bz - 0.35);
-              const pedGlowBand = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.07, 16), trimCyanMat);
+              const pedGlowBand = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.07, 10), trimCyanMat);
               pedGlowBand.position.set(bx, by + 0.68, bz - 0.35);
               const pedTop = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.48, 0.10, 8), steelMat);
               pedTop.position.set(bx, by + 1.07, bz - 0.35);
@@ -5745,9 +5744,9 @@
               }
               const haloGroup = new THREE.Group();
               haloGroup.position.set(bx, by + 2.86, bz - 0.35);
-              const indRing = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.065, 8, 28), darkSteelMat);
+              const indRing = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.065, 5, 16), darkSteelMat);
               indRing.rotation.x = Math.PI * 0.5;
-              const indGlow = new THREE.Mesh(new THREE.TorusGeometry(1.04, 0.022, 6, 28), trimCyanMat);
+              const indGlow = new THREE.Mesh(new THREE.TorusGeometry(1.04, 0.022, 4, 16), trimCyanMat);
               indGlow.rotation.x = Math.PI * 0.5;
               haloGroup.add(indRing, indGlow);
               for (let ci = 0; ci < 4; ci++) {
@@ -5873,11 +5872,11 @@
                 pr.position.set(shX, by + py, shZ + pz);
                 shelfGroup.add(pr);
               });
-              const spool = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.24, 14), copperPipeMat);
+              const spool = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.24, 9), copperPipeMat);
               spool.rotation.z = Math.PI * 0.5;
               spool.position.set(shX, by + 1.69, shZ + 0.72);
               shelfGroup.add(spool);
-              const jarGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.34, 10), new THREE.MeshBasicMaterial({ color: 0x62f5ff, transparent: true, opacity: 0.48 }));
+              const jarGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.34, 8), new THREE.MeshBasicMaterial({ color: 0x62f5ff, transparent: true, opacity: 0.48 }));
               jarGlass.position.set(shX, by + 1.02, shZ + 0.05);
               shelfGroup.add(jarGlass);
               bunker.add(shelfGroup);
@@ -5894,9 +5893,9 @@
 
               // Twin Tall Coolant/Nitrogen Cylinders chained to West wall
               [bz + 1.85, bz + 2.38].forEach(cz => {
-                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.42, 12), tankBlueMat);
+                const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.42, 8), tankBlueMat);
                 body.position.set(bx - bw * 0.5 + 0.42, by + 0.71, cz);
-                const dome = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 8), tankBlueMat);
+                const dome = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), tankBlueMat);
                 dome.position.set(bx - bw * 0.5 + 0.42, by + 1.42, cz);
                 const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.18, 8), brassMat);
                 valve.position.set(bx - bw * 0.5 + 0.42, by + 1.64, cz);
@@ -5982,11 +5981,11 @@
               const copperMat = mat({ color: 0xd48c3e, roughness: 0.32, metalness: 0.82 });
               const glassMat = new THREE.MeshBasicMaterial({ color: 0x8ef2ff, transparent: true, opacity: 0.34, depthWrite: false });
               const coreMat = new THREE.MeshBasicMaterial({ color: 0x9cfcff });
-              const sBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.12, 12), tiMat); sBase.position.y = 0.06;
-              const sCap = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.12, 12), tiMat); sCap.position.y = 0.78;
-              const sCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 1), coreMat); sCore.position.y = 0.42;
-              const sGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.62, 14), glassMat); sGlass.position.y = 0.42;
-              const sHandle = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.025, 6, 14, Math.PI), tiMat); sHandle.position.y = 0.84;
+              const sBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.12, 8), tiMat); sBase.position.y = 0.06;
+              const sCap = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.12, 8), tiMat); sCap.position.y = 0.78;
+              const sCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), coreMat); sCore.position.y = 0.42;
+              const sGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.62, 10), glassMat); sGlass.position.y = 0.42;
+              const sHandle = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.025, 4, 10, Math.PI), tiMat); sHandle.position.y = 0.84;
               stabGroup.add(sBase, sCap, sCore, sGlass, sHandle);
               for (let fi = 0; fi < 3; fi++) {
                 const ang = (fi * Math.PI * 2) / 3;
@@ -5995,9 +5994,9 @@
                 coil.rotation.y = -ang;
                 stabGroup.add(coil);
               }
-              const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.018, 6, 20), copperMat);
+              const ringA = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.018, 4, 12), copperMat);
               ringA.position.y = 0.42;
-              const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.014, 6, 22), trimCyanMat);
+              const ringB = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.014, 4, 14), trimCyanMat);
               ringB.position.y = 0.42;
               stabGroup.add(ringA, ringB);
               const stabGlow = new THREE.Sprite(new THREE.SpriteMaterial({

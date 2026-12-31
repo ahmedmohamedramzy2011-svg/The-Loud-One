@@ -34,7 +34,7 @@
       return e;
     });
     // the smile: a very wide arc of glowing teeth from cheek to cheek
-    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.016, 6, 28, Math.PI * 0.95),
+    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.016, 4, 14, Math.PI * 0.95),
       new THREE.MeshBasicMaterial({ color: 0xf2ecd8 }));
     smile.rotation.z = Math.PI + Math.PI * 0.025; smile.position.set(0, 1.93, 0.215); smile.scale.set(1.25, 0.75, 1);
     R.add(smile);
