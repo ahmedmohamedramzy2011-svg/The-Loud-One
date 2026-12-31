@@ -1,0 +1,611 @@
+// ============================================================
+//  THE LOUD ONE — Web Gamepad API Support (Xbox / PlayStation)
+// ============================================================
+window.LO = window.LO || {};
+
+(function () {
+  'use strict';
+
+  const STD_BTN = {
+    A: 0,       // Cross
+    B: 1,       // Circle
+    X: 2,       // Square
+    Y: 3,       // Triangle
+    LB: 4,      // L1
+    RB: 5,      // R1
+    LT: 6,      // L2 (analog)
+    RT: 7,      // R2 (analog)
+    BACK: 8,    // View / Share / Create
+    START: 9,   // Menu / Options
+    L3: 10,     // Left stick click
+    R3: 11,     // Right stick click
+    DUP: 12,
+    DDOWN: 13,
+    DLEFT: 14,
+    DRIGHT: 15,
+  };
+
+  let activeIndex = -1;
+  let activeName = '';
+  let rafId = 0;
+  let lastTs = 0;
+  let toastTimer = null;
+  let connected = false;
+  let camHeld = false;
+  let useHeld = false;
+  let skipHeld = false;
+  let sprintHeld = false;
+  let crouchHeld = false;
+  let prevButtons = [];
+  let menuNavRepeatT = 0;
+  let menuNavDir = '';
+  let focusedEl = null;
+
+  function bridge() { return LO.gamepadBridge || null; }
+  function settings() { return LO.settings || {}; }
+  function isEnabled() { return settings().gamepadEnabled !== false; }
+
+  function friendlyName(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return 'Controller';
+    const lo = s.toLowerCase();
+    if (lo.includes('dualsense') || lo.includes('054c:0ce6') || lo.includes('054c:0df2')) return 'DualSense Controller';
+    if (lo.includes('dualshock') || lo.includes('wireless controller') || lo.includes('054c:09cc') || lo.includes('054c:05c4')) return 'DualShock Controller';
+    if (lo.includes('xbox')) return 'Xbox Controller';
+    if (lo.includes('pro controller') || lo.includes('057e:2009')) return 'Pro Controller';
+    if (lo.includes('8bitdo')) return '8BitDo Controller';
+    const clean = s.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    return clean.length > 28 ? clean.slice(0, 26).trim() + '…' : (clean || 'Controller');
+  }
+
+  function showToast(msg) {
+    let el = document.getElementById('gp-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'gp-toast';
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.classList.remove('show');
+      toastTimer = null;
+    }, 2600);
+  }
+
+  function getActivePad() {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return null;
+    const pads = navigator.getGamepads();
+    if (!pads) return null;
+    if (activeIndex >= 0 && pads[activeIndex] && pads[activeIndex].connected) {
+      return pads[activeIndex];
+    }
+    for (let i = 0; i < pads.length; i++) {
+      if (pads[i] && pads[i].connected) {
+        activeIndex = i;
+        return pads[i];
+      }
+    }
+    return null;
+  }
+
+  function deadzoneVec(x, y, dz) {
+    const len = Math.hypot(x || 0, y || 0);
+    if (len <= dz) return { x: 0, y: 0, mag: 0 };
+    const norm = Math.min(1, (len - dz) / Math.max(0.01, 1 - dz));
+    const scale = norm / len;
+    return { x: x * scale, y: y * scale, mag: norm };
+  }
+
+  function btnVal(pad, idx) {
+    const b = pad && pad.buttons && pad.buttons[idx];
+    if (!b) return 0;
+    return typeof b === 'number' ? b : (b.value || (b.pressed ? 1 : 0));
+  }
+
+  function btnDown(pad, idx, threshold) {
+    const b = pad && pad.buttons && pad.buttons[idx];
+    if (!b) return false;
+    if (threshold !== undefined) return btnVal(pad, idx) > threshold;
+    return !!(typeof b === 'number' ? b > 0.5 : (b.pressed || b.value > 0.5));
+  }
+
+  function clearFocus() {
+    if (focusedEl && focusedEl.classList) focusedEl.classList.remove('gp-focus');
+    focusedEl = null;
+  }
+
+  function clearHeld() {
+    const br = bridge();
+    camHeld = false;
+    useHeld = false;
+    skipHeld = false;
+    sprintHeld = false;
+    crouchHeld = false;
+    menuNavDir = '';
+    menuNavRepeatT = 0;
+    LO.gamepadHold = false;
+    LO.gamepadStick = null;
+    if (br) {
+      br.setMove(null);
+      br.release('camera');
+      br.release('use');
+      br.release('sprint');
+      br.release('crouch');
+    }
+  }
+
+  function rumble(strong, weak, durationMs) {
+    if (!isEnabled()) return;
+    const S = settings();
+    if (S.gamepadRumble === false || S.reducedFlashShake) return;
+    const pad = getActivePad();
+    if (!pad) return;
+    const act = pad.vibrationActuator;
+    if (!act || typeof act.playEffect !== 'function') return;
+    try {
+      const s = Math.max(0, Math.min(1, strong || 0));
+      const w = Math.max(0, Math.min(1, weak || 0));
+      const d = Math.max(20, Math.min(1200, Math.round(durationMs || 120)));
+      act.playEffect(act.type || 'dual-rumble', {
+        startDelay: 0,
+        duration: d,
+        weakMagnitude: w,
+        strongMagnitude: s,
+      }).catch(() => {});
+    } catch (e) { /* unsupported actuator */ }
+  }
+
+  function fireKey(code) {
+    try {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true }));
+      setTimeout(() => {
+        try { window.dispatchEvent(new KeyboardEvent('keyup', { code, key: code, bubbles: true })); } catch (e) {}
+      }, 60);
+    } catch (e) {}
+  }
+
+  // ---------- Menu / Overlay Navigation ----------
+  function getActiveOverlayRoot() {
+    const note = document.getElementById('bmt-note-overlay');
+    if (note && note.classList.contains('show')) return note;
+    const pwa = document.getElementById('pwa-guide-modal');
+    if (pwa && pwa.classList.contains('active')) return pwa;
+    const screens = document.querySelectorAll('.screen.active');
+    if (screens.length > 0) return screens[screens.length - 1];
+    return null;
+  }
+
+  function isTextInputFocused() {
+    const ae = document.activeElement;
+    if (!ae) return false;
+    const tag = ae.tagName;
+    if (tag === 'TEXTAREA') return true;
+    if (tag === 'INPUT') {
+      const t = (ae.type || '').toLowerCase();
+      return t === 'text' || t === 'password' || t === 'search' || t === 'email' || t === 'number';
+    }
+    return !!ae.isContentEditable;
+  }
+
+  function isElVisible(el) {
+    if (!el || el.disabled || el.hidden) return false;
+    if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return false;
+    if (el.closest && el.closest('[hidden]')) return false;
+    const cs = window.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.01) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 4 && r.height > 4;
+  }
+
+  function getNavItems(root) {
+    if (!root) return [];
+    const sel = 'button, [role="button"], select, input[type="range"], input[type="checkbox"], a[href]';
+    const raw = root.querySelectorAll(sel);
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      const el = raw[i];
+      if (!isElVisible(el)) continue;
+      out.push(el);
+    }
+    return out;
+  }
+
+  function setFocusEl(el) {
+    if (focusedEl === el) return;
+    clearFocus();
+    if (!el) return;
+    focusedEl = el;
+    el.classList.add('gp-focus');
+    try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) {}
+  }
+
+  function moveMenuFocus(dir) {
+    const root = getActiveOverlayRoot();
+    if (!root) { clearFocus(); return; }
+    const items = getNavItems(root);
+    if (!items.length) { clearFocus(); return; }
+
+    // Left / right on a range slider adjusts its value directly
+    if ((dir === 'left' || dir === 'right') && focusedEl && focusedEl.tagName === 'INPUT' && focusedEl.type === 'range') {
+      const step = parseFloat(focusedEl.step) || 0.05;
+      const min = parseFloat(focusedEl.min);
+      const max = parseFloat(focusedEl.max);
+      let val = parseFloat(focusedEl.value) + (dir === 'right' ? step : -step);
+      if (isFinite(min)) val = Math.max(min, val);
+      if (isFinite(max)) val = Math.min(max, val);
+      focusedEl.value = String(val);
+      focusedEl.dispatchEvent(new Event('input', { bubbles: true }));
+      focusedEl.dispatchEvent(new Event('change', { bubbles: true }));
+      return;
+    }
+
+    // Left / right inside an opt-row with < and > arrows adjusts the setting choice
+    if ((dir === 'left' || dir === 'right') && focusedEl && focusedEl.closest) {
+      const row = focusedEl.closest('.opt-row');
+      if (row) {
+        const range = row.querySelector('input[type="range"]');
+        if (range) {
+          const step = parseFloat(range.step) || 0.05;
+          const min = parseFloat(range.min);
+          const max = parseFloat(range.max);
+          let val = parseFloat(range.value) + (dir === 'right' ? step : -step);
+          if (isFinite(min)) val = Math.max(min, val);
+          if (isFinite(max)) val = Math.min(max, val);
+          range.value = String(val);
+          range.dispatchEvent(new Event('input', { bubbles: true }));
+          range.dispatchEvent(new Event('change', { bubbles: true }));
+          return;
+        }
+        const arrows = row.querySelectorAll('button.arrow');
+        if (arrows.length === 2 && (focusedEl === arrows[0] || focusedEl === arrows[1])) {
+          const target = dir === 'left' ? arrows[0] : arrows[1];
+          target.click();
+          // Re-sync focus after re-render
+          setTimeout(() => {
+            const nextRoot = getActiveOverlayRoot();
+            if (!nextRoot) return;
+            const nextItems = getNavItems(nextRoot);
+            if (nextItems.length && (!focusedEl || !document.body.contains(focusedEl))) {
+              setFocusEl(nextItems[Math.min(nextItems.length - 1, items.indexOf(focusedEl))]);
+            }
+          }, 0);
+          return;
+        }
+      }
+    }
+
+    let cur = focusedEl && document.body.contains(focusedEl) ? items.indexOf(focusedEl) : -1;
+    if (cur < 0) {
+      const primary = items.find(el => el.classList.contains('primary') || el.id === 'btn-play' || el.id === 'btn-resume');
+      setFocusEl(primary || items[0]);
+      return;
+    }
+
+    if (dir === 'next' || dir === 'down' || dir === 'right') {
+      cur = (cur + 1) % items.length;
+    } else if (dir === 'prev' || dir === 'up' || dir === 'left') {
+      cur = (cur - 1 + items.length) % items.length;
+    }
+    setFocusEl(items[cur]);
+  }
+
+  function clickMenuConfirm() {
+    const root = getActiveOverlayRoot();
+    if (!root) return false;
+    if (focusedEl && document.body.contains(focusedEl) && isElVisible(focusedEl) && root.contains(focusedEl)) {
+      focusedEl.click();
+      return true;
+    }
+    const items = getNavItems(root);
+    const primary = items.find(el => el.classList.contains('primary') || el.id === 'btn-play' || el.id === 'btn-resume' || el.id === 'bmt-note-close');
+    if (primary) {
+      setFocusEl(primary);
+      primary.click();
+      return true;
+    }
+    if (items[0]) {
+      setFocusEl(items[0]);
+      items[0].click();
+      return true;
+    }
+    return false;
+  }
+
+  function clickMenuBack() {
+    const br = bridge();
+    const note = document.getElementById('bmt-note-overlay');
+    if (note && note.classList.contains('show')) {
+      const c = document.getElementById('bmt-note-close');
+      if (c) { c.click(); return true; }
+    }
+    const root = getActiveOverlayRoot();
+    if (root && root.id !== 'title' && root.id !== 'death') {
+      const closeBtn = root.querySelector('.panel-close, [data-action="close"], #pwa-guide-close, #btn-resume');
+      if (closeBtn && isElVisible(closeBtn)) {
+        closeBtn.click();
+        return true;
+      }
+    }
+    if (br && br.back && br.back()) return true;
+    return false;
+  }
+
+  // ---------- Main Frame Poll ----------
+  function poll(ts) {
+    rafId = requestAnimationFrame(poll);
+    const dt = lastTs ? Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000)) : 0.016;
+    lastTs = ts;
+
+    if (!isEnabled()) {
+      if (camHeld || useHeld || skipHeld || sprintHeld || crouchHeld || LO.gamepadStick || LO.gamepadHold) {
+        clearHeld();
+      }
+      return;
+    }
+
+    const pad = getActivePad();
+    if (!pad) {
+      if (connected) {
+        connected = false;
+        activeIndex = -1;
+        clearHeld();
+        clearFocus();
+      }
+      return;
+    }
+
+    if (!connected) {
+      connected = true;
+      activeName = friendlyName(pad.id);
+      prevButtons = [];
+    }
+
+    const br = bridge();
+    if (!br) return;
+
+    const S = settings();
+    const dz = Math.max(0.05, Math.min(0.35, typeof S.gamepadDeadzone === 'number' ? S.gamepadDeadzone : 0.14));
+    const sens = Math.max(0.2, Math.min(3.0, typeof S.gamepadSensitivity === 'number' ? S.gamepadSensitivity : 1.0));
+    const invertY = !!(S.gamepadInvertY || S.invertY);
+
+    const bNow = [];
+    for (let i = 0; i < 16; i++) {
+      if (i === STD_BTN.LT) bNow[i] = btnDown(pad, i, 0.35);
+      else if (i === STD_BTN.RT) bNow[i] = btnDown(pad, i, 0.45);
+      else bNow[i] = btnDown(pad, i);
+    }
+    const pressed = idx => !!bNow[idx] && !prevButtons[idx];
+    const released = idx => !bNow[idx] && !!prevButtons[idx];
+
+    const ls = deadzoneVec(pad.axes[0] || 0, pad.axes[1] || 0, dz);
+    const rs = deadzoneVec(pad.axes[2] || 0, pad.axes[3] || 0, dz);
+    const anyBtn = bNow.some(Boolean);
+    const anyInput = anyBtn || ls.mag > 0.01 || rs.mag > 0.01;
+    if (anyInput && br.noteInput) br.noteInput();
+
+    const gState = br.getState();
+    const blocked = !!(br.isBlocked && br.isBlocked());
+
+    // Start / Options: Pause or Resume anytime in active play / pause / spectate
+    if (pressed(STD_BTN.START)) {
+      if (gState === 'play' || gState === 'paused' || gState === 'spectate') {
+        if (br.pauseToggle && br.pauseToggle()) {
+          clearHeld();
+          clearFocus();
+          prevButtons = bNow;
+          return;
+        }
+      }
+    }
+
+    // Opening cutscene skip / co-op vote (hold A / Cross / Start)
+    if (gState === 'opening') {
+      const wantSkip = bNow[STD_BTN.A] || bNow[STD_BTN.START];
+      if (wantSkip !== skipHeld) {
+        skipHeld = wantSkip;
+        LO.gamepadHold = wantSkip;
+      }
+      prevButtons = bNow;
+      return;
+    } else if (skipHeld) {
+      skipHeld = false;
+      LO.gamepadHold = false;
+    }
+
+    // Spectating mode
+    if (gState === 'spectate' && !blocked && !getActiveOverlayRoot()) {
+      clearFocus();
+      if (pressed(STD_BTN.DLEFT) || pressed(STD_BTN.LB)) fireKey('ArrowLeft');
+      if (pressed(STD_BTN.DRIGHT) || pressed(STD_BTN.RB)) fireKey('ArrowRight');
+      if (pressed(STD_BTN.Y)) fireKey('KeyV');
+      if (Math.abs(rs.x) > 0.05 || Math.abs(rs.y) > 0.05) {
+        // Spectate camera hint — ignore gently
+      }
+      prevButtons = bNow;
+      return;
+    }
+
+    // Gameplay mode
+    if (gState === 'play' && br.isReady() && !blocked) {
+      clearFocus();
+
+      // Analog movement (Left Stick)
+      if (ls.mag > 0.01) {
+        const vec = { x: ls.x, y: ls.y };
+        LO.gamepadStick = vec;
+        br.setMove(vec);
+      } else if (LO.gamepadStick) {
+        LO.gamepadStick = null;
+        br.setMove(null);
+      }
+
+      // Smooth exponential look curve (Right Stick)
+      if (rs.mag > 0.01) {
+        const curve = Math.pow(rs.mag, 1.65);
+        const speed = 2.65 * sens;
+        const dx = (rs.x / rs.mag) * curve * speed * dt;
+        const dy = (rs.y / rs.mag) * curve * speed * dt * (invertY ? -1 : 1);
+        br.look(dx, dy);
+      }
+
+      // LT / L2: Hold to raise camera
+      if (pressed(STD_BTN.LT)) {
+        camHeld = true;
+        br.press('camera_down');
+      } else if (released(STD_BTN.LT) && camHeld) {
+        camHeld = false;
+        br.release('camera');
+      }
+
+      // RT / R2: Take photo / use equipped item / NVG flash / close map
+      if (pressed(STD_BTN.RT)) br.press('fire');
+
+      // Bumpers: cycle equipped item
+      if (pressed(STD_BTN.LB)) br.press('item_prev');
+      if (pressed(STD_BTN.RB)) br.press('item_next');
+
+      // Face buttons
+      if (pressed(STD_BTN.A)) {
+        useHeld = true;
+        br.press('use');
+      } else if (released(STD_BTN.A) && useHeld) {
+        useHeld = false;
+        br.release('use');
+      }
+
+      if (pressed(STD_BTN.B)) {
+        crouchHeld = true;
+        br.press('crouch');
+      } else if (released(STD_BTN.B) && crouchHeld) {
+        crouchHeld = false;
+        br.release('crouch');
+      }
+
+      if (pressed(STD_BTN.X)) br.press('light');
+      if (pressed(STD_BTN.Y)) br.press('jump');
+
+      // Stick clicks
+      if (pressed(STD_BTN.L3)) {
+        sprintHeld = true;
+        br.press('sprint');
+      } else if (released(STD_BTN.L3) && sprintHeld) {
+        sprintHeld = false;
+        br.release('sprint');
+      }
+      if (pressed(STD_BTN.R3)) br.press('throw');
+
+      // D-Pad gadgets & hint
+      if (pressed(STD_BTN.DUP)) br.press('nvg');
+      if (pressed(STD_BTN.DDOWN)) br.press('adrenaline');
+      if (pressed(STD_BTN.DLEFT)) br.press('hint');
+      if (pressed(STD_BTN.DRIGHT)) br.press('tracker');
+
+      // Back / View / Share: Town Map
+      if (pressed(STD_BTN.BACK)) br.press('map');
+
+      prevButtons = bNow;
+      return;
+    }
+
+    // Outside active gameplay — clear held gameplay actions
+    if (camHeld || useHeld || sprintHeld || crouchHeld || LO.gamepadStick) {
+      clearHeld();
+    }
+
+    // Menu navigation when not typing in a text field
+    if (isTextInputFocused()) {
+      prevButtons = bNow;
+      return;
+    }
+
+    let dir = '';
+    if (bNow[STD_BTN.DUP] || ls.y < -0.55) dir = 'up';
+    else if (bNow[STD_BTN.DDOWN] || ls.y > 0.55) dir = 'down';
+    else if (bNow[STD_BTN.DLEFT] || ls.x < -0.55) dir = 'left';
+    else if (bNow[STD_BTN.DRIGHT] || ls.x > 0.55) dir = 'right';
+
+    if (dir) {
+      if (dir !== menuNavDir) {
+        menuNavDir = dir;
+        menuNavRepeatT = 0.34;
+        moveMenuFocus(dir);
+      } else {
+        menuNavRepeatT -= dt;
+        if (menuNavRepeatT <= 0) {
+          menuNavRepeatT = 0.14;
+          moveMenuFocus(dir);
+        }
+      }
+    } else {
+      menuNavDir = '';
+      menuNavRepeatT = 0;
+    }
+
+    if (pressed(STD_BTN.A)) {
+      if (clickMenuConfirm()) rumble(0.08, 0.14, 45);
+    }
+    if (pressed(STD_BTN.B)) {
+      clickMenuBack();
+    }
+
+    prevButtons = bNow;
+  }
+
+  function onConnected(e) {
+    const pad = e && e.gamepad;
+    if (!pad) return;
+    activeIndex = pad.index;
+    activeName = friendlyName(pad.id);
+    connected = true;
+    prevButtons = [];
+    if (isEnabled()) {
+      showToast(activeName + ' connected');
+      rumble(0.15, 0.25, 110);
+    }
+  }
+
+  function onDisconnected(e) {
+    const pad = e && e.gamepad;
+    if (pad && pad.index !== activeIndex) return;
+    const label = activeName || 'Controller';
+    connected = false;
+    activeIndex = -1;
+    clearHeld();
+    clearFocus();
+    if (isEnabled()) showToast(label + ' disconnected');
+  }
+
+  function onBlurOrHide() {
+    clearHeld();
+    prevButtons = [];
+  }
+
+  function start() {
+    if (typeof window === 'undefined') return;
+    window.addEventListener('gamepadconnected', onConnected);
+    window.addEventListener('gamepaddisconnected', onDisconnected);
+    window.addEventListener('blur', onBlurOrHide);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) onBlurOrHide();
+    });
+    if (!rafId) rafId = requestAnimationFrame(poll);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', start);
+  } else {
+    start();
+  }
+
+  LO.gamepad = {
+    isConnected: () => connected,
+    getName: () => activeName,
+    rumble,
+    clearHeld,
+    clearFocus,
+  };
+})();

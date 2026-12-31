@@ -780,7 +780,7 @@
       this.hideTime = Math.max(0, this.hideTime - dt * 0.5);
       const lad = this.onLadder;
       let climbDir = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
-      const tm = this.touchMove;
+      const tm = this.touchMove || this.gamepadMove;
       if (tm && Math.abs(tm.y) > 0.25) climbDir = -Math.sign(tm.y);
       const adm = LO.admin || {};
       if (this.adminFrozen) climbDir = 0;
@@ -858,8 +858,8 @@
       this.crouch += ((wantCrouch ? 1 : 0) - this.crouch) * Math.min(1, dt * 10);
       let fwd = (k[kFwd] || k.ArrowUp ? 1 : 0) - (k[kBack] || k.ArrowDown ? 1 : 0);
       let str = (k[kRight] || k.ArrowRight ? 1 : 0) - (k[kLeft] || k.ArrowLeft ? 1 : 0);
-      // analog touch joystick
-      const tm = this.touchMove;
+      // analog touch / gamepad joystick
+      const tm = this.touchMove || this.gamepadMove;
       let analog = 1;
       if (tm) {
         const tLen = Math.hypot(tm.x, tm.y);
@@ -1236,7 +1236,7 @@
       this._promptScanT = 0;
     } else {
       const revTarget = this.nearestDownedTeammate ? this.nearestDownedTeammate() : null;
-      const eHeld = !!(k.KeyE || this.touchHoldUse);
+      const eHeld = !!(k.KeyE || this.touchHoldUse || this.gamepadHoldUse);
       if (revTarget) {
         this._promptScanT = 0;
         if (eHeld) {

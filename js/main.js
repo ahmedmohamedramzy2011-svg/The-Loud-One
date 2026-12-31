@@ -2050,10 +2050,11 @@
         const ks = player.keys || {};
         const keyHeld = !!(ks.KeyW || ks.KeyA || ks.KeyS || ks.KeyD || ks.ArrowUp || ks.ArrowDown || ks.ArrowLeft || ks.ArrowRight || ks.Space || ks.ShiftLeft || ks.ShiftRight || ks.KeyE || ks.KeyF || ks.KeyG || ks.KeyQ);
         const touchActive = !!(LO.touchStick && (Math.abs(LO.touchStick.x) > 0.05 || Math.abs(LO.touchStick.y) > 0.05)) || !!LO.touchHold;
+        const gpActive = !!(LO.gamepadStick && (Math.abs(LO.gamepadStick.x) > 0.05 || Math.abs(LO.gamepadStick.y) > 0.05)) || !!LO.gamepadHold;
         _afkLastPos.copy(player.pos);
         _afkLastYaw = player.yaw || 0;
         _afkLastPitch = player.pitch || 0;
-        if (movedDist > 0.0025 || lookDelta > 0.0015 || keyHeld || touchActive) {
+        if (movedDist > 0.0025 || lookDelta > 0.0015 || keyHeld || touchActive || gpActive) {
           resetAfkActivity();
         }
       }
@@ -3838,6 +3839,10 @@
     };
     player.onDamage = (amount, cause) => {
       if (player.health > 0 && cause !== 'tenant') A.hurt();
+      if (LO.gamepad && LO.gamepad.rumble) {
+        const heavy = amount >= 30 || cause === 'siren' || cause === 'fast';
+        LO.gamepad.rumble(heavy ? 0.85 : 0.45, heavy ? 0.65 : 0.35, heavy ? 320 : 180);
+      }
       const d = $('damage');
       if (d) {
         d.style.transition = 'none'; d.style.opacity = 0.9;
@@ -7170,6 +7175,7 @@
     closeChat(false);
     closeBmtNote(false);
     if (LO.admin && LO.admin.open) LO.admin.closePanel(true);
+    if (LO.gamepad && LO.gamepad.clearHeld) LO.gamepad.clearHeld();
     saveReplayToStorage();
     if (world && world.remoteFlashLight) world.remoteFlashLight.intensity = 0;
     if (world && world.remoteBurstLight) world.remoteBurstLight.intensity = 0;
@@ -7303,6 +7309,7 @@
   }
 
   function onPhoto(ev) {
+    if (LO.gamepad && LO.gamepad.rumble) LO.gamepad.rumble(0.28, 0.55, 110);
     if (V().photoStrobe) triggerFlashStrobe(0.92, 0.025, 0.155);
     else triggerFlashStrobe(0.85, 0.04, 0.36);
     pendingCapture = { ev };
@@ -10394,7 +10401,7 @@
         if (_cutSkipLocalVoted && coopVote) {
           if (skipFill && skipFill.style) skipFill.style.width = '100%';
           updateCutSkipUI();
-        } else if (player && (player.keys.Space || LO.touchHold)) {
+        } else if (player && (player.keys.Space || LO.touchHold || LO.gamepadHold)) {
           skipHeld += dt;
           if (skipFill && skipFill.style) skipFill.style.width = Math.min(100, skipHeld / 1.2 * 100) + '%';
           if (skipHeld > 1.2) {
@@ -14568,6 +14575,158 @@ function boot() {
           adrenalineShots: player.adrenalineShots || 0,
           hintReady: !!hintReady(),
         };
+      },
+    };
+    let gpCrouchHeld = false;
+    let gpSprintHeld = false;
+    let gpJumpTimer = null;
+    const clearGpJump = () => {
+      if (gpJumpTimer) { clearTimeout(gpJumpTimer); gpJumpTimer = null; }
+      if (player && player.keys) {
+        const kj = touchKey('jump');
+        if (kj) player.keys[kj] = false;
+        player.keys.Space = false;
+      }
+    };
+    LO.gamepadBridge = {
+      getState: () => state,
+      isPlaying: () => state === 'play',
+      isReady: () => !!(state === 'play' && player && player.enabled && !player.downed && player.alive !== false),
+      isBlocked: () => !!(chatOpen || bmtNoteOpen || adminAuthOpen || coopMenuOpen || (LO.admin && LO.admin.open)),
+      noteInput: () => { if (typeof onAfkUserInput === 'function') onAfkUserInput(); },
+      pauseToggle() {
+        if (state === 'play' || state === 'spectate') {
+          if (coopMenuOpen) resume();
+          else pause();
+          return true;
+        }
+        if (state === 'paused') {
+          resume();
+          return true;
+        }
+        return false;
+      },
+      back() {
+        if (adminAuthOpen) { closeAdminAuthModal(true); return true; }
+        if (chatOpen) { closeChat(state === 'play'); return true; }
+        if (bmtNoteOpen) { closeBmtNote(state === 'play'); return true; }
+        if (player && player.mapOpen && player.toggleMap) { player.toggleMap(false); return true; }
+        if (state === 'paused' || coopMenuOpen) { resume(); return true; }
+        if (typeof closePanel === 'function') { closePanel(); return true; }
+        return false;
+      },
+      setMove(vec) {
+        if (!player || !player.enabled || state !== 'play') {
+          LO.gamepadStick = null;
+          if (player) player.gamepadMove = null;
+          return false;
+        }
+        if (vec && Number.isFinite(vec.x) && Number.isFinite(vec.y)) {
+          const m = {
+            x: Math.max(-1, Math.min(1, vec.x)),
+            y: Math.max(-1, Math.min(1, vec.y)),
+          };
+          player.gamepadMove = m;
+          LO.gamepadStick = m;
+        } else {
+          player.gamepadMove = null;
+          LO.gamepadStick = null;
+        }
+        return true;
+      },
+      look(dx, dy) {
+        if (!player || !player.enabled || state !== 'play') return false;
+        const scale = player.cameraUp ? 0.58 : 1;
+        player.yaw -= dx * scale;
+        player.pitch -= dy * scale;
+        player.pitch = Math.max(-1.45, Math.min(1.45, player.pitch));
+        return true;
+      },
+      press(act) {
+        if (!player || !player.enabled || state !== 'play') return;
+        switch (act) {
+          case 'sprint':
+            if (LO.settings.sprintMode === 'toggle') {
+              player.sprintToggled = !player.sprintToggled;
+              if (player.sprintToggled) {
+                gpCrouchHeld = false;
+                player.crouchToggled = false;
+                const kc = touchKey('crouch');
+                if (kc && player.keys) player.keys[kc] = false;
+              }
+            } else {
+              gpSprintHeld = true;
+              const ks = touchKey('sprint');
+              if (ks && player.keys) player.keys[ks] = true;
+            }
+            break;
+          case 'jump': {
+            const kj = touchKey('jump');
+            if (player.keys) {
+              if (kj) player.keys[kj] = true;
+              player.keys.Space = true;
+            }
+            if (gpJumpTimer) clearTimeout(gpJumpTimer);
+            gpJumpTimer = setTimeout(clearGpJump, 150);
+            break;
+          }
+          case 'crouch':
+            if (player.mapOpen && player.toggleMap) { player.toggleMap(false); break; }
+            if (LO.settings.crouchMode === 'toggle') {
+              player.crouchToggled = !player.crouchToggled;
+              if (player.crouchToggled) player.sprintToggled = false;
+            } else {
+              gpCrouchHeld = true;
+              const kc = touchKey('crouch');
+              if (kc && player.keys) player.keys[kc] = true;
+              if (gpSprintHeld) {
+                gpSprintHeld = false;
+                const ks = touchKey('sprint');
+                if (ks && player.keys) player.keys[ks] = false;
+              }
+            }
+            break;
+          case 'light': player.toggleFlash && player.toggleFlash(); break;
+          case 'camera_down':
+            if (!player.mapOpen) player.cameraUp = true;
+            break;
+          case 'fire':
+            if (player.mapOpen && player.toggleMap) { player.toggleMap(false); break; }
+            if (player.cameraUp && player.takePhoto) player.takePhoto();
+            else if (player.equippedItem && player.useEquippedItem) player.useEquippedItem();
+            else if (player.nvgOn && (player.nvgFlashCd || 0) <= 0.05 && player.triggerNvgFlash) player.triggerNvgFlash();
+            else player.hint && player.hint('Hold LT / L2 to raise your camera first');
+            break;
+          case 'item_prev':
+            if (!player.mapOpen && !player.hidden && !player.cameraUp && player.cycleEquippedItem) player.cycleEquippedItem(-1);
+            break;
+          case 'item_next':
+            if (!player.mapOpen && !player.hidden && !player.cameraUp && player.cycleEquippedItem) player.cycleEquippedItem(1);
+            break;
+          case 'nvg': player.toggleNvg && player.toggleNvg(); break;
+          case 'tracker': if ((player.trackerCd || 0) <= 0.05) player.triggerTracker && player.triggerTracker(); break;
+          case 'adrenaline': player.useAdrenalineShot && player.useAdrenalineShot(); break;
+          case 'use': player.gamepadHoldUse = true; player.interact && player.interact(); break;
+          case 'map': player.toggleMap && player.toggleMap(); break;
+          case 'hint': useHint && useHint(); break;
+          case 'throw': if ((player.rocks || 0) > 0 && player.throwRock) player.throwRock(); break;
+        }
+      },
+      release(act) {
+        if (!player) return;
+        if (act === 'camera') {
+          player.cameraUp = false;
+        } else if (act === 'sprint' && LO.settings.sprintMode !== 'toggle') {
+          gpSprintHeld = false;
+          const ks = touchKey('sprint');
+          if (ks && player.keys) player.keys[ks] = false;
+        } else if (act === 'crouch' && LO.settings.crouchMode !== 'toggle') {
+          gpCrouchHeld = false;
+          const kc = touchKey('crouch');
+          if (kc && player.keys) player.keys[kc] = false;
+        } else if (act === 'use') {
+          player.gamepadHoldUse = false;
+        }
       },
     };
     // expose for debugging only in testing builds

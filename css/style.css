@@ -5541,3 +5541,35 @@ body.pwa-installed .footer-install-sep {
   transform: translateY(0);
 }
 
+/* ---------- Gamepad API Toast & Menu Focus ---------- */
+#gp-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translate(-50%, 16px);
+  max-width: min(90vw, 380px);
+  padding: 9px 15px;
+  background: rgba(10, 10, 12, 0.94);
+  border: 1px solid rgba(209, 26, 26, 0.55);
+  color: #f3eee3;
+  font-family: var(--font-body);
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  line-height: 1.35;
+  text-align: center;
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 96;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+#gp-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.gp-focus {
+  outline: 2px solid rgba(255, 198, 92, 0.95) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(209, 26, 26, 0.28) !important;
+}
