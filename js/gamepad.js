@@ -103,18 +103,38 @@ window.LO = window.LO || {};
     };
   }
 
+  function capHtml(kind) {
+    const g = getGlyphs();
+    if (kind === 'confirm') return `<span class="gp-cap gp-cap-confirm" aria-label="${g.confirm}"></span>`;
+    if (kind === 'back') return `<span class="gp-cap gp-cap-back" aria-label="${g.back}"></span>`;
+    if (kind === 'quick') return `<span class="gp-cap gp-cap-quick" aria-label="${g.quick}"></span>`;
+    if (kind === 'jump') return `<span class="gp-cap gp-cap-jump" aria-label="${g.jump}"></span>`;
+    const labels = {
+      move: g.move,
+      lt: g.lt,
+      rt: g.rt,
+      lb: g.lb,
+      rb: g.rb,
+      r3: g.r3,
+      l3: g.l3,
+      map: g.map,
+      menu: g.menu,
+    };
+    const txt = labels[kind] || String(kind || '');
+    return `<span class="gp-cap gp-cap-text">${txt}</span>`;
+  }
+
   function formatPrompt(html) {
     if (inputMode !== 'gamepad' || !html) return html;
-    const g = getGlyphs();
     return String(html)
-      .replace(/<kbd>\s*E\s*<\/kbd>/gi, `<kbd>${g.confirm}</kbd>`)
-      .replace(/<kbd>\s*W\s*<\/kbd>\s*\/\s*<kbd>\s*S\s*<\/kbd>/gi, `<kbd>${g.move}</kbd>`)
-      .replace(/<kbd>\s*Space\s*<\/kbd>/gi, `<kbd>${g.jump}</kbd>`)
-      .replace(/<kbd>\s*Q\s*<\/kbd>/gi, `<kbd>${g.lt}</kbd>`)
-      .replace(/<kbd>\s*F\s*<\/kbd>/gi, `<kbd>${g.quick}</kbd>`)
-      .replace(/<kbd>\s*G\s*<\/kbd>/gi, `<kbd>${g.r3}</kbd>`)
-      .replace(/<kbd>\s*M\s*<\/kbd>/gi, `<kbd>${g.map}</kbd>`)
-      .replace(/<kbd>\s*V\s*<\/kbd>/gi, `<kbd>${g.rt}</kbd>`);
+      .replace(/<kbd>\s*E\s*<\/kbd>/gi, capHtml('confirm'))
+      .replace(/<kbd>\s*W\s*<\/kbd>\s*\/\s*<kbd>\s*S\s*<\/kbd>/gi, capHtml('move'))
+      .replace(/<kbd>\s*Space\s*<\/kbd>/gi, capHtml('jump'))
+      .replace(/<kbd>\s*Q\s*<\/kbd>/gi, capHtml('lt'))
+      .replace(/<kbd>\s*F\s*<\/kbd>/gi, capHtml('quick'))
+      .replace(/<kbd>\s*G\s*<\/kbd>/gi, capHtml('r3'))
+      .replace(/<kbd>\s*M\s*<\/kbd>/gi, capHtml('map'))
+      .replace(/<kbd>\s*V\s*<\/kbd>/gi, capHtml('rt'));
   }
 
   function captureOrig(key, el) {
@@ -1148,6 +1168,7 @@ window.LO = window.LO || {};
     getName: () => activeName,
     getPadType: () => activeType,
     getGlyphs,
+    capHtml,
     formatPrompt,
     syncGlyphPrompts,
     rumble,

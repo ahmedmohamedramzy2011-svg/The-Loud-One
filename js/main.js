@@ -9392,7 +9392,10 @@
       const tOp = tenantEye > 0 ? Math.min(1, 0.35 + tenantEye).toFixed(3) : '0';
       const tTf = `translate(-50%, -50%) scale(${(0.18 + Math.pow(tenantEye, 1.6) * 3.6).toFixed(3)})`;
       const tRed = (Math.pow(tenantEye, 1.3) * 0.95).toFixed(3);
-      const leaveVerb = LO.isTouch ? 'tap USE' : 'press E';
+      const isGpHide = !!(LO.gamepad && LO.gamepad.isActive && LO.gamepad.isActive() && LO.gamepad.capHtml);
+      const leaveVerb = isGpHide
+        ? `press ${LO.gamepad.capHtml('confirm')}`
+        : (LO.isTouch ? 'tap USE' : 'press E');
       const hTxt = tenantEye > 0
         ? 'GET OUT OF THERE'
         : hideProx > 0.72
@@ -9405,7 +9408,7 @@
       if (tOp !== _hc.tenantOp) { _hc.tenantOp = tOp; ex.style.opacity = tOp; }
       if (tTf !== _hc.tenantTf) { _hc.tenantTf = tTf; ex.style.transform = tTf; }
       if (tRed !== _hc.tenantRed) { _hc.tenantRed = tRed; hudEl('tenantRed', () => $('tenant-red')).style.opacity = tRed; }
-      if (hTxt !== _hc.hideText) { _hc.hideText = hTxt; hudEl('hideText', () => $('hide-text')).textContent = hTxt; }
+      if (hTxt !== _hc.hideText) { _hc.hideText = hTxt; hudEl('hideText', () => $('hide-text')).innerHTML = hTxt; }
       if (hRest !== _hc.hideRestless) { _hc.hideRestless = hRest; hideEl.classList.toggle('restless', hRest); }
       if (hDanger !== _hc.hideDanger) { _hc.hideDanger = hDanger; hideEl.classList.toggle('danger-near', hDanger); }
       if (hDanger) {
@@ -14782,6 +14785,7 @@ function boot() {
     if (LO.events && typeof LO.events.addEventListener === 'function') {
       LO.events.addEventListener('inputmode', () => {
         _hc.prompt = '';
+        _hc.hideText = '';
         _hc.nvgFlashTxt = '';
         _hc.equipHintTxt = '';
         _lastCutSkipText = '';
