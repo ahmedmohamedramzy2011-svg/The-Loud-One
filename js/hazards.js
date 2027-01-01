@@ -31,40 +31,162 @@ window.LO = window.LO || {};
   }
   LO.Hazards = Hazards;
 
+  function mergeGeos(entries) {
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const p = new THREE.Vector3();
+    const sc = new THREE.Vector3(1, 1, 1);
+    const parts = [];
+    let totalVerts = 0;
+    for (let i = 0; i < entries.length; i++) {
+      const en = entries[i];
+      const src = en.geo;
+      const g = src.index ? src.toNonIndexed() : src.clone();
+      p.set(en.pos ? en.pos[0] : 0, en.pos ? en.pos[1] : 0, en.pos ? en.pos[2] : 0);
+      e.set(en.rot ? en.rot[0] : 0, en.rot ? en.rot[1] : 0, en.rot ? en.rot[2] : 0);
+      q.setFromEuler(e);
+      if (en.scale) sc.set(en.scale[0], en.scale[1], en.scale[2]);
+      else sc.set(1, 1, 1);
+      g.applyMatrix4(m4.compose(p, q, sc));
+      if (!g.attributes.normal) g.computeVertexNormals();
+      totalVerts += g.attributes.position.count;
+      parts.push(g);
+    }
+    const pos = new Float32Array(totalVerts * 3);
+    const nor = new Float32Array(totalVerts * 3);
+    const uv = new Float32Array(totalVerts * 2);
+    let off = 0;
+    for (let i = 0; i < parts.length; i++) {
+      const g = parts[i];
+      const cnt = g.attributes.position.count;
+      pos.set(g.attributes.position.array, off * 3);
+      nor.set(g.attributes.normal.array, off * 3);
+      if (g.attributes.uv) uv.set(g.attributes.uv.array, off * 2);
+      off += cnt;
+      g.dispose();
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    merged.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    merged.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    merged.computeBoundingSphere();
+    return merged;
+  }
+
+  function freezeStatic(obj) {
+    obj.matrixAutoUpdate = false;
+    obj.updateMatrix();
+    return obj;
+  }
+
   Hazards.prototype._initShared = function () {
     const simple = LO.settings && LO.settings.lighting === 'simple';
     const M = (o) => simple ? new THREE.MeshLambertMaterial(o) : new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.78 }, o));
+    const tx = (name, opt) => (LO.tex && typeof LO.tex.get === 'function') ? LO.tex.get(name, opt) : null;
+
+    const poleTex = tx('metal', { color: '#3b4046' });
+    const rustTex = tx('metal', { color: '#6b3a24' });
+    const steelTex = tx('metal', { color: '#6d747c' });
+    const woodTex = tx('wood');
 
     this.mats = {
       puddle: new THREE.MeshBasicMaterial({ color: 0x0c141c, transparent: true, opacity: 0.86, depthWrite: false }),
       arc: new THREE.MeshBasicMaterial({ color: 0x7ae2ff, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false }),
       wire: M({ color: 0x1e2024, roughness: 0.9 }),
-      pole: M({ color: 0x3a3a3e, roughness: 0.85, metalness: 0.3 }),
+      pole: M(poleTex ? { map: poleTex, color: 0xffffff, roughness: 0.82, metalness: 0.35 } : { color: 0x3a3d42, roughness: 0.82, metalness: 0.35 }),
       lampOff: M({ color: 0x4b4c42, roughness: 0.6 }),
-      rust: M({ color: 0x5c3624, metalness: 0.45, roughness: 0.75 }),
-      steel: M({ color: 0x6b7075, metalness: 0.65, roughness: 0.45 }),
-      valveRed: M({ color: 0x8f221b, roughness: 0.55 }),
+      rust: M(rustTex ? { map: rustTex, color: 0xffffff, metalness: 0.42, roughness: 0.76 } : { color: 0x5c3624, metalness: 0.42, roughness: 0.76 }),
+      steel: M(steelTex ? { map: steelTex, color: 0xffffff, metalness: 0.65, roughness: 0.42 } : { color: 0x6b7075, metalness: 0.65, roughness: 0.42 }),
+      panDark: M({ color: 0x26201c, metalness: 0.45, roughness: 0.85 }),
+      valveRed: M({ color: 0x99261d, roughness: 0.5 }),
       steam: new THREE.MeshBasicMaterial({ color: 0xdbe6ec, transparent: true, opacity: 0.0, depthWrite: false }),
-      glass: new THREE.MeshBasicMaterial({ color: 0x9ec8d8, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
-      board: M({ color: 0x493524, roughness: 0.95 }),
+      glass: new THREE.MeshBasicMaterial({ color: 0x7fb4c4, transparent: true, opacity: 0.62, side: THREE.DoubleSide }),
+      board: M(woodTex ? { map: woodTex, color: 0x7d5f46, roughness: 0.95 } : { color: 0x493524, roughness: 0.95 }),
+      boardGap: M({ color: 0x18120d, roughness: 0.98 }),
     };
 
+    // Sharp jagged 4-vertex glass shard polygon (2 triangles — same polycount as a quad)
+    const shardGeo = new THREE.BufferGeometry();
+    shardGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+      -0.22, -0.06, 0,
+       0.04,  0.22, 0,
+       0.24, -0.09, 0,
+      -0.06, -0.18, 0,
+    ]), 3));
+    shardGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([
+      0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1,
+    ]), 3));
+    shardGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([
+      0, 0.3, 0.5, 1, 1, 0.2, 0.35, 0,
+    ]), 2));
+    shardGeo.setIndex([0, 1, 2, 0, 2, 3]);
+
+    // Temporary source primitives (disposed immediately after merging)
+    const tmp = [];
+    const own = (g) => { tmp.push(g); return g; };
+
+    // Downed lamppost merged parts: arc ring + cracked lens (1 draw call) and stump + shaft + arm (1 draw call)
+    const arcMerged = mergeGeos([
+      { geo: own(new THREE.RingGeometry(0.55, 2.25, 8)), pos: [0, 0.026, 0], rot: [-Math.PI / 2, 0, 0] },
+      { geo: own(new THREE.PlaneGeometry(0.36, 0.52)), pos: [-0.29, 0.205, 1.36], rot: [-Math.PI / 2 + 0.18, 0, 0] },
+    ]);
+    const lampPoleMerged = mergeGeos([
+      { geo: own(new THREE.CylinderGeometry(0.14, 0.17, 0.68, 5)), pos: [5.35, 0.30, 0], rot: [0, 0, 0.22] },
+      { geo: own(new THREE.CylinderGeometry(0.095, 0.135, 5.6, 5, 1, true)), pos: [2.50, 0.31, 0], rot: [0, 0, -(Math.PI / 2 - 0.068)] },
+      { geo: own(new THREE.BoxGeometry(0.11, 0.11, 1.45)), pos: [-0.29, 0.24, 0.65], rot: [0.18, 0, 0] },
+    ]);
+
+    // Bear trap merged parts: rust base + 2 hinges (1 draw call) and steel jaw + 3 teeth (1 draw call per jaw)
+    const trapHingeSrc = own(new THREE.BoxGeometry(0.09, 0.08, 0.14));
+    const trapBodyMerged = mergeGeos([
+      { geo: own(new THREE.CylinderGeometry(0.46, 0.52, 0.06, 7)) },
+      { geo: trapHingeSrc, pos: [-0.43, 0.04, 0] },
+      { geo: trapHingeSrc, pos: [0.43, 0.04, 0] },
+    ]);
+    const trapToothSrc = own(new THREE.ConeGeometry(0.035, 0.11, 3));
+    const jawEntries = [{ geo: own(new THREE.TorusGeometry(0.42, 0.04, 3, 6, Math.PI)) }];
+    for (let ti = 0; ti < 3; ti++) {
+      const a = Math.PI * (0.25 + ti * 0.25);
+      jawEntries.push({
+        geo: trapToothSrc,
+        pos: [Math.cos(a) * 0.40, Math.sin(a) * 0.40, 0.055],
+        rot: [Math.PI * 0.5, 0, 0],
+      });
+    }
+    const trapJawMerged = mergeGeos(jawEntries);
+
+    // Steam pipe merged parts: base flange + nozzle + valve stem (1 draw call) and valve wheel + spokes (1 draw call)
+    const steamHardwareMerged = mergeGeos([
+      { geo: own(new THREE.CylinderGeometry(0.24, 0.26, 0.08, 6)), pos: [0, 0.04, 0] },
+      { geo: own(new THREE.CylinderGeometry(0.085, 0.105, 0.24, 5)), pos: [0, 1.05, 0.14], rot: [Math.PI * 0.5, 0, 0] },
+      { geo: own(new THREE.CylinderGeometry(0.025, 0.025, 0.18, 4)), pos: [0, 1.18, 0.12], rot: [Math.PI * 0.5, 0, 0] },
+    ]);
+    const spokeSrc = own(new THREE.BoxGeometry(0.34, 0.025, 0.025));
+    const valveWheelMerged = mergeGeos([
+      { geo: own(new THREE.TorusGeometry(0.18, 0.03, 4, 7)), pos: [0, 1.18, 0.21] },
+      { geo: spokeSrc, pos: [0, 1.18, 0.21] },
+      { geo: spokeSrc, pos: [0, 1.18, 0.21], rot: [0, 0, Math.PI * 0.5] },
+    ]);
+
+    for (let i = 0; i < tmp.length; i++) tmp[i].dispose();
+
     this.geos = {
-      puddle: new THREE.CircleGeometry(2.35, 10),
-      arcRing: new THREE.RingGeometry(0.55, 2.25, 10),
-      wire: new THREE.CylinderGeometry(0.03, 0.03, 3.9, 5),
-      poleStub: new THREE.CylinderGeometry(0.14, 0.17, 0.68, 6),
-      lampShaft: new THREE.CylinderGeometry(0.095, 0.135, 5.6, 6, 1, true),
-      lampArm: new THREE.BoxGeometry(0.11, 0.11, 1.45),
+      puddle: new THREE.CircleGeometry(2.35, 8),
+      arcMerged,
+      lampPoleMerged,
       lampHead: new THREE.BoxGeometry(0.46, 0.18, 0.64),
-      lampLens: new THREE.PlaneGeometry(0.36, 0.52),
-      trapBase: new THREE.CylinderGeometry(0.46, 0.52, 0.06, 8),
-      trapJaw: new THREE.TorusGeometry(0.42, 0.04, 4, 8, Math.PI),
-      pipeV: new THREE.CylinderGeometry(0.11, 0.12, 1.25, 7),
-      valve: new THREE.TorusGeometry(0.18, 0.03, 5, 10),
-      steamCone: new THREE.ConeGeometry(0.55, 2.5, 8, 1, true),
-      glassShard: new THREE.PlaneGeometry(0.42, 0.32),
+      wire: new THREE.CylinderGeometry(0.03, 0.03, 3.9, 4),
+      trapBodyMerged,
+      trapPan: new THREE.CylinderGeometry(0.19, 0.21, 0.03, 6),
+      trapJawMerged,
+      pipeV: new THREE.CylinderGeometry(0.11, 0.12, 1.25, 6),
+      steamHardwareMerged,
+      valveWheelMerged,
+      steamCone: new THREE.ConeGeometry(0.55, 2.5, 6, 1, true),
+      glassShard: shardGeo,
       boardPlank: new THREE.BoxGeometry(0.42, 0.04, 1.55),
+      boardGap: new THREE.PlaneGeometry(1.42, 1.58),
     };
   };
 
@@ -140,53 +262,32 @@ window.LO = window.LO || {};
     const g = new THREE.Group();
     g.position.set(x, 0.02, z);
     g.rotation.y = ry;
+    freezeStatic(g);
 
-    // Live water puddle right across the road lane / centerline
     const puddle = new THREE.Mesh(this.geos.puddle, this.mats.puddle);
     puddle.rotation.x = -Math.PI / 2;
     puddle.position.y = 0.015;
-    g.add(puddle);
+    puddle.castShadow = false;
+    g.add(freezeStatic(puddle));
 
     const arcMat = this.mats.arc.clone();
-    const arcRing = new THREE.Mesh(this.geos.arcRing, arcMat);
-    arcRing.rotation.x = -Math.PI / 2;
-    arcRing.position.y = 0.026;
-    g.add(arcRing);
+    const arcRing = new THREE.Mesh(this.geos.arcMerged, arcMat);
+    arcRing.castShadow = false;
+    g.add(freezeStatic(arcRing));
 
-    // Snapped lamppost base stump on the curb edge (+X in local space)
-    const stump = new THREE.Mesh(this.geos.poleStub, this.mats.pole);
-    stump.position.set(5.35, 0.30, 0);
-    stump.rotation.z = 0.22;
-    g.add(stump);
-
-    // Knocked-down lamppost shaft sloping from the curb stump into the puddle
-    const shaft = new THREE.Mesh(this.geos.lampShaft, this.mats.pole);
-    shaft.position.set(2.50, 0.31, 0);
-    shaft.rotation.z = -(Math.PI / 2 - 0.068);
-    g.add(shaft);
-
-    // Horizontal lamppost arm + fixture head resting inside the water puddle
-    const arm = new THREE.Mesh(this.geos.lampArm, this.mats.pole);
-    arm.position.set(-0.29, 0.24, 0.65);
-    arm.rotation.x = 0.18;
-    g.add(arm);
+    const poleMesh = new THREE.Mesh(this.geos.lampPoleMerged, this.mats.pole);
+    g.add(freezeStatic(poleMesh));
 
     const head = new THREE.Mesh(this.geos.lampHead, this.mats.lampOff);
     head.position.set(-0.29, 0.11, 1.36);
     head.rotation.x = 0.18;
-    g.add(head);
+    g.add(freezeStatic(head));
 
-    // Cracked lens patch flickering with the same live arc material
-    const lens = new THREE.Mesh(this.geos.lampLens, arcMat);
-    lens.position.set(-0.29, 0.205, 1.36);
-    lens.rotation.x = -Math.PI / 2 + 0.18;
-    g.add(lens);
-
-    // Live sagging wire draping from the snapped pole into the puddle
     const wire = new THREE.Mesh(this.geos.wire, this.mats.wire);
     wire.position.set(2.15, 0.19, -0.45);
     wire.rotation.set(0.08, 0.24, -(Math.PI / 2 - 0.07));
-    g.add(wire);
+    wire.castShadow = false;
+    g.add(freezeStatic(wire));
 
     this.root.add(g);
     this.list.push({
@@ -269,16 +370,21 @@ window.LO = window.LO || {};
     const g = new THREE.Group();
     g.position.set(x, 0.03, z);
     g.rotation.y = ry || 0;
+    freezeStatic(g);
 
-    const base = new THREE.Mesh(this.geos.trapBase, this.mats.rust);
-    g.add(base);
+    const body = new THREE.Mesh(this.geos.trapBodyMerged, this.mats.rust);
+    g.add(freezeStatic(body));
 
-    const jawL = new THREE.Mesh(this.geos.trapJaw, this.mats.steel);
+    const pan = new THREE.Mesh(this.geos.trapPan, this.mats.panDark);
+    pan.position.y = 0.04;
+    g.add(freezeStatic(pan));
+
+    const jawL = new THREE.Mesh(this.geos.trapJawMerged, this.mats.steel);
     jawL.position.set(0, 0.04, 0);
     jawL.rotation.x = -0.35;
     g.add(jawL);
 
-    const jawR = new THREE.Mesh(this.geos.trapJaw, this.mats.steel);
+    const jawR = new THREE.Mesh(this.geos.trapJawMerged, this.mats.steel);
     jawR.position.set(0, 0.04, 0);
     jawR.rotation.x = Math.PI + 0.35;
     g.add(jawR);
@@ -302,19 +408,23 @@ window.LO = window.LO || {};
     const g = new THREE.Group();
     g.position.set(x, 0.0, z);
     g.rotation.y = ry || 0;
+    freezeStatic(g);
 
     const pipe = new THREE.Mesh(this.geos.pipeV, this.mats.rust);
     pipe.position.set(0, 0.62, 0);
-    g.add(pipe);
+    g.add(freezeStatic(pipe));
 
-    const valve = new THREE.Mesh(this.geos.valve, this.mats.valveRed);
-    valve.position.set(0, 1.15, 0.14);
-    g.add(valve);
+    const hardware = new THREE.Mesh(this.geos.steamHardwareMerged, this.mats.steel);
+    g.add(freezeStatic(hardware));
+
+    const valve = new THREE.Mesh(this.geos.valveWheelMerged, this.mats.valveRed);
+    g.add(freezeStatic(valve));
 
     const steamMat = this.mats.steam.clone();
     const plume = new THREE.Mesh(this.geos.steamCone, steamMat);
     plume.rotation.x = Math.PI * 0.45;
     plume.position.set(0, 1.05, 1.25);
+    plume.castShadow = false;
     g.add(plume);
 
     this.root.add(g);
@@ -389,6 +499,10 @@ window.LO = window.LO || {};
     const g = new THREE.Group();
     g.position.set(x, (y || 3.4) + 0.025, z);
     g.rotation.y = ry || 0;
+    const gap = new THREE.Mesh(this.geos.boardGap, this.mats.boardGap);
+    gap.rotation.x = -Math.PI * 0.5;
+    gap.position.y = -0.014;
+    g.add(gap);
     const planks = [];
     for (let i = -1; i <= 1; i++) {
       const m = new THREE.Mesh(this.geos.boardPlank, this.mats.board);
